@@ -546,6 +546,7 @@ input[type="search"] {
   display: flex;
   gap: 8px;
   max-width: calc(100vw - 560px);
+  flex-wrap: wrap;
   justify-content: center;
 }
 .prompt button {
@@ -621,7 +622,7 @@ kbd {
   background: none;
 }
 .view .eye:hover,
-.view .icon:hover {
+.view .icon:not(.active):hover {
   background: var(--wash);
 }
 body:has(.side) .view {
@@ -658,6 +659,168 @@ body:has(.side) .view {
   border-radius: 50%;
   background: var(--paper);
   box-shadow: var(--shadow);
+}
+
+/* Camera, telescope and album */
+.finder {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+}
+.finder > i {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  width: 100vw;
+  height: 100dvh;
+  transform: translate(-50%, 20px);
+  pointer-events: none;
+  background:
+    linear-gradient(#fff, #fff) 6% 12% / 44px 2px,
+    linear-gradient(#fff, #fff) 6% 12% / 2px 44px,
+    linear-gradient(#fff, #fff) 94% 12% / 44px 2px,
+    linear-gradient(#fff, #fff) 94% 12% / 2px 44px,
+    linear-gradient(#fff, #fff) 6% 84% / 44px 2px,
+    linear-gradient(#fff, #fff) 6% 84% / 2px 44px,
+    linear-gradient(#fff, #fff) 94% 84% / 44px 2px,
+    linear-gradient(#fff, #fff) 94% 84% / 2px 44px;
+  background-repeat: no-repeat;
+}
+.finder p {
+  position: relative;
+  padding: 7px 14px 5px;
+  background: #1d2a30d9;
+  color: var(--paper);
+  border-radius: 4px;
+  font-size: 14px;
+}
+.finder div {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.finder button {
+  min-height: 46px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.finder button.way {
+  background: var(--way);
+}
+.finder button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.lens {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 47%,
+    transparent 38vmin,
+    #05080ae6 40vmin,
+    #05080a 44vmin
+  );
+}
+body:has(.lens) :is(.top, .corner, #labels, .view .eye) {
+  display: none;
+}
+@media (min-width: 1081px) {
+  body:has(.side) .prompt {
+    left: calc(50% - 60px);
+    max-width: calc(100vw - 900px);
+  }
+}
+.flash #scene {
+  animation: shutter 0.26s;
+}
+@keyframes shutter {
+  30% {
+    opacity: 0.1;
+  }
+}
+.banner {
+  position: fixed;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 18px 8px;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 4px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.prints {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.prints button {
+  padding: 0;
+  min-height: 0;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+}
+.prints img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo img {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+}
+.photo figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.photo figcaption span {
+  flex: 1;
+}
+.photo small,
+.sights b,
+.sights small {
+  display: block;
+}
+a.button {
+  padding: 9px 14px 7px;
+  border-radius: 4px;
+  background: var(--wash);
+  color: inherit;
+  font-weight: 650;
+  text-decoration: none;
+}
+.sights {
+  list-style: none;
+  padding: 0;
+}
+.sights li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+select {
+  font: inherit;
+  color: inherit;
+  height: 38px;
+  padding: 2px 8px 0;
+  border: 1px solid #a9b8bb;
+  border-radius: 4px;
+  background: #fff;
 }
 
 /* Opening screen */
@@ -717,6 +880,9 @@ body:has(.side) .view {
   .prompt > span {
     display: none;
   }
+  .finder {
+    bottom: 76px;
+  }
 }
 @media (max-width: 760px) {
   .top {
@@ -749,14 +915,15 @@ body:has(.side) .view {
     margin: 0;
   }
   nav button {
-    padding: 0 9px;
+    padding: 0 8px;
     min-height: 40px;
   }
   .enter {
     position: fixed;
     right: 10px;
     bottom: calc(10px + env(safe-area-inset-bottom));
-    padding-inline: 14px;
+    padding-inline: 10px;
+    font-size: 13px;
   }
   .side,
   body:has(.side) .side {

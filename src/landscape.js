@@ -7,6 +7,9 @@ import {
   roads,
   plaza,
   blocks,
+  cabins,
+  footpath,
+  spur,
   stream,
   bounds,
   inland,
@@ -18,6 +21,7 @@ import {
 import { height, streamLevel, fbm, slope, smooth } from "./terrain.js";
 import { trees, boulders, forest, random } from "./nature.js";
 import { color, normal, paint, matte } from "./assets.js";
+import { air, weathered } from "./weather.js";
 
 const area = { x: -160, z: -380, w: 320, h: 512 };
 const tall = Math.round((2048 * area.h) / area.w);
@@ -80,7 +84,7 @@ function groundMask() {
         g.fill();
         g.restore();
       };
-      for (const b of blocks) quad(b, 0.7, "#00c800", 3);
+      for (const b of [...blocks, ...cabins]) quad(b, 0.7, "#00c800", 3);
       quad(allotment, 0.4, "#00ff00", 2);
       // Front walks from each gate to the door.
       for (const b of blocks) {
@@ -91,6 +95,10 @@ function groundMask() {
           local([b.x, b.z, b.a], 0, b.d / 2 + (b.garden ? 6 : 3)),
         ]);
       }
+      g.strokeStyle = "#00e000";
+      g.lineWidth = 1.5 * k;
+      trace(footpath);
+      trace(spur);
       const order = Object.values(roads).sort((a, b) => a.width - b.width);
       g.filter = "blur(2px)";
       for (const r of order) {
@@ -147,7 +155,7 @@ function makeTerrain(mask) {
       return out;
     },
     xs = lines(-112, 112, -1300, 1300),
-    zs = lines(-352, 72, -1340, 1260),
+    zs = lines(-352, 128, -1340, 1260),
     n = xs.length - 1,
     rows = zs.length - 1,
     pos = new Float32Array((n + 1) * (rows + 1) * 3),
@@ -188,6 +196,8 @@ function makeTerrain(mask) {
   mat.onBeforeCompile = (s) => {
     matte(s);
     for (const k in maps) s.uniforms[k] = { value: maps[k] };
+    for (const k of ["wetK", "snowK", "autumnK", "springK"])
+      s.uniforms[k] = air[k];
     s.vertexShader = s.vertexShader
       .replace(
         "#include <common>",
@@ -202,6 +212,7 @@ function makeTerrain(mask) {
         "#include <common>",
         `#include <common>
 varying vec3 vW;varying vec3 vWN;
+uniform float wetK,snowK,autumnK,springK;
 uniform sampler2D ${Object.keys(maps).join(",")};
 ${noiseGLSL}
 vec3 bump;float wet;
@@ -220,6 +231,7 @@ vec3 m=(muv.x>0.&&muv.x<1.&&muv.y>0.&&muv.y<1.)?texture2D(tMask,muv).rgb:vec3(0.
 // Meadow: two scales of the same photo, tinted by drier and lusher patches.
 vec3 g=mix(texture2D(tGrass,p/2.6).rgb,texture2D(tGrass,p.yx/11.3).rgb,.35+.35*far);
 g=mix(vec3(dot(g,vec3(.3,.6,.1))),g,.8)*mix(vec3(.50,.92,.34),vec3(.92,1.10,.46),n1*.75+n2*.35)*.86;
+g*=mix(vec3(1.),vec3(1.3,1.02,.62),autumnK*(.55+.45*n1));g*=mix(vec3(1.),vec3(.96,1.08,.88),springK);
 vec3 f=texture2D(tForest,p/3.4).rgb*vec3(.62,.6,.46);
 float shade=clamp(m.b*1.25+smoothstep(26.,46.,vW.y+n1*18.)*.85*(1.-smoothstep(120.,175.,vW.y+n1*50.)),0.,1.);
 vec3 c=mix(g,f,shade*.8);
@@ -247,6 +259,10 @@ diffuseColor.rgb=c;
 vec3 gn=texture2D(tGrassN,p/2.6).xyz*2.-1.,sn=texture2D(tStoneN,p/2.4).xyz*2.-1.,rn=texture2D(tRockN,side/7.).xyz*2.-1.;
 vec3 tn=mix(mix(gn*vec3(.8,.8,1.),rn*vec3(1.5,1.5,1.),rocky),sn*vec3(1.15,1.15,1.),st);
 tn=mix(tn,vec3(0,0,1),snow*.8);
+// Winter: everything level turns white, worn thinner where people walk.
+float white=snowK*smoothstep(.5,.74,up+(n2-.5)*.16)*(1.-.5*max(st,gv)*(.35+.65*n3))*smoothstep(.08,.5,vW.y);
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.85,.93)*(.86+.2*texture2D(tSnow,p/3.1).r),white);
+tn=mix(tn,vec3(0,0,1),white*.75);
 bump=normalize(vec3(wn.x+tn.x*(1.-far*.6),wn.y,wn.z-tn.y*(1.-far*.6)));
 // Crags: fine relief the terrain mesh is too coarse to carry.
 if(rocky>.02){vec3 q=vW;float e=1.6,k=crag(q);
@@ -254,7 +270,11 @@ if(rocky>.02){vec3 q=vW;float e=1.6,k=crag(q);
  bump=normalize(bump-gr*(3.4*rocky*smoothstep(8.,60.,vW.y))*(1.-snow*.55));
  diffuseColor.rgb*=mix(1.,.62+.62*k,rocky*(1.-snow*.6));
  diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.74,.72,.70),vec3(1.12,1.08,1.),smoothstep(.3,.7,cloud(vec2(vW.x*.013+vW.y*.004,vW.y*.035)))),rocky*(1.-snow));}
-wet=max(st*.18,smoothstep(.4,0.,vW.y)*.55);`,
+wet=max(st*.18,smoothstep(.4,0.,vW.y)*.55);
+// Rain stands in the low spots of the paving and shines.
+float pool=wetK*(st*(.5+.4*smoothstep(.45,.62,n2))+gv*.35*smoothstep(.5,.65,n2));
+diffuseColor.rgb*=1.-wetK*(.22+.14*max(st,gv))*(1.-white);
+wet=max(wet*(1.-white),max(pool,wetK*.2));bump=normalize(mix(bump,wn,pool*.85));`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
@@ -326,11 +346,26 @@ function makeLake(ground, waves) {
   m.transparent = true;
   m.uniforms.tGround = { value: ground };
   m.uniforms.glow = { value: new T.Color() };
+  m.uniforms.rainK = air.rainK;
+  m.uniforms.iceK = air.iceK;
   Object.assign(m.uniforms, stirred);
   m.fragmentShader = m.fragmentShader
     .replace(
       "uniform vec3 waterColor;",
-      "uniform vec3 waterColor;uniform vec3 glow;uniform sampler2D tGround;" +
+      "uniform vec3 waterColor;uniform vec3 glow;uniform sampler2D tGround;uniform float rainK,iceK;" +
+        `
+vec2 rh(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
+// Rings from single raindrops, each cell on its own clock.
+vec2 drops(vec2 p,float t,float much){
+ vec2 sum=vec2(0.);
+ for(int i=0;i<3;i++){
+  vec2 q=p*(1.6+float(i)*.45)+float(i)*17.3,c=floor(q),r=rh(c);
+  float n=t*(.8+.5*r.x)+r.y*9.,k=fract(n);vec2 r2=rh(c+floor(n)*7.);
+  vec2 o=fract(q)-(.32+.36*r2);float d=length(o),w=k*.34;
+  float ring=sin((d-w)*62.)*smoothstep(.075,0.,abs(d-w))*(1.-k)*(1.-k)*step(r2.x,much);
+  sum+=o/max(d,.01)*ring;
+ }
+ return sum;}` +
         stirGLSL,
     )
     .replace(
@@ -345,6 +380,7 @@ function makeLake(ground, waves) {
  float ruffle=smoothstep(-.12,.2,texture2D(normalSampler,q/420.+time*.0006).x+texture2D(normalSampler,q.yx/610.).y-1.);
  vec2 s=(a*.5+b*.8)*mix(.05,.17,ruffle)/(1.+dist*.0025);
   vec3 stir=stirring(q);s+=stir.xy*.85;
+ if(rainK>.01)s+=drops(q,time,.25+rainK*.9)*.34*(1.-smoothstep(16.,48.,dist));
  vec3 n=normalize(vec3(s.x,1.,s.y));
  vec2 uv=mirrorCoord.xy/mirrorCoord.w+s*vec2(.42,.7)*(.25+8./(dist+9.));
   // The sun has its own glint below, so keep its glare out of the mirror.
@@ -365,7 +401,12 @@ function makeLake(ground, waves) {
  float lace=texture2D(normalSampler,q/1.7+stir.xy*.3).x+texture2D(normalSampler,q.yx/.83+time*.01).y-.5;
  float white=smoothstep(.16,.75,stir.z*(.35+1.15*lace));
  c=mix(c,glow*vec3(1.5),white*.72);
- float alpha=clamp(mix(deep*1.12,1.,f)+lap*.2+white*.6,0.,1.)*smoothstep(-.02,.1,depth);
+  // A shelf of ice along the shore in winter, cracked at its edge.
+ float rim=texture2D(normalSampler,q/19.).x+texture2D(normalSampler,q.yx/7.).y*.4;
+ float ice=iceK*smoothstep(.06,.0,depth-1.5*rim*iceK);
+ float crack=smoothstep(.035,.0,abs(texture2D(normalSampler,q/5.3).y-.5));
+ c=mix(c,glow*(vec3(.92,1.,1.06)*(.72+.3*texture2D(normalSampler,q/3.1).x)-crack*.12)+sunColor*.03,ice*.86);
+ float alpha=clamp(ice*.9+mix(deep*1.12,1.,f)+lap*.2+white*.6,0.,1.)*smoothstep(-.02,.1,depth);
  gl_FragColor=vec4(c,alpha);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -516,26 +557,53 @@ function growTree({ preset, size, tint, seed, slim = 1, leaf: foliage }) {
     cut: 0.35,
   };
 }
+const bare = { value: 0 },
+  plain = { value: new T.Vector4(1, 1, 1, 0) },
+  // Leaves keep their light and shade but take on another color.
+  dyed =
+    "{float dl=dot(diffuseColor.rgb,vec3(.3,.6,.1));diffuseColor.rgb=mix(diffuseColor.rgb,dye.rgb*(dl*2.9+.015),dye.a);}";
 const sway = (s) => {
   matte(s);
   // Thin leaves would dissolve as their texture shrinks, so firm them up.
-  s.fragmentShader = s.fragmentShader.replace(
-    "#include <map_fragment>",
-    `#include <map_fragment>
+  s.fragmentShader = s.fragmentShader
+    .replace(
+      "#include <common>",
+      "#include <common>\nuniform float snowK;uniform vec4 dye;varying float vLeafUp;",
+    )
+    .replace(
+      "#include <map_fragment>",
+      `#include <map_fragment>
 {vec2 px=vMapUv*vec2(textureSize(map,0));float mip=.5*log2(max(dot(dFdx(px),dFdx(px)),dot(dFdy(px),dFdy(px))));
-diffuseColor.a*=1.+max(0.,mip)*.42;}`,
-  );
+diffuseColor.a*=1.+max(0.,mip)*.42;${dyed}
+
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.85,.92),snowK*smoothstep(-.1,.6,vLeafUp)*.72);}`,
+    );
   s.uniforms.wind = wind;
+  s.uniforms.snowK = air.snowK;
+  s.uniforms.thin = s.thin || bare;
+  s.uniforms.dye = s.dye || plain;
   s.vertexShader = s.vertexShader
-    .replace("#include <common>", "#include <common>\nuniform float wind;")
+    .replace(
+      "#include <common>",
+      "#include <common>\nuniform float wind,thin;varying float vLeafUp;",
+    )
     .replace(
       "#include <begin_vertex>",
       `#include <begin_vertex>
 float ph=dot(instanceMatrix[3].xz,vec2(.13,.17));
+vLeafUp=normal.y;
+if(fract(sin(float(gl_VertexID/4)*12.9898)*43758.5453)<thin)transformed*=0.;
 transformed.x+=sin(wind*1.3+ph+position.y*.35)*.012*position.y+sin(wind*3.7+position.x*3.)*.022;
 transformed.z+=cos(wind*1.1+ph)*.009*position.y+cos(wind*4.1+position.z*3.)*.018;`,
     );
 };
+// Autumn color, spring color, and how far spring goes toward it.
+const foliage = {
+  oak: [0xd9742a, 0xa8d860, 0.35],
+  birch: [0xffc83a, 0xbfe468, 0.35],
+  apple: [0xd4602c, 0xffe3ea, 0.8],
+};
+const leafColor = new T.Color();
 const elevations = [2, 28, 58];
 // Photograph each tree from three heights, to stand in for it at a distance.
 function photograph(renderer, tree) {
@@ -552,7 +620,7 @@ function photograph(renderer, tree) {
       map: tree.leaves,
       alphaTest: tree.cut,
       side: T.DoubleSide,
-      color: tree.tint,
+      color: tree.shade || tree.tint,
     });
   scene.add(
     new T.Mesh(
@@ -563,17 +631,25 @@ function photograph(renderer, tree) {
   );
   // Darken toward the trunk for depth that flat color would lose.
   leaf.onBeforeCompile = (s) => {
+    s.uniforms.thin = tree.thin || bare;
+    s.uniforms.dye = tree.dye || plain;
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vP;")
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 vP;uniform float thin;",
+      )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvP=position;",
+        "#include <begin_vertex>\nvP=position;if(fract(sin(float(gl_VertexID/4)*12.9898)*43758.5453)<thin)transformed*=0.;",
       );
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vP;")
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 vP;uniform vec4 dye;",
+      )
       .replace(
         "#include <map_fragment>",
-        `#include <map_fragment>\ndiffuseColor.rgb*=mix(.45,1.12,clamp(length(vP.xz)/${(R * 0.42).toFixed(2)}+.12,0.,1.));`,
+        `#include <map_fragment>\n${dyed}diffuseColor.rgb*=mix(.45,1.12,clamp(length(vP.xz)/${(R * 0.42).toFixed(2)}+.12,0.,1.));`,
       );
   };
   const old = renderer.getRenderTarget(),
@@ -605,6 +681,7 @@ function photograph(renderer, tree) {
   renderer.setRenderTarget(old);
   renderer.toneMapping = tone;
   renderer.setClearColor(clear, alpha);
+  target.texture.renderTarget = target;
   return target.texture;
 }
 const billboard = (R, mid) => (s) => {
@@ -646,11 +723,11 @@ vec4 worldPosition=modelMatrix*vec4(transformed*sc+instanceMatrix[3].xyz,1.);
   s.fragmentShader = s.fragmentShader
     .replace(
       "#include <common>",
-      "#include <common>\nvarying vec2 vCard;uniform sampler2D card;",
+      "#include <common>\nvarying vec2 vCard;uniform sampler2D card;uniform float snowK;",
     )
     .replace(
       "#include <map_fragment>",
-      "vec4 tx=texture2D(card,vCard);if(tx.a<.42)discard;diffuseColor.rgb*=tx.rgb/max(tx.a,.42);",
+      "vec4 tx=texture2D(card,vCard);if(tx.a<.42)discard;diffuseColor.rgb*=tx.rgb/max(tx.a,.42);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.85,.92),snowK*(.22+.38*vCard.y)*smoothstep(.42,.9,tx.a));",
     );
   if (!s.fragmentShader.includes("tx.a"))
     s.fragmentShader = s.fragmentShader.replace(
@@ -720,7 +797,14 @@ function makeTrees(renderer, scene) {
         roughness: 0.95,
         envMapIntensity: 0.6,
       });
-    leafMat.onBeforeCompile = sway;
+    // Broad leaves turn and fall. Needles stay.
+    const thin = { value: 0 },
+      dye = { value: new T.Vector4(1, 1, 1, 0) };
+    leafMat.onBeforeCompile = (s) => {
+      s.thin = thin;
+      s.dye = dye;
+      sway(s);
+    };
     const wood = new T.InstancedMesh(tree.wood, tree.bark, near),
       leaf = new T.InstancedMesh(tree.leaf, leafMat, near);
     const card = { value: null };
@@ -734,6 +818,7 @@ function makeTrees(renderer, scene) {
     for (const mat of [flat, depth])
       mat.onBeforeCompile = (s) => {
         s.uniforms.card = card;
+        s.uniforms.snowK = air.snowK;
         matte(s);
         shape(s);
       };
@@ -764,13 +849,43 @@ function makeTrees(renderer, scene) {
       const v = (Math.sin(t.x * 12.9 + t.z * 78.2) * 43758.5) % 1;
       t.c = c.setHSL(0.22 + v * 0.035, 0.18, 0.86 + v * 0.1).clone();
     });
-    sets.push({ kind, tree, list, wood, leaf, far, near, card });
+    sets.push({
+      kind,
+      tree,
+      list,
+      wood,
+      leaf,
+      far,
+      near,
+      card,
+      thin,
+      dye,
+      leafMat,
+    });
   }
   const last = new T.Vector3(1e9, 0, 0);
   return {
     sets,
-    photograph() {
-      for (const s of sets) s.card.value = photograph(renderer, s.tree);
+    // Broad-leaved trees are photographed again as they change color.
+    photograph(year = air.season) {
+      for (const s of sets) {
+        const turn = foliage[s.kind],
+          c = s.leafMat.color.copy(s.tree.tint),
+          d = s.dye.value;
+        if (turn) {
+          const late = year.autumn + year.winter,
+            k = Math.max(late * 0.95, year.spring * turn[2]);
+          leafColor.set(late > year.spring ? turn[0] : turn[1]);
+          d.set(leafColor.r, leafColor.g, leafColor.b, k);
+          s.thin.value = year.winter * 1.01 + year.autumn * 0.2;
+        } else if (s.card.value) continue;
+        s.tree.shade = c;
+        s.tree.thin = s.thin;
+        s.tree.dye = s.dye;
+        const old = s.card.value;
+        s.card.value = photograph(renderer, s.tree);
+        old?.renderTarget?.dispose();
+      }
     },
     // Real geometry nearby, photographs beyond.
     update(eye) {
@@ -831,6 +946,7 @@ function makeBoulders() {
       ),
     ),
   );
+  weathered(mesh.material);
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }
@@ -890,6 +1006,8 @@ function makeGrass(mask, ground) {
       wind,
       eye,
       feet,
+      snowK: air.snowK,
+      autumnK: air.autumnK,
       tMask: { value: mask },
       tGround: { value: ground },
     });
@@ -897,7 +1015,7 @@ function makeGrass(mask, ground) {
       .replace(
         "#include <common>",
         `#include <common>
-attribute vec3 spot;uniform float wind;uniform vec2 eye;uniform vec2 feet[6];uniform sampler2D tMask,tGround;varying vec3 vBlade;
+attribute vec3 spot;uniform float wind;uniform vec2 eye;uniform vec2 feet[6];uniform float snowK,autumnK;uniform sampler2D tMask,tGround;varying vec3 vBlade;
 ${noiseGLSL}`,
       )
       .replace(
@@ -911,16 +1029,18 @@ float steep=length(vec2(texture2D(tGround,uv0+du).r-texture2D(tGround,uv0-du).r,
 float keep=step(max(mk.r,mk.g),.22)*step(.95,gy)*step(steep,.72)*step(gy+patchy*50.,190.)*step(mk.b*.8,spot.z)*step(uv0.x,1.)*step(0.,uv0.x);
 float fade=1.-smoothstep(${(span * 0.32).toFixed(1)},${(span * 0.49).toFixed(1)},distance(b,eye));
 float town=1.-smoothstep(30.,55.,length((b-vec2(0.,2.))*vec2(.8,1.)));
-float grow=keep*fade*(.5+.75*patchy)*(.75+.5*spot.z)*(1.-.62*town);
+float grow=keep*fade*(.5+.75*patchy)*(.75+.5*spot.z)*(1.-.62*town)*(1.-.62*snowK);
 float an=spot.z*43.;mat2 rot=mat2(cos(an),-sin(an),sin(an),cos(an));
 vec3 transformed=position*grow;transformed.xz=rot*transformed.xz*1.25;
 float gust=sin(wind*1.7+b.x*.35+b.y*.2)*.5+sin(wind*4.3+b.x*1.3)*.2;
 transformed.xz+=vec2(.8,.45)*gust*position.y*position.y*1.4;
 for(int i=0;i<6;i++){vec2 off=b-feet[i];float l=length(off),k=1.-smoothstep(.12,.62,l);transformed.xz+=off/max(l,.02)*k*position.y*1.1;transformed.y*=1.-.62*k;}
 transformed+=vec3(b.x,gy-.02,b.y);
-float bloom=step(.972,spot.z)*step(.5,patchy)*(1.-town);
+float bloom=step(.972+.03*max(snowK,autumnK*.6),spot.z)*step(.5,patchy)*(1.-town);
 vBlade=mix(vec3(.075,.125,.022),mix(vec3(.15,.29,.055),vec3(.30,.40,.10),big*.7+spot.z*.4),clamp(position.y*4.2,0.,1.));
 vec3 petal=fract(spot.z*917.)>.6?vec3(.75,.72,.62):fract(spot.z*531.)>.5?vec3(.75,.52,.06):vec3(.36,.2,.6);
+vBlade=mix(vBlade,vBlade.g*vec3(1.15,.86,.32),autumnK*(.35+.5*big));
+vBlade=mix(vBlade,vec3(.62,.64,.62),snowK*.7);
 vBlade=mix(vBlade,petal,bloom*step(.17,position.y));`,
       );
     s.fragmentShader = s.fragmentShader
@@ -949,11 +1069,23 @@ export function makeLandscape(scene, renderer) {
     woods = makeTrees(renderer, scene);
   scene.add(terrain, lake, brook, grass, makeBoulders());
   const glow = new T.Color();
+  let shot = null;
   return {
+    ground,
+    area,
     woods,
     waves,
     update(t, camera, focus, sky, close) {
       wind.value = t;
+      const y = air.season,
+        look = [y.spring, y.autumn, y.winter]
+          .map((v) => Math.round(v * 6))
+          .join();
+      if (look !== shot) {
+        shot = look;
+        woods.photograph(y);
+      }
+
       const u = lake.material.uniforms;
       u.time.value = t;
       u.sunDirection.value.copy(sky.state.light);

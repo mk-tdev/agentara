@@ -66,14 +66,14 @@ const A = new T.Vector3(),
   side = new T.Vector3(),
   q2 = new T.Quaternion(),
   q3 = new T.Quaternion();
-function swing(b, from, to) {
+export function swing(b, from, to) {
   q2.setFromUnitVectors(from.normalize(), to.normalize());
   b.getWorldQuaternion(q3).premultiply(q2);
   b.parent.getWorldQuaternion(q2).invert();
   b.quaternion.copy(q2.multiply(q3));
   b.updateWorldMatrix(false, true);
 }
-function reach(upper, lower, end, target, pole) {
+export function reach(upper, lower, end, target, pole) {
   upper.updateWorldMatrix(true, true);
   upper.getWorldPosition(A);
   lower.getWorldPosition(B);
@@ -264,7 +264,7 @@ async function makePerson(i) {
     // Hold a paddle and brace against the boat. Call after `animate`.
     brace({ hands, feet, elbows, knees, toes }) {
       ["L", "R"].forEach((s, j) => {
-        if (hands) {
+        if (hands?.[j]) {
           reach(
             bones[s + "_UpperArm"],
             bones[s + "_Forearm"],

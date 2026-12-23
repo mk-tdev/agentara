@@ -23,6 +23,13 @@ import {
   linden,
   stream,
   cafeTables,
+  cabins,
+  footpath,
+  spur,
+  hammock,
+  telescope,
+  isle,
+  trestles,
 } from "./town.js";
 import {
   height,
@@ -227,6 +234,43 @@ for (let i = 0; i < 700; i++) {
     continue;
   boulders.push([x, z, s, turn]);
 }
+// Later sites are cleared after planting, so nothing else has to move.
+const sites = [
+  ...cabins.map((b) => [b.x, b.z, Math.hypot(b.w, b.d) / 2 + 2.6]),
+  ...cabins.map((b) => [b.x, b.z + b.d / 2 + 2, 2.6]),
+  ...[...footpath, ...spur].map(([x, z]) => [x, z, 1.7]),
+  [hammock.x, hammock.z, 4],
+  [...telescope, 1.6],
+  ...trestles.map(([x, z]) => [x, z, 2.2]),
+];
+for (const list of [trees, boulders])
+  for (let i = list.length - 1; i >= 0; i--) {
+    const [x, z] = list === trees ? list[i].slice(1) : list[i];
+    // The telescope looks down on the town, so its line of sight is kept open.
+    const dx = x - telescope[0],
+      dz = z - telescope[1],
+      view = Math.atan2(dx, dz) - Math.atan2(-telescope[0], -telescope[1]);
+    if (
+      sites.some(([u, v, r]) => Math.hypot(u - x, v - z) < r) ||
+      (list === trees && Math.hypot(dx, dz) < 105 && Math.abs(view) < 0.13)
+    )
+      list.splice(i, 1);
+  }
+// The island has one old oak and a few birches.
+for (const [kind, u, v, s] of [
+  ["oak", 1.8, -1.6, 1.15],
+  ["birch", -4.6, -3.2, 0.8],
+  ["birch", 5.4, 2.6, 0.72],
+  ["pine", -1.6, -6, 0.62],
+])
+  trees.push([kind, isle.x + u, isle.z + v, s, u]);
+for (const [u, v, s] of [
+  [-7.4, 1.6, 1],
+  [-6.6, 2.9, 0.6],
+  [6.9, -3.4, 1.2],
+  [2.4, 7.2, 0.8],
+])
+  boulders.push([isle.x + u, isle.z + v, s, v]);
 // Garden fences: [x, z, length, angle]. The gate lines up with the front door.
 export const fences = [];
 for (const b of blocks)

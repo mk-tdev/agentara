@@ -7,6 +7,8 @@ import {
   hutTable,
   piers,
   local,
+  hammock,
+  isle,
 } from "./town.js";
 import { distance, footing } from "./map.js";
 import { gatherings } from "./gatherings.js";
@@ -17,6 +19,16 @@ const add = (pos, a, name, more) =>
   outside.push({ at: pos, angle: a, pose: "sit", name, room: null, ...more });
 for (const [x, z, a] of benches)
   for (const s of [-0.42, 0.42]) add(local([x, z, a], s, 0.02), a, "the bench");
+for (const s of [-0.42, 0.42])
+  add(local(isle.bench, s, 0.02), isle.bench[2], "the bench");
+outside.push({
+  at: [hammock.x, hammock.z],
+  y: 0.72,
+  angle: PI / 2,
+  pose: "sleep",
+  name: "the hammock",
+  room: null,
+});
 for (const [x, z] of cafeTables) {
   const turn = (x + z) % 3;
   for (const a of [0.6, 2.7, 4.8])
@@ -51,7 +63,9 @@ const inside = Object.fromEntries(
   Object.entries(rooms).map(([key, r]) => [
     key,
     r.stations.flatMap((t, station) =>
-      t.at && !t.staff && (t.pose !== "sleep" || key === "hut")
+      t.at &&
+      !t.staff &&
+      (t.pose !== "sleep" || ["hut", "mycabin"].includes(key))
         ? [
             {
               at: t.at,
@@ -60,7 +74,12 @@ const inside = Object.fromEntries(
               pose: t.pose,
               room: key,
               station,
-              name: { sleep: "the bunk" }[t.pose] || "a seat",
+              name:
+                t.pose !== "sleep"
+                  ? "a seat"
+                  : key === "hut"
+                    ? "the bunk"
+                    : "your bed",
             },
           ]
         : [],

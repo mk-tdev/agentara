@@ -1,5 +1,6 @@
 import { profiles, folk, first, clock, money, spots } from "../src/map.js";
 import { nextBoat } from "../src/crossing.js";
+import { describe, seasonAt, upcoming, dayName } from "../src/almanac.js";
 import { hikes, high, elevation, minutes, feasible } from "../src/hikes.js";
 import { location } from "../src/rooms.js";
 
@@ -104,6 +105,21 @@ function offline(i, p, state, msg, history) {
         : "I mostly look at it from down here. ") +
       "Both trails start behind the church. Set out in the morning if you want the summit."
     );
+  }
+  if (/weather|rain|snow|storm|sunny|season|umbrella/i.test(msg)) {
+    const w = describe(state.time, state.sky),
+      { name: season } = seasonAt(state.time, state.sky);
+    return `${w}, and that’s ${season} for you. ${
+      /rain|storm|snow/i.test(w)
+        ? "The café is dry, at least."
+        : "Good day to be out, if you ask me."
+    }`;
+  }
+  if (/market|lantern|race|festival|event/i.test(msg)) {
+    const e = upcoming(state.time)[0];
+    return e.now
+      ? `${e.title} is on right now, at ${spots[e.place][2]}. Go and see.`
+      : `Next up is ${e.title.toLowerCase()}, ${dayName(e.at)} at ${clock(e.at)}. ${e.about}`;
   }
   if (/coffee|latte|cafe|café|drink/i.test(msg))
     return state.cafe.milk

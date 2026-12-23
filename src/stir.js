@@ -171,8 +171,10 @@ void main(){vec2 c=gl_PointCoord*2.-1.;float r=dot(c,c);if(r>1.||vA<=0.)discard;
       hulls.set(key, { points, at: performance.now() });
       if (!old || performance.now() - old.at > 400) return;
       points.forEach((p, i) => {
-        const o = old.points[i],
-          moved = Math.hypot(p[0] - o[0], p[1] - o[1]);
+        const o = old.points[i];
+        // Someone rolling from upright to flat gains a few points.
+        if (!o) return;
+        const moved = Math.hypot(p[0] - o[0], p[1] - o[1]);
         if (moved < 1e-4 || moved > 2) return;
         touch(...o, beam * 0.6, draft);
         touch(

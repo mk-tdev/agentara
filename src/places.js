@@ -1,4 +1,4 @@
-import { blocks } from "./town.js";
+import { blocks, cabins } from "./town.js";
 import { spots, profiles } from "./map.js";
 import { checkpoints } from "./hikes.js";
 // One line per place, for the place cards.
@@ -47,6 +47,13 @@ const about = {
   campfire:
     "Lit at half past six, burning until half past eleven. Pull up a log.",
   jetty: "Perch at dusk, trout at dawn, and one pike nobody can land.",
+  mycabin:
+    "Yours for as long as you like. A bed, a stove, and a wall for your best catch.",
+  sauna:
+    "Hot stones, larch benches, and a cold lake eight steps from the door.",
+  hammock: "Slung between two posts in the park. First come, first served.",
+  market:
+    "Honey cake and cheese on Saturdays, nine till one. Bare trestles otherwise.",
   cove: "Two alligators live in the reeds. Read the sign and keep your distance.",
 };
 const title = (k) =>
@@ -70,7 +77,7 @@ export const places = Object.fromEntries(
         title: title(k),
         group: isHome(k)
           ? "Homes"
-          : blocks.some((b) => b.key === k)
+          : [...blocks, ...cabins].some((b) => b.key === k)
             ? "Shops and buildings"
             : checkpoints.includes(k)
               ? "On the mountain"

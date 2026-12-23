@@ -22,13 +22,22 @@ import {
   cove,
   local,
   shore,
+  cabins,
+  footpath,
+  spur,
+  hammock,
+  telescope,
+  isle,
+  trestles,
+  stands,
+  laterSpots,
 } from "./town.js";
 import { profiles, visitorId } from "./residents.js";
 import { tourists, parties, folk } from "./tourists.js";
 import { trees, boulders, fences } from "./nature.js";
 import { height, streamAt, streamLevel, roadAt } from "./terrain.js";
 export { profiles, visitorId, tourists, parties, folk };
-export const spots = { ...lots, ...publicSpots };
+export const spots = { ...lots, ...publicSpots, ...laterSpots };
 export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const first = (i) => folk[i]?.name.split(" ")[0] || "You";
 export const money = (c) => "$" + (c / 100).toFixed(2);
@@ -68,7 +77,13 @@ function rect(x, z, w, d, a = 0, body = 0.34) {
       Math.abs((u - x) * s + (v - z) * c) < d / 2 + body + pad,
   );
 }
-for (const b of blocks) rect(b.x, b.z, b.w, b.d, b.a);
+for (const b of [...blocks, ...cabins]) rect(b.x, b.z, b.w, b.d, b.a);
+for (const [x, z, a] of [...trestles, ...stands]) rect(x, z, 2.4, 1, a, 0.2);
+for (const s of [-1, 1])
+  disc(hammock.x + (s * hammock.span) / 2, hammock.z, 0.35);
+rect(hammock.x, hammock.z, hammock.span, 0.7, 0, 0.1);
+disc(...telescope, 0.4);
+rect(...isle.bench.slice(0, 2), 1.7, 0.55, isle.bench[2], 0.2);
 for (const [kind, x, z, s] of trees)
   disc(x, z, (kind === "oak" ? 0.42 : 0.26) * s + 0.3);
 for (const [x, z, s] of boulders) if (s > 0.45) disc(x, z, s * 0.8 + 0.25);
@@ -130,7 +145,11 @@ for (let j = 1; j < H - 1; j++)
         2 >
       1.05;
   }
+// Dry ground on the island, which lies outside the town's bounds.
+export const onIsle = (x, z, pad = 0) =>
+  Math.hypot(x - isle.x, z - isle.z) < isle.r + 3 && height(x, z) > 0.3 + pad;
 export function free([x, z], pad = 0) {
+  if (z >= bounds.south) return onIsle(x, z, pad) && open(x, z, pad);
   if (!(
     x > bounds.west + pad &&
     x < bounds.east - pad &&
@@ -150,6 +169,9 @@ export function free([x, z], pad = 0) {
     roadAt(x, z).d > 0.5
   )
     return false;
+  return open(x, z, pad);
+}
+function open(x, z, pad) {
   const items = cells.get(key(Math.floor(x / 5), Math.floor(z / 5)));
   if (!items) return true;
   for (const blocked of items) if (blocked(x, z, pad)) return false;
@@ -160,8 +182,11 @@ export function underfoot(x, z) {
   if (pierAt(x, z, -0.4)) return "wood";
   if (bridgeAt(x, z, -0.6)) return "cobble";
   if (Math.hypot(x - bandstand.x, z - bandstand.z) < bandstand.r) return "wood";
+  if (z > bounds.south) return height(x, z) < 0.9 ? "gravel" : "grass";
   const road = roadAt(x, z);
   if (road.d < 0.1) return road.kind;
+  if (x < -120 && [...footpath, ...spur].some((p) => distance(p, [x, z]) < 0.9))
+    return "dirt";
   return inland(x, z) < 4 || height(x, z) > 190 ? "gravel" : "grass";
 }
 // Where feet touch down, including decks.

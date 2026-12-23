@@ -1,6 +1,6 @@
 import * as T from "three";
 import { rooms } from "./rooms.js";
-import { blocks } from "./town.js";
+import { blocks, cabins } from "./town.js";
 import { Kit } from "./kit.js";
 import { surface, paint } from "./assets.js";
 import { random } from "./nature.js";
@@ -9,7 +9,9 @@ const wood = 0xc79a6c,
   dark = 0x8f6a4a,
   iron = 0x2a2d2f;
 let extra;
-const kinds = Object.fromEntries(blocks.map((b) => [b.key, b.kind]));
+const kinds = Object.fromEntries(
+  [...blocks, ...cabins].map((b) => [b.key, b.kind]),
+);
 kinds.hut = "cabin";
 function goods(kit, type, w, y, rand, z = 0) {
   const n = (step) => Math.floor(w / step);
@@ -832,6 +834,68 @@ const furniture = {
       );
     }
   },
+  // Two tiers of larch, worn smooth.
+  steps(kit, { w, d }) {
+    for (const [y, z, deep] of [
+      [0.2, d * 0.24, d * 0.52],
+      [0.55, -d * 0.24, d * 0.52],
+    ]) {
+      for (let i = 0; i < 4; i++)
+        kit.box(
+          "timber",
+          w,
+          0.045,
+          deep / 4 - 0.02,
+          0,
+          y,
+          z + ((i - 1.5) * deep) / 4,
+          0xe0b98a,
+        );
+      kit.box(
+        "timber",
+        w,
+        0.05,
+        0.05,
+        0,
+        y - 0.07,
+        z + deep / 2 - 0.05,
+        0xb98e63,
+      );
+      for (const s of [-0.46, 0, 0.46])
+        kit.box(
+          "beam",
+          0.07,
+          y,
+          0.07,
+          s * w,
+          y / 2,
+          z + deep / 2 - 0.12,
+          0xb98e63,
+        );
+    }
+  },
+  // The sauna stove, piled with stones, and a pail with its ladle.
+  rocks(kit, _, rand) {
+    kit.box("metal", 0.7, 0.7, 0.6, 0, 0.42, 0, iron);
+    kit.box("lamp", 0.34, 0.2, 0.02, 0, 0.34, 0.31, 0xff8a35);
+    kit.pole("metal", 0.07, 2.4, 0, 1.9, -0.2, iron, 0, 0, 0.07, 14);
+    for (let i = 0; i < 34; i++)
+      kit.add(
+        "stone",
+        new T.IcosahedronGeometry(0.06 + rand() * 0.045, 1).scale(1.2, 0.8, 1),
+        (rand() - 0.5) * 0.56,
+        0.8 + rand() * 0.12,
+        (rand() - 0.5) * 0.46,
+        rand(),
+        rand() * 6,
+        0,
+        0x8d8880,
+      );
+    for (const s of [-1, 1])
+      kit.box("timber", 0.04, 0.5, 1, s * 0.5, 0.5, 0, 0xc59a6f);
+    kit.pole("timber", 0.13, 0.26, -0.72, 0.13, 0.3, 0xd2a878, 0, 0, 0.15, 14);
+    kit.pole("timber", 0.012, 0.44, -0.66, 0.36, 0.3, 0xc59a6f, 0.2, -0.5);
+  },
   rug(kit, { w, d }) {
     kit.box("cloth", w, 0.015, d, 0, 0.008, 0, 0xa8584a);
     kit.box("cloth", w - 0.3, 0.018, d - 0.3, 0, 0.009, 0, 0xe2d2b4);
@@ -1211,7 +1275,9 @@ export function makeRoom(key, materials, env) {
   sun.shadow.radius = 5;
   scene.add(sky, sun);
   return {
+    key,
     scene,
+    walls,
     h,
     outside,
     update(eye, camera, night) {

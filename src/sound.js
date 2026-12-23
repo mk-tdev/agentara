@@ -209,6 +209,9 @@ export function wake() {
     // Water along a moving hull, the fountain, and the ferry's diesel.
     rush: layer("bandpass", 640, 0.55, 0.35, 1.7),
     fountain: layer("bandpass", 1500, 0.35, 0.12, 1.3),
+    // Rain in the open, and the same rain on a roof overhead.
+    rain: layer("highpass", 1500, 0.2, 0.16, 7),
+    roof: layer("bandpass", 420, 0.35, 0.2, 4),
     engine: layer("lowpass", 105, 1.3, 0.6, 0.17),
   };
   hall = echo();
@@ -303,6 +306,67 @@ export const kinds = {
     tone(t, 310, 215, 0.05, 0.05 * v, p);
     burst(t, 700, 0.05, 0.035 * v, p, 3, 0.05);
   },
+  plunge(t, v, p) {
+    burst(t, 520, 0.7, 0.34 * v, p, 0.4, 0.04);
+    burst(t + 0.05, 2400, 0.6, 0.09 * v, p, 0.4, 0.15);
+    tone(t, 150, 48, 0.32, 0.3 * v, p);
+    bubbles(t + 0.18, 22, 0.9, 180, 900, 0.07 * v, p);
+  },
+  wade(t, v, p) {
+    burst(t, 900, 0.26, 0.055 * v, p, 0.5, 0.35);
+    bubbles(t + 0.08, 4, 0.2, 420, 1100, 0.04 * v, p);
+  },
+  // Water on hot stones.
+  hiss(t, v, p) {
+    burst(t, 5200, 2.6, 0.16 * v, p, 0.3, 0.04);
+    burst(t + 0.05, 2600, 1.6, 0.09 * v, p, 0.4, 0.1);
+  },
+  creak(t, v, p) {
+    for (let i = 0; i < 5; i++)
+      tone(t + i * 0.055, any(210, 250) + i * 9, 190, 0.04, 0.022 * v, p);
+  },
+  shutter(t, v, p) {
+    burst(t, 3400, 0.018, 0.16 * v, p, 2, 0.05);
+    burst(t + 0.07, 2100, 0.026, 0.12 * v, p, 2, 0.05);
+  },
+  paw(t, v, p) {
+    burst(t, any(1500, 2400), 0.022, 0.018 * v, p, 1.5, 0.1);
+  },
+  shake(t, v, p) {
+    for (let i = 0; i < 11; i++)
+      burst(t + i * 0.075, any(1300, 2100), 0.06, 0.03 * v, p, 0.7, 0.4);
+  },
+  bark: (t, v, p) => call(pick(dogs), 0.5 * v, p, 6, 1.05),
+  // A heron put out about something.
+  croak(t, v, p) {
+    for (let i = 0; i < 9; i++) {
+      tone(t + i * 0.034, 260 - i * 7, 170, 0.03, 0.09 * v, p);
+      burst(t + i * 0.034, 950, 0.028, 0.06 * v, p, 2.4, 0.2);
+    }
+  },
+  // Thin and high, and a long way up.
+  cry(t, v, p) {
+    for (const [d, f, l] of [
+      [0, 2350, 0.2],
+      [0.3, 2500, 0.16],
+      [0.52, 2450, 0.34],
+    ]) {
+      const o = ctx.createOscillator(),
+        g = ctx.createGain(),
+        a = ctx.createStereoPanner();
+      o.frequency.setValueAtTime(f, t + d);
+      o.frequency.exponentialRampToValueAtTime(f * 0.78, t + d + l);
+      g.gain.setValueAtTime(0, t + d);
+      g.gain.linearRampToValueAtTime(0.05 * v, t + d + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + l);
+      a.pan.value = p;
+      o.connect(g).connect(a);
+      a.connect(muffle);
+      a.connect(hall);
+      o.start(t + d);
+      o.stop(t + d + l + 0.05);
+    }
+  },
   whoosh: (t, v, p) => burst(t, 2400, 0.42, 0.045 * v, p, 1.1, 0.45),
   reel(t, v, p) {
     for (let i = 0; i < 3; i++)
@@ -362,6 +426,35 @@ export const kinds = {
     tone(t, 110, 70, 0.05, 0.045 * v, p);
     burst(t, 900, 0.1, 0.02 * v, p, 0.6);
   },
+  snow(t, v, p) {
+    for (let i = 0; i < 5; i++)
+      burst(t + i * 0.022, any(900, 1700), 0.05, 0.022 * v, p, 1.8, 0.3);
+    tone(t, 95, 70, 0.07, 0.03 * v, p);
+  },
+  // Rolls in from far away: a crack softened by distance, then the mountains.
+  thunder(t, v, p) {
+    const f = ctx.createBiquadFilter(),
+      out = ctx.createStereoPanner(),
+      long = 4.5 + Math.random() * 3;
+    f.type = "lowpass";
+    f.frequency.setValueAtTime(150 + 260 * v, t);
+    f.frequency.exponentialRampToValueAtTime(60, t + long);
+    out.pan.value = p;
+    f.connect(out).connect(muffle);
+    out.connect(hall);
+    for (let i = 0; i < 6; i++) {
+      const src = ctx.createBufferSource(),
+        g = ctx.createGain(),
+        at = t + (i ? any(0.1, long * 0.6) : 0),
+        l = any(0.9, 2.6);
+      src.buffer = noise;
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(any(0.35, 0.8) * v, at + any(0.08, 0.5));
+      g.gain.exponentialRampToValueAtTime(0.0001, at + l);
+      src.connect(g).connect(f);
+      src.start(at, any(0, 4), l + 0.1);
+    }
+  },
   grass(t, v, p) {
     burst(t, any(2300, 3100), 0.17, 0.013 * v, p, 0.5, 0.4);
     burst(t, 420, 0.08, 0.018 * v, p, 0.7);
@@ -369,14 +462,28 @@ export const kinds = {
 };
 kinds.paved = kinds.cobble;
 // How far a sound carries, where that is not the usual 45 meters.
-const carries = { horn: 900, bump: 60, drip: 14, reel: 20, plip: 25 };
-for (const k of ["wood", "cobble", "paved", "gravel", "dirt", "grass"])
+const carries = {
+  cry: 420,
+  croak: 120,
+  plunge: 90,
+  creak: 14,
+  paw: 13,
+  shake: 18,
+  wade: 25,
+  thunder: 1e5,
+  horn: 900,
+  bump: 60,
+  drip: 14,
+  reel: 20,
+  plip: 25,
+};
+for (const k of ["wood", "cobble", "paved", "gravel", "dirt", "grass", "snow"])
   carries[k] = 16;
 // Called every frame. Indoors, these are the room's own coordinates.
 export const hearFrom = (x, z, heading, room) =>
   Object.assign(ear, { x, z, heading, room });
 const louder = { dip: 2, lift: 1.8, drip: 1.5 };
-for (const k of ["wood", "cobble", "paved", "gravel", "dirt", "grass"])
+for (const k of ["wood", "cobble", "paved", "gravel", "dirt", "grass", "snow"])
   louder[k] = 1.7;
 export const played = {};
 // Something happened at x, z. Callers share the listener's room.
@@ -397,6 +504,60 @@ export function cue(kind, x, z, volume = 1) {
   played[kind] = (played[kind] || 0) + 1;
   kinds[kind](ctx.currentTime + 0.005, v, pan);
 }
+// Strings, plucked: a burst of noise chasing its own tail (Karplus and Strong).
+const strings = new Map();
+function string(f) {
+  if (!strings.has(f)) {
+    const n = Math.floor(ctx.sampleRate * 2.6),
+      b = ctx.createBuffer(1, n, ctx.sampleRate),
+      d = b.getChannelData(0),
+      long = Math.round(ctx.sampleRate / f);
+    let low = 0;
+    for (let i = 0; i < long; i++) {
+      low += (Math.random() * 2 - 1 - low) * 0.42;
+      d[i] = low;
+    }
+    for (let i = long; i < n; i++)
+      d[i] =
+        (d[i - long] * 0.5 + d[i - long + 1 - (i === long)] * 0.5) * 0.9965;
+    for (let i = 0; i < n; i++) d[i] *= Math.min(1, (n - i) / 9000);
+    strings.set(f, b);
+  }
+  return strings.get(f);
+}
+// G, E minor, C, D: fingerpicked slowly, never quite the same twice.
+const chords = [
+    [98, 146.8, 196, 246.9, 293.7, 392],
+    [82.4, 146.8, 196, 246.9, 329.6, 392],
+    [130.8, 164.8, 196, 261.6, 329.6, 392],
+    [146.8, 185, 220, 293.7, 370, 440],
+  ],
+  picking = [0, 3, 4, 2, 5, 3, 4, 2],
+  beat = 0.416;
+let playing = { at: 0, n: 0 };
+function guitar(volume, pan) {
+  const now = ctx.currentTime;
+  if (volume < 0.01) return;
+  if (playing.at < now - 1) playing = { at: now + 0.1, n: 0 };
+  while (playing.at < now + 0.3) {
+    const n = playing.n++,
+      chord = chords[Math.floor(n / 8) % 4],
+      k = picking[n % 8];
+    if (k === 0 || Math.random() > 0.14) {
+      const src = ctx.createBufferSource(),
+        g = ctx.createGain(),
+        p = ctx.createStereoPanner();
+      src.buffer = string(chord[k]);
+      g.gain.value = volume * any(0.55, 0.95) * (k ? 0.75 : 1);
+      p.pan.value = pan;
+      src.connect(g).connect(p);
+      p.connect(muffle);
+      src.start(playing.at + any(0, 0.012));
+      played.guitar = (played.guitar || 0) + 1;
+    }
+    playing.at += beat * (n % 2 ? 1.04 : 0.96);
+  }
+}
 const near = (d, reach) => Math.max(0, 1 - d / reach) ** 2;
 const hump = (m, a, b, c, d) =>
   Math.max(0, Math.min(1, (m - a) / (b - a), (d - m) / (d - c)));
@@ -412,6 +573,10 @@ export function listen({
   beast,
   hull = 0,
   ferry,
+  rain = 0,
+  storm = 0,
+  winter = 0,
+  music = null,
 }) {
   if (!ctx || ctx.state !== "running") return;
   const now = ctx.currentTime,
@@ -442,7 +607,9 @@ export function listen({
     ) * high,
   );
   // A light breeze, more of it on the water and up high.
-  set("wind", 0.1 + land * 0.34 + (wet ? 0.05 : 0));
+  set("wind", 0.1 + land * 0.34 + (wet ? 0.05 : 0) + storm * 0.16);
+  set("rain", room ? 0 : rain * 0.3 * (1 - land * 0.5));
+  set("roof", room ? rain * 1.1 : rain * 0.12);
   set("leaves", (0.022 + wooded * 0.05) * (1 - land * 0.7) * offshore);
   const hearth = near(distance([x, z], [campfire.x, campfire.z]), 26) * blaze,
     fire = room === "hut" ? 1 : room ? 0 : hearth;
@@ -457,9 +624,12 @@ export function listen({
     );
   muffle.frequency.setTargetAtTime(room ? 650 : 12000, now, 0.35);
 
-  const day = hump(minute, 285, 350, 1150, 1235),
-    dawn = hump(minute, 285, 330, 450, 600),
-    dusk = hump(minute, 1040, 1100, 1150, 1230),
+  // Birds go quiet in the rain and leave for the winter. So do the crickets.
+  const hush = (1 - Math.min(1, rain * 2)) * (1 - winter * 0.8),
+    warm = (1 - Math.min(1, rain * 2)) * (1 - winter);
+  const day = hush * hump(minute, 285, 350, 1150, 1235),
+    dawn = hush * hump(minute, 285, 330, 450, 600),
+    dusk = hush * hump(minute, 1040, 1100, 1150, 1230),
     dark =
       minute > 720
         ? hump(minute, 1150, 1240, 1500, 1501)
@@ -469,8 +639,16 @@ export function listen({
     "chorus",
     (0.15 * day + 0.42 * dawn + 0.16 * dusk) * offshore * (1 - land * 0.75),
   );
-  set("crickets", 0.1 * dark * offshore * (1 - land * 0.8));
-  set("frogs", 0.1 * dark * near(Math.abs(z - shore(x)), 90) * high);
+  set("crickets", 0.1 * warm * dark * offshore * (1 - land * 0.8));
+  set(
+    "frogs",
+    0.1 * (1 - winter) * dark * near(Math.abs(z - shore(x)), 90) * high,
+  );
+  if (music)
+    guitar(
+      0.34 * near(distance([x, z], music), 55) * (room ? 0.3 : 1),
+      side(music) * 0.7,
+    );
   if (now > due.bird) {
     if (due.bird && !room && Math.random() < day) {
       const here = Math.random() < Math.max(wooded, 0.15) ? forest : town,

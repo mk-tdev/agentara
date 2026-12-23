@@ -95,6 +95,8 @@ function motion() {
       walkingTo: s.walkingTo,
       companion: s.companion,
       fishing: s.fishing,
+      toast: s.toast,
+      warm: s.warm,
       passenger: s.passenger,
       trip: s.people[visitorId].trip,
       path: s.people[visitorId].path,

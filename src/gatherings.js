@@ -1,6 +1,6 @@
 // Outdoor spots where people settle down together: the campfire on the shore
 // and the railless end of the fishing pier. Shared by the server and browser.
-import { campfire, logs, piers } from "./town.js";
+import { campfire, logs, piers, trestles, local } from "./town.js";
 import { pierAt } from "./map.js";
 import { afloat } from "./water.js";
 // The fire is lit at half past six and left to die down at half past eleven.
@@ -24,7 +24,30 @@ const ring = logs.flatMap(([x, z, a]) =>
     };
   }),
 );
+// Who sells what on Saturdays, in the order the stalls stand.
+export const vendors = ["Karim Haddad", "Rosa Huber", "Henrik Lund"];
+const stalls = trestles.flatMap((t, n) => [
+  {
+    pos: local(t, 0, -1.05),
+    angle: t[2],
+    pose: null,
+    who: vendors[n],
+    status: "Minding a market stall",
+  },
+  ...[
+    [-0.8, 1.25],
+    [0, 1.25],
+    [0.8, 1.25],
+    [0.5, 2.3],
+  ].map(([u, v]) => ({
+    pos: local(t, u, v),
+    angle: t[2] + Math.PI,
+    pose: null,
+    status: "Browsing the market stalls",
+  })),
+]);
 export const gatherings = {
+  market: { stations: stalls, room: stalls.length },
   campfire: { stations: ring, room: 6 },
   jetty: {
     stations: [-2.9, -1.5].map((u) => ({

@@ -156,7 +156,7 @@ export function makeCraft(scene, materials, stir) {
     draw(kit, ...rest);
     return kit.build(mats);
   };
-  const list = fleet.map((f) => {
+  const build = (f) => {
     const root = new T.Group(),
       tilt = new T.Group();
     tilt.add(f.kind === "kayak" ? made(kayak, f.color) : made(rowboat));
@@ -191,6 +191,14 @@ export function makeCraft(scene, materials, stir) {
       wet: [false, false],
       drip: [0, 0],
     };
+  };
+  const list = fleet.map(build);
+  // Four more kayaks that only come out on race day.
+  const racers = [0xd2502f, 0x2f7f9c, 0xe5b32f, 0x4f8a4a].map((color) => {
+    const c = build({ kind: "kayak", color, x: 0, z: 0, a: 0 });
+    c.root.visible = false;
+    c.way = { phase: Math.random() * 6, effort: 1 };
+    return c;
   });
   // How the visitor's boat is moving right now.
   const way = { speed: 0, spin: 0, phase: 0, effort: 0, knock: 0 };
@@ -269,6 +277,44 @@ export function makeCraft(scene, materials, stir) {
   return {
     way,
     list,
+    racers,
+    // One competitor's boat. `rate` is how hard they are paddling.
+    race(k, at, rate, dt, t) {
+      const c = racers[k];
+      c.root.visible = !!at;
+      if (!at) return (c.x = null);
+      const near = c.x != null && Math.hypot(at[0] - c.x, at[1] - c.z) < 8,
+        e = near ? 1 - Math.exp(-dt * 5) : 1;
+      c.x = near ? c.x + (at[0] - c.x) * e : at[0];
+      c.z = near ? c.z + (at[1] - c.z) * e : at[1];
+      c.a += Math.atan2(Math.sin(at[2] - c.a), Math.cos(at[2] - c.a)) * e;
+      const w = c.way;
+      w.effort = damp(w.effort, rate, 3, dt);
+      const before = Math.sin(w.phase);
+      w.phase += dt * 5.1 * w.effort;
+      const beat = Math.sin(w.phase);
+      c.root.position.set(c.x, Math.sin(t * 1.3 + k) * 0.02, c.z);
+      c.root.rotation.y = c.a;
+      c.tilt.rotation.z = beat * 0.035 * w.effort;
+      c.blades[0].position.set(0, 0.6 - Math.abs(beat) * 0.09 * w.effort, 0.34);
+      c.blades[0].rotation.set(
+        0,
+        Math.cos(w.phase) * 0.42 * w.effort,
+        beat * 0.56 * w.effort,
+        "YXZ",
+      );
+      if (w.effort > 0.3) {
+        stir.hull("race" + k, c.x, c.z, c.a, 4, 0.55, 0.15, 0.22);
+        if (Math.sign(before) !== Math.sign(beat)) {
+          const s = Math.sign(beat);
+          const x = c.x - Math.cos(c.a) * s * 0.95 + Math.sin(c.a) * 0.5,
+            z = c.z + Math.sin(c.a) * s * 0.95 + Math.cos(c.a) * 0.5;
+          if (stir.covers(x, z)) stir.splash(x, z, 0.26, { quiet: true });
+          cue("dip", x, z, 0.7);
+        }
+      }
+      return c;
+    },
     // Glide, drag and steering. Returns true while the boat is under way.
     drive(p, kind, input, dt, fast, ferry, others = []) {
       const [x, z] = input || [0, 0],
@@ -503,7 +549,7 @@ export function makeCraft(scene, materials, stir) {
     // How a paddler's back moves with the stroke, as [bend, twist].
     back: (c) =>
       c.kind === "kayak"
-        ? [0.08, Math.cos(way.phase) * 0.3 * way.effort]
+        ? [0.08, Math.cos((c.way || way).phase) * 0.3 * (c.way || way).effort]
         : [0.1 + Math.cos(way.phase) * 0.3 * way.effort, 0],
     // The stern bench of the rowboat, for whoever came along.
     guest(c) {

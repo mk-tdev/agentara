@@ -1,6 +1,14 @@
 // Things the visitor does just for the pleasure of it: sitting down, taking a
 // boat out, and riding the ferry.
-import { distance, free, first, folk, visitorId } from "../src/map.js";
+import {
+  distance,
+  free,
+  first,
+  folk,
+  visitorId,
+  pierAt,
+  spots,
+} from "../src/map.js";
 import { ferryAt, ashore, places } from "../src/crossing.js";
 import {
   fleet,
@@ -9,15 +17,38 @@ import {
   landfall,
   boatNear,
   onDeck,
+  wade,
+  plunge,
+  deepAt,
 } from "../src/water.js";
 import { seatNear } from "../src/seats.js";
-import { castFrom, bite } from "../src/gatherings.js";
+import { castFrom, bite, lit } from "../src/gatherings.js";
+import {
+  eventAt,
+  dayOf,
+  wetOut,
+  course,
+  crew,
+  raceTime,
+} from "../src/almanac.js";
+import { sightKeys } from "../src/sights.js";
 import { vacant, resetMotion } from "./movement.mjs";
 
+export const toasted = (t) =>
+  t < 7 ? "pale" : t < 14 ? "golden" : t < 20 ? "dark" : "burnt";
 export function leisure(s, stop, log) {
   const me = s.people[visitorId];
   s.fishing = null;
+  s.toast = null;
+  s.race = null;
+  s.warm = 0;
+  s.dog ??= { with: false };
+  s.found ??= {};
+  s.lanterns ??= [];
   s.passenger ??= null;
+  // Nobody is left treading water overnight.
+  if (me.room === "swim")
+    Object.assign(me, { room: null, pos: spots.beach.slice(0, 2), pose: null });
   if (s.passenger != null && me.room !== "lake") ashoreAgain(me.pos);
   if (s.craft?.length !== fleet.length) s.craft = craft();
   if (me.room === "lake" && !s.craft[me.craft]) {
@@ -47,6 +78,15 @@ export function leisure(s, stop, log) {
       wait: 6,
     });
   }
+  function plungeIn(to, angle) {
+    step("swim", to, angle);
+    if (s.warm > 0.5)
+      log(s, visitorId, "Went straight from the sauna into the lake");
+    s.warm = 0;
+  }
+  const byFire = () => me.target === "campfire" && !!me.at && !me.room;
+  // Paddlers count from the bell, on the town clock.
+  const raceClock = () => (s.time % 1440) - 900;
   // The nearest rowboat that is at the shore and has a dry spot beside it.
   function rowboat() {
     return s.craft
@@ -120,6 +160,98 @@ export function leisure(s, stop, log) {
         .toReversed()
         .find((c) => onDeck(c) && vacant(s, me, "ferry", c));
       if (spot) step("ferry", spot, Math.PI / 2);
+    },
+    wade() {
+      const to = !me.at && wade(me);
+      if (to) plungeIn(to, Math.atan2(to[0] - me.pos[0], to[1] - me.pos[1]));
+    },
+    dive() {
+      const to = !me.at && plunge(me);
+      if (to) plungeIn(to, 0);
+    },
+    float() {
+      if (me.room !== "swim") return;
+      me.pose = me.pose === "float" || deepAt(me.pos) < 0.45 ? null : "float";
+    },
+    ashore() {
+      const spot = me.room === "swim" && landfall(me.pos, dry);
+      if (spot) step(null, spot);
+    },
+    ladle() {
+      if (me.room !== "sauna") return;
+      s.ladles = (s.ladles || 0) + 1;
+      s.warm = Math.min(1, s.warm + 0.2);
+    },
+    toast() {
+      if (s.toast || !byFire() || !lit(s.time % 1440) || wetOut(s.time, s.sky))
+        return;
+      s.toast = { t: 0 };
+    },
+    eat() {
+      if (!s.toast) return;
+      const how = toasted(s.toast.t);
+      s.toast = null;
+      s.treats = { ...s.treats, [how]: (s.treats?.[how] || 0) + 1 };
+      log(
+        s,
+        visitorId,
+        {
+          pale: "Ate a marshmallow that was barely warm",
+          golden: "Toasted a marshmallow to a perfect gold",
+          dark: "Ate a well-done marshmallow",
+          burnt: "Burnt a marshmallow and ate it anyway",
+        }[how],
+      );
+    },
+    dog(data) {
+      const on = data.with === true;
+      if (s.dog.with === on) return;
+      s.dog.with = on;
+      log(
+        s,
+        visitorId,
+        on
+          ? "Set off with Biscuit the beagle"
+          : "Sent Biscuit home to the farm",
+      );
+    },
+    lantern() {
+      if (!eventAt(s.time, "lanterns") || me.room === "ferry" || me.at) return;
+      const from = me.room === "lake" || me.room === "swim",
+        reach = from ? 1.8 : 3.2;
+      for (let i = 0; i < 16; i++) {
+        const a =
+            me.angle + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 8,
+          at = [
+            me.pos[0] + Math.sin(a) * reach,
+            me.pos[1] + Math.cos(a) * reach,
+          ];
+        if (!afloat(at)) continue;
+        s.lanterns = [
+          ...s.lanterns,
+          { x: at[0], z: at[1], t: Math.floor(s.time) },
+        ].slice(-24);
+        return log(s, visitorId, "Set a lantern on the water");
+      }
+    },
+    enlist() {
+      const m = raceClock();
+      if (
+        me.room !== "lake" ||
+        !s.race ||
+        s.race.me ||
+        m > 4 ||
+        distance(me.pos, course.start) > 26
+      )
+        return;
+      s.race.me = { next: 0 };
+      log(s, visitorId, "Lined up for the boat race");
+    },
+    photo({ seen }) {
+      if (!Array.isArray(seen)) return;
+      s.photos = (s.photos || 0) + 1;
+      for (const k of new Set(seen.filter((q) => sightKeys.has(q))))
+        s.found[k] ??= Math.floor(s.time);
     },
     cast() {
       if (["wait", "bite"].includes(s.fishing?.state)) return;
@@ -206,12 +338,52 @@ export function leisure(s, stop, log) {
     dropOff() {
       if (s.passenger != null) ashoreAgain([fleet[0].x, fleet[0].z]);
     },
+    clear() {
+      s.toast = s.fishing = null;
+      s.lanterns = [];
+    },
     // Boats left on some far beach find their way home after a while.
     tick(dt) {
       if (s.passenger != null) {
         const p = s.people[s.passenger];
         p.pos = me.pos;
         p.angle = me.angle + Math.PI;
+      }
+      // Walk up the shingle and you are out of the water.
+      if (me.room === "swim" && deepAt(me.pos) < -0.02) actions.ashore();
+      if (me.room === "sauna")
+        s.warm = Math.min(1, s.warm + (dt / 30) * (me.at ? 1.6 : 1));
+      else s.warm = Math.max(0, s.warm - dt / 120);
+      if (s.toast) {
+        s.toast.t += dt;
+        if (!byFire() || !s.inside) s.toast = null;
+        else if (s.toast.t > 30) {
+          s.toast = null;
+          log(s, visitorId, "Lost a marshmallow to the fire");
+        }
+      }
+      if (s.lanterns.length && !eventAt(s.time, "lanterns")) s.lanterns = [];
+      const mine = s.race?.me;
+      if (mine && !mine.place && raceClock() > 0) {
+        const marks = [...course.buoys, course.finish];
+        if (me.room !== "lake") delete s.race.me;
+        else if (distance(me.pos, marks[mine.next]) < 9) {
+          mine.next++;
+          if (mine.next === marks.length) {
+            const m = raceClock();
+            mine.place = 1;
+            for (let k = 0; k < crew; k++)
+              if (raceTime(dayOf(s.time), k) < m) mine.place++;
+            s.cups = { ...s.cups, [dayOf(s.time)]: mine.place };
+            log(
+              s,
+              visitorId,
+              mine.place === 1
+                ? "Won the boat race"
+                : `Finished the boat race in place ${mine.place} of ${crew + 1}`,
+            );
+          }
+        }
       }
       const f = s.fishing;
       if (f) {

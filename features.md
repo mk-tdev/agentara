@@ -21,6 +21,21 @@ Status: **in progress**
 - A world that reacts: oars splash and drip, boats leave wakes, rock and bump, fish fight the line, grass bends, ducks paddle off, and every surface has its own footstep
 - Recorded nature sounds: birds, crickets, frogs, an owl, dogs in the distance, over gentle wind and water
 
+Added together, from the list of ideas after the campfire and the boats:
+
+- **Weather:** morning mist, rain with rings on the water, a thunderstorm now and then, rainbows. People open umbrellas or go indoors
+- **Swimming:** wade in, swim, float on your back, jump off the piers
+- **Biscuit, the farm's beagle:** walks at your side, swims after the boat, sleeps by the fire
+- **Night sky:** a moon with phases, shooting stars, fireflies in the reeds, a telescope at the lookout
+- **Campfire extras:** Kwame plays the guitar, and there are marshmallows to toast
+- **Hammock and sauna:** warm up, then jump in the cold lake
+- **Your own cabin:** a bed, your best catch and your latest photos on the wall
+- **Wildlife:** deer at dawn and dusk, a heron in the shallows, an eagle over the summit
+- **Camera and album:** 24 sights to find
+- **The island:** only reachable over the water
+- **Weekly events:** Saturday market, Sunday boat race, Wednesday lantern night
+- **Seasons:** spring, summer, autumn and winter, a week each, with snow and a frozen lake edge
+
 ### Ideas
 
 - _Nothing waiting. Add the next one here._

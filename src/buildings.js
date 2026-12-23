@@ -1,12 +1,13 @@
 import * as T from "three";
 import { Kit, slab, prism } from "./kit.js";
 import { surface, paint } from "./assets.js";
-import { blocks } from "./town.js";
+import { blocks, cabins } from "./town.js";
 import { random } from "./nature.js";
+import { weathered } from "./weather.js";
 
 export function makeMaterials() {
   const plain = (o) => new T.MeshStandardMaterial({ vertexColors: true, ...o });
-  return {
+  const all = {
     plaster: surface("painted_plaster_wall", 3.2, {
       color: new T.Color(1.5, 1.52, 1.5),
     }),
@@ -35,6 +36,8 @@ export function makeMaterials() {
     }),
     lamp: plain({ emissive: 0xffc97e, emissiveIntensity: 0, roughness: 0.4 }),
   };
+  for (const k in all) if (k !== "glass" && k !== "lamp") weathered(all[k]);
+  return all;
 }
 const walls = [0xf3e9d6, 0xe9dcc3, 0xf1eee6, 0xe3cfae, 0xd9d6c6, 0xe8d3bd],
   boards = [0xc79a6c, 0x9d7450, 0xb58457, 0x86654a, 0xa98a68],
@@ -967,7 +970,18 @@ export function makeBuildings(scene, materials) {
         win(f.front, q * 2.5, 2, 1.1, 1.1, { shutter: 0x53684f });
       for (const q of [f.east, f.west]) win(q, 0, 2, 1.1, 1.1, {});
       kit.box("stone", 2, 0.3, 1.2, 0, 0.2, d / 2 + 0.6, 0xd9d3c8);
-      sign(b.sign, 0, 3.6, d / 2 + 0.06, 2.8, 0.36, 0, "#33402f", "#efe3c6");
+      if (b.sign)
+        sign(
+          b.sign,
+          0,
+          3.6,
+          d / 2 + 0.06,
+          Math.min(2.8, b.sign.length * 0.26),
+          0.36,
+          0,
+          "#33402f",
+          "#efe3c6",
+        );
       chimney(-w * 0.28, 3.2, 0, 3.2);
       lantern(0.9, 2.3, d / 2);
     },
@@ -1096,7 +1110,7 @@ export function makeBuildings(scene, materials) {
       kit.box("stone", 3.4, 0.3, 1.8, 0, 0.05, d / 2 + 0.85, 0xd6cebf);
     },
   };
-  blocks.forEach((b, i) => {
+  [...blocks, ...cabins].forEach((b, i) => {
     kit.place(b.x, b.y + 0.02, b.z, b.a);
     // Footing down into the slope.
     kit.box("stone", b.w + 0.24, 2.4, b.d + 0.24, 0, -0.85, 0, 0xcfc6b8);

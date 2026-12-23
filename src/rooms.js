@@ -1,4 +1,4 @@
-import { onDeck, afloat } from "./water.js";
+import { onDeck, afloat, swimmable } from "./water.js";
 import {
   spots,
   profiles,
@@ -10,7 +10,7 @@ import {
   navigation,
   segment,
 } from "./map.js";
-import { blocks } from "./town.js";
+import { blocks, cabins } from "./town.js";
 
 // Coordinates are local to each room, with the entrance centered on the south
 // wall. Furniture doubles as the floor plan for walking and collision checks.
@@ -325,6 +325,35 @@ rooms.lunch.stairs = [2.3, -4.1];
   r.add("shelf", -4.72, 1.5, 2.6, 0.45, pi / 2, { goods: "cups" });
   r.station(-3.7, 1.5, -pi / 2, "look", "Reading the hut book");
 }
+{
+  // Yours: a bed, a stove, a chair by the window and a wall to fill.
+  const r = makeRoom("mycabin", 8.4, 7);
+  r.add("bed", -3.3, -2.2, 1.15, 2.1);
+  r.station(-2.2, -1.9, -pi / 2, "sleep", "Asleep in your own bed", {
+    at: [-3.3, -2.2],
+    y: 0.6,
+  });
+  r.add("stove", 0.2, -3, 1, 0.8);
+  r.station(0.2, -2, pi, "look", "Warming up by the stove");
+  r.add("kitchen", 2.7, -3.1, 2.6, 0.7);
+  r.table(2.4, 0, "At your own table", "table");
+  r.add("sofa", -3.6, 1.5, 2.2, 0.95, pi / 2);
+  r.station(-2.6, 1.5, pi / 2, "read", "Reading on your sofa", {
+    at: [-3.52, 1.5],
+  });
+  r.add("rug", -1.6, 1.4, 2.4, 2.2, 0, { flat: true });
+  r.add("shelf", 3.95, 2.2, 1.8, 0.4, -pi / 2, { goods: "books" });
+}
+{
+  const r = makeRoom("sauna", 5.4, 4.8);
+  r.add("steps", 0, -1.6, 5, 1.4);
+  r.add("rocks", 1.9, 0.5, 1, 1);
+  for (const x of [-2, -0.9, 0.2, 1.3])
+    r.station(x, -0.55, 0, "sit", "Sweating it out in the sauna", {
+      at: [x, -1.42],
+      y: 0.1,
+    });
+}
 // Homes grow with the household.
 for (let h = 0; ; h++) {
   const key = "house" + h,
@@ -359,16 +388,28 @@ for (let h = 0; ; h++) {
   r.add("plant", W - 0.5, d / 2 - 0.5, 0.55, 0.55);
 }
 export const doors = Object.keys(rooms);
-const angles = Object.fromEntries(blocks.map((b) => [b.key, b.a]));
+const angles = Object.fromEntries(
+  [...blocks, ...cabins].map((b) => [b.key, b.a]),
+);
 export const outsideAngle = (k) => angles[k] || 0;
 // Places people can be that have no walls: aboard, upstairs, gone, or afloat.
-const offstage = { ferry: "pier", inn: "lunch", away: "pier", lake: "dock" };
+const offstage = {
+  ferry: "pier",
+  inn: "lunch",
+  away: "pier",
+  lake: "dock",
+  swim: "beach",
+  race: "dock",
+};
+// Out in the water, `pos` is an ordinary place on the map.
+const wet = new Set(["lake", "swim", "race"]);
+export const adrift = (p) => ["lake", "ferry", "swim"].includes(p?.room);
 // Decks and open water have their own idea of where you can be.
-const open = { ferry: onDeck, lake: afloat };
+const open = { ferry: onDeck, lake: afloat, swim: swimmable };
 export const indoors = (p) =>
   p?.room === "inn" ? "lunch" : rooms[p?.room] ? p.room : null;
 export const location = (p) =>
-  p.room && p.room !== "lake" ? spots[offstage[p.room] || p.room] : p.pos;
+  p.room && !wet.has(p.room) ? spots[offstage[p.room] || p.room] : p.pos;
 // Everybody in town right now except the visitor, as [person, number].
 export const about = (s) =>
   s.people.flatMap((p, i) => (folk[i] && p.room !== "away" ? [[p, i]] : []));

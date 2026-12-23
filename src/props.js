@@ -1,4 +1,5 @@
 import * as T from "three";
+import { weathered } from "./weather.js";
 import { moored } from "./water.js";
 import { Kit, slab, prism } from "./kit.js";
 import {
@@ -683,6 +684,7 @@ export function makeProps(scene, materials, waves) {
   };
   materials.hull = materials.timber.clone();
   materials.hull.side = T.DoubleSide;
+  weathered(materials.hull);
   // Each moored boat rides the water on its own.
   const riding = moored.map(([x, z, a, color, l, sail]) => {
     const own = new Kit();
@@ -844,6 +846,7 @@ export function makeProps(scene, materials, waves) {
   });
   // Livestock and lake birds.
   const herd = [];
+  // Biscuit moves about, and lives in dog.js.
   const place = async (name, list, scale) => {
     const src = (await model(`people/${name}.glb`)).scene;
     const map = texture(`people/${name}_body.webp`, true, false);
@@ -916,7 +919,7 @@ export function makeProps(scene, materials, waves) {
       1,
     ),
     place("Horse_Brown_01", [[121, -39, 2.2]], 1),
-    place("Dog_Beagle_01", [[118.6, -21, 1.1]], 1),
+
     place(
       "Bird_Duck_Male_01",
       [
@@ -986,6 +989,7 @@ export function makeProps(scene, materials, waves) {
   let sorted = 0;
   return {
     ready,
+    herd,
     update(t, night, focus, camera, { dt, visitor, stir }) {
       for (const { o, a, l, k } of riding) {
         const slow = 4 / l;

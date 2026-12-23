@@ -1,5 +1,6 @@
 // Where boats can go, shared by the server and the browser.
-import { lake, shore, cove } from "./town.js";
+import { lake, shore, cove, isle } from "./town.js";
+import { course } from "./almanac.js";
 import { height } from "./terrain.js";
 import { pierAt, free, distance } from "./map.js";
 import { landing } from "./crossing.js";
@@ -39,8 +40,46 @@ export function afloat([x, z]) {
     Math.abs(z - landing[1] - 6) < 15.8
   )
     return false;
-  if (Math.hypot(cove.buoy[0] - x, cove.buoy[1] - z) < 1.2) return false;
+  if (
+    [cove.buoy, ...course.buoys].some(
+      ([u, w]) => Math.hypot(u - x, w - z) < 1.2,
+    )
+  )
+    return false;
   return moored.every(([u, w]) => Math.hypot(u - x, w - z) > 1.7);
+}
+// Shallow or deep, this is water a person can be in. The alligators' end of
+// the lake is out of bounds, and so is anywhere too far from shore to be wise.
+export function swimmable([x, z], pad = 0) {
+  if (!Number.isFinite(x + z) || x > 104 || x < -180) return false;
+  const h = height(x, z);
+  if (h > 0.16 - pad || pierAt(x, z, -0.45)) return false;
+  if (
+    z - shore(Math.max(-150, x)) > 75 &&
+    Math.hypot(x - isle.x, z - isle.z) > 45
+  )
+    return false;
+  return moored.every(([u, w]) => Math.hypot(u - x, w - z) > 1.3);
+}
+export const deepAt = ([x, z]) => -height(x, z);
+// Where a jump off the end of a pier lands, if there is room for one.
+export function plunge(p) {
+  const pier = !p.room && pierAt(...p.pos);
+  // The end of the Town Pier belongs to the ferry.
+  if (!pier || pier.key === "pier" || pier.to - p.pos[1] > 2.2) return null;
+  const to = [p.pos[0], pier.to + 2.3];
+  return swimmable(to) && deepAt(to) > 1.6 ? to : null;
+}
+// Water within a step or two of dry land, to wade into.
+export function wade(p) {
+  if (p.room || pierAt(...p.pos)) return null;
+  for (let r = 0.6; r < 5.2; r += 0.3)
+    for (let i = 0; i < 16; i++) {
+      const a = p.angle + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 8,
+        c = [p.pos[0] + Math.sin(a) * r, p.pos[1] + Math.cos(a) * r];
+      if (swimmable(c) && deepAt(c) > 0.05) return c;
+    }
+  return null;
 }
 // The nearest dry spot to step onto from a boat, if there is one.
 export function landfall(pos, ok = free) {

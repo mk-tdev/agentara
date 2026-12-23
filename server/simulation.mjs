@@ -6,6 +6,7 @@ import {
   doorNear,
   line,
   walkable,
+  adrift as atSea,
 } from "../src/rooms.js";
 import {
   journey,
@@ -16,8 +17,20 @@ import {
 } from "./movement.mjs";
 import { admit, travelers } from "./tourists.mjs";
 import { leisure } from "./leisure.mjs";
-import { gatherings, lit } from "../src/gatherings.js";
-import { products } from "../src/town.js";
+import { gatherings, lit, vendors } from "../src/gatherings.js";
+import {
+  eventAt,
+  upcoming,
+  dayOf,
+  weatherAt,
+  wetOut,
+  seasons,
+  skies,
+  racer,
+  raceTime,
+  paddlers as names,
+} from "../src/almanac.js";
+import { products, bounds } from "../src/town.js";
 import {
   high,
   feasible,
@@ -87,11 +100,17 @@ export function fresh(time = 582) {
       liked = info.likes.filter((k) =>
         feasible(info, spots[info.home], k, minute),
       ),
+      drawn = wetOut(time) ? null : drawnTo(info, i, time, 25),
       key = night
         ? info.home
-        : atWork(info, minute, dayOff(info, i, time))
-          ? info.work
-          : liked.filter((k) => high.has(k))[0] || liked[i % liked.length];
+        : i === player && lit(minute) && minute < 1330 && !wetOut(time)
+          ? "campfire"
+          : // With something about to start, half the crowd is there already.
+            drawn && (i % 2 || drawn.places.length === 1)
+            ? drawn.places[i % drawn.places.length]
+            : atWork(info, minute, dayOff(info, i, time))
+              ? info.work
+              : liked.filter((k) => high.has(k))[0] || liked[i % liked.length];
     destination(s, i, key, night);
     if (rooms[key]) {
       p.pos = p.trip.pos.slice();
@@ -150,10 +169,56 @@ function openStation(s, key, me) {
   const used = s.people.flatMap((q) =>
       q !== me && q.target === key && q.station != null ? [q.station] : [],
     ),
-    open = g.stations.flatMap((_, j) => (used.includes(j) ? [] : [j]));
+    me_ = folk[s.people.indexOf(me)]?.name,
+    own = g.stations.findIndex((a) => a.who && a.who === me_),
+    open = g.stations.flatMap((a, j) => (used.includes(j) || a.who ? [] : [j]));
+  if (own >= 0) return own;
   return used.length < g.room && open.length
     ? open[Math.floor(Math.random() * open.length)]
     : -1;
+}
+// The four who race every Sunday.
+const paddlers = names.map((n) => profiles.findIndex((p) => p.name === n));
+const player = profiles.findIndex((p) => p.name === "Kwame Mensah");
+// Where an event draws people, and whether somebody means to go this week.
+const draws = {
+  market: ["market", "market", "plaza"],
+  race: ["sea", "pier", "dock", "overlook"],
+  lanterns: ["pier", "sea", "beach"],
+};
+function drawnTo(info, i, time, ahead = 0) {
+  const fair = eventAt(time) || eventAt(time + ahead);
+  if (!fair) return null;
+  const minute = minuteOf(time);
+  if (minute >= fair.until - 20 || asleep(info, minute)) return null;
+  if (fair.key === "market" && vendors.includes(info.name))
+    return { fair, places: ["market"] };
+  if ((i * 37 + dayOf(time) * 11) % 100 >= 62) return null;
+  if (atWork(info, minute, dayOff(info, i, time)) && i % 2) return null;
+  return { fair, places: draws[fair.key] };
+}
+// Move the clock to another hour or another day. Everyone is found where they
+// would be by then; what they remember, and what you have done, stays.
+export function leap(s, time) {
+  const next = fresh(time),
+    me = s.people[visitorId];
+  s.people.forEach((p, i) => {
+    if (i === visitorId) return;
+    const { log, links, notes, visitor, purchases } = p,
+      q = next.people[i];
+    for (const k in p) delete p[k];
+    Object.assign(p, q, { log, links });
+    if (notes) p.notes = notes;
+    if (visitor) p.visitor = visitor;
+    if (purchases) p.purchases = purchases;
+  });
+  if (me.room === "ferry") {
+    me.room = null;
+    me.pos = spots.pier.slice(0, 2);
+    me.at = me.pose = null;
+  }
+  s.time = time;
+  prepare(s);
 }
 function destination(s, i, key, night = false) {
   const p = s.people[i],
@@ -270,12 +335,51 @@ export function simulation(s, store) {
         if (p.pose === "sleep") p.wait = Math.min(4, p.wait);
       if (!s.speed) s.speed = 1;
     }
+    if (
+      action === "season" &&
+      (data.season === null || seasons.includes(data.season))
+    )
+      s.sky = { ...s.sky, season: data.season };
+    if (
+      action === "weather" &&
+      (data.weather === null || skies.includes(data.weather))
+    )
+      s.sky = { ...s.sky, weather: data.weather };
+    // Sleep until seven, or skip ahead to something worth seeing.
+    const bed =
+        action === "sleep" &&
+        s.inside &&
+        visitor.pose === "sleep" &&
+        ["mycabin", "hut"].includes(visitor.room),
+      fair =
+        action === "skip" && upcoming(s.time).find((e) => e.key === data.key);
+    if (bed || (fair && !fair.now)) {
+      const m = s.time % 1440,
+        to = bed
+          ? s.time - m + (m < 400 ? 0 : 1440) + 420
+          : Math.max(s.time, fair.at - 20);
+      if (bed && m > 400 && m < 1140) return;
+      const { pos, room, at, pose, station, target, angle } = visitor,
+        day = dayOf(s.time);
+      stop();
+      pastimes.dropOff();
+      pastimes.clear();
+      Object.assign(visitor, { pos, room, at, pose, station, target, angle });
+      leap(s, to);
+      if (bed) log(s, visitorId, "Slept until morning");
+      if (dayOf(to) !== day)
+        store
+          .restock?.()
+          .then((x) => Object.assign(s, x))
+          .catch(console.error);
+      return;
+    }
     if (action === "close") stop();
     if (action === "speed" && [0, 1, 2, 4].includes(speed)) s.speed = speed;
     if (!s.inside) return;
     if (s.chat == null) pastimes.act(data);
     // Out on the water there is nowhere to walk to.
-    const adrift = visitor.room === "lake" || visitor.room === "ferry";
+    const adrift = atSea(visitor);
     if (
       action === "talk" &&
       nearby(s, i) &&
@@ -289,6 +393,21 @@ export function simulation(s, store) {
       return;
     }
     if (adrift && action !== "move") return;
+    // The island has no paths but the ones you make.
+    if (visitor.pos[1] > bounds.south && !visitor.room && action !== "move") {
+      if (
+        action === "walk" &&
+        Array.isArray(pos) &&
+        pos.every(Number.isFinite) &&
+        free(pos) &&
+        clear(visitor.pos, pos)
+      ) {
+        stop();
+        visitor.trip = { room: null, pos: pos.slice(0, 2) };
+        visitor.path = [pos.slice(0, 2)];
+      }
+      return;
+    }
 
     if (
       action === "invite" &&
@@ -415,6 +534,8 @@ export function simulation(s, store) {
     }
   }
   async function order(i, id, place = "coffee") {
+    if (place === "market" && !eventAt(s.time, place))
+      return { error: "The market is on Saturdays, from nine till one" };
     const result = await store.buy(i, id, place);
     if (result.error) {
       if (i !== visitorId) log(s, i, result.error);
@@ -445,14 +566,29 @@ export function simulation(s, store) {
       info = profiles[i];
     const here = location(p),
       off = dayOff(info, i, s.time),
-      can = (k, until) => feasible(info, here, k, minute, until);
+      wet = wetOut(s.time, s.sky),
+      // In the rain people keep to places with a roof.
+      can = (k, until) =>
+        !(wet && !rooms[k]) && feasible(info, here, k, minute, until);
     // Start down while there is light, however warm the hut is.
     if (
       high.has(p.last) &&
       minute + minutes(here, spots[info.home], info.pace) + 50 > dusk
     )
       return info.home;
+    // Kwame brings his guitar down to the fire most nights, and stays.
+    if (i === player && !wet && lit(minute) && p.last === "campfire")
+      return minute < 1345 ? null : info.home;
+    if (toFire(i)) return "campfire";
     if (p.plan && p.plan !== p.last && can(p.plan)) return p.plan;
+    // Nobody wants to miss the market, the race or the lanterns.
+    const drawn = !wet && here[1] > -156 ? drawnTo(info, i, s.time, 45) : null;
+    if (drawn) {
+      const places = drawn.places.filter((k) => k !== p.last);
+      if (places.length)
+        return places[Math.floor(Math.random() * places.length)];
+      return null;
+    }
     const break_ =
       info.work && minute > info.shift + 220 && minute < info.shift + 280;
     if (
@@ -467,9 +603,21 @@ export function simulation(s, store) {
         ? round[Math.floor(Math.random() * round.length)]
         : null;
     }
+
+    // A cold evening is what the sauna is for.
+    if (
+      minute > 1000 &&
+      minute < 1230 &&
+      !info.minor &&
+      p.last !== "sauna" &&
+      here[1] > -156 &&
+      Math.random() < 0.05
+    )
+      return "sauna";
     // On most evenings a few people end up around the fire.
     const today = Math.floor(s.time / 1440);
     if (
+      !wet &&
       lit(minute) &&
       minute < 1300 &&
       !info.child &&
@@ -503,7 +651,37 @@ export function simulation(s, store) {
     const climbs = off ? choices.filter((k) => high.has(k)) : [];
     if (climbs.length && !high.has(p.last))
       return climbs[Math.floor(Math.random() * climbs.length)];
-    return choices[Math.floor(Math.random() * choices.length)] || "plaza";
+    return (
+      choices[Math.floor(Math.random() * choices.length)] ||
+      (wet ? (p.last === info.home ? "coffee" : info.home) : "plaza")
+    );
+  }
+  // The guitarist sets out as the fire is being lit.
+  function toFire(i) {
+    const p = s.people[i],
+      minute = minuteOf(s.time);
+    return (
+      i === player &&
+      lit(minute + 40) &&
+      minute < 1300 &&
+      p.last !== "campfire" &&
+      location(p)[1] > -156 &&
+      !wetOut(s.time, s.sky) &&
+      openStation(s, "campfire", p) >= 0
+    );
+  }
+  // Set out in time for something, instead of finishing the coffee first.
+  function leaving(i) {
+    const p = s.people[i],
+      drawn = drawnTo(profiles[i], i, s.time, 40);
+    if (toFire(i)) return true;
+    if (!drawn || wetOut(s.time, s.sky)) return false;
+    const key = drawn.fair.key + dayOf(s.time);
+    if (p.fair === key) return false;
+    // Not everybody at once.
+    if ((s.time * 2 + i * 7) % 40 > 2) return false;
+    p.fair = key;
+    return !drawn.places.includes(p.last);
   }
   // Settle in, clock on or buy something, and greet whoever is there.
   function arrived(i) {
@@ -517,6 +695,16 @@ export function simulation(s, store) {
     p.wait = p.room ? 40 + Math.random() * 45 : 18 + Math.random() * 40;
     // Nobody hurries away from a warm fire or a good fishing spot.
     if (gatherings[spot]) p.wait = 70 + Math.random() * 80;
+    const m = minuteOf(s.time);
+    if (i === player && spot === "campfire")
+      p.wait = Math.max(p.wait, (1345 - m) * 2);
+    // Whoever has a stall stays until the market is over.
+    const on = drawnTo(profiles[i] || info, i, s.time);
+    if (on && i < visitorId && on.places.includes(spot))
+      p.wait =
+        on.places.length === 1
+          ? (on.fair.until - m) * 2
+          : Math.min((on.fair.until - m) * 2, 40 + Math.random() * 70);
     if (working) {
       p.worked = s.time;
       p.wait = 110 + Math.random() * 60;
@@ -582,6 +770,53 @@ export function simulation(s, store) {
         .then(({ wallets }) => (s.wallets = wallets))
         .catch(console.error),
   });
+  // Sunday at three: down to the dock, around the buoys, and home.
+  function regatta() {
+    const on = eventAt(s.time, "race"),
+      day = dayOf(s.time),
+      m = (s.time % 1440) - 900,
+      busy = (i) => s.chat === i || s.companion === i || follow === i;
+    if (eventAt(s.time + 32, "race") || on)
+      s.race = s.race?.day === day ? s.race : { day };
+    else s.race = null;
+    paddlers.forEach((i, k) => {
+      const p = s.people[i];
+      if (s.race && !on && !busy(i)) {
+        if (p.target !== "dock") destination(s, i, "dock");
+        p.wait = 30;
+      }
+      if (
+        on &&
+        p.room !== "race" &&
+        !busy(i) &&
+        s.passenger !== i &&
+        !s.race.over
+      ) {
+        resetMotion(p);
+        p.room = "race";
+        p.status = "Racing around the buoys";
+      }
+      if (p.room !== "race") return;
+      if (on) {
+        const [x, z, a] = racer(day, k, m);
+        p.pos = [x, z];
+        p.angle = a;
+        if (m > raceTime(day, k) && !s.race.winner) {
+          s.race.winner = i;
+          if (!(s.race.me?.place === 1)) log(s, i, "Won the boat race");
+        }
+        return;
+      }
+      p.room = null;
+      p.pos = [
+        spots.dock[0] + (k % 2 ? 0.5 : -0.5),
+        spots.dock[1] + 6 - k * 1.1,
+      ];
+      p.target = p.last = "dock";
+      p.status = "Back from the race";
+      p.wait = 4 + k;
+    });
+  }
   function tick(dt) {
     const speed = s.chat != null ? Math.min(1, s.speed) : s.speed;
     const day = Math.floor(s.time / 1440);
@@ -662,8 +897,19 @@ export function simulation(s, store) {
           log(s, visitorId, "Reached " + spots[k][2]);
         }
     }
+    regatta();
+    // The first drops send people indoors.
+    const wet = wetOut(s.time, s.sky);
     for (let i = 0; i < visitorId; i++) {
       const p = s.people[i];
+      if (p.room === "race") continue;
+      if (
+        wet &&
+        !p.room &&
+        !p.trip &&
+        !(profiles[i].work && p.last === profiles[i].work)
+      )
+        p.wait = Math.min(p.wait, 2 + (i % 9));
       if (
         !speed ||
         s.companion === i ||
@@ -677,7 +923,7 @@ export function simulation(s, store) {
         if (advance(s, p, dt * speed * pacing(p, info))) {
           arrived(i);
         }
-      } else if ((p.wait -= dt * speed) <= 0) {
+      } else if ((p.wait -= dt * speed) <= 0 || leaving(i)) {
         const info = profiles[i],
           minute = minuteOf(s.time),
           night = asleep(info, minute);
@@ -690,7 +936,8 @@ export function simulation(s, store) {
         if (!next) {
           // Still on shift. Change stations now and then.
           p.wait = 60;
-          if (Math.random() < 0.3) destination(s, i, info.work);
+          if (p.last === info.work && Math.random() < 0.3)
+            destination(s, i, info.work);
           continue;
         }
         p.plan = null;

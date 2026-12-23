@@ -55,6 +55,14 @@ Walking around, a prompt appears whenever there is something restful to do.
 - **Fishing (F).** Walk to the end of the Fishing Pier, or sit on the edge of any pier with open water in front, and cast a line. When the float dips, press F to pull. Every fish goes back. The Fishing Pier's card keeps your record.
 - **The campfire (C).** Lit on the shore below Lakeside Park from 6:30 to 11:30 PM. Neighbors drift over and there is always a log free for you.
 - **Rowing with a neighbor.** Talk to an adult and choose Go rowing. You walk to the nearest rowboat together, and they come ashore when you do.
+- **Swimming (X).** Wade in from the beach, or jump from the end of any pier except the ferry's. W A S D swims, X floats on your back, F climbs out.
+- **Biscuit (G).** The Hubers' beagle, at the farm. He walks at your side, swims after the boat for a while, and sleeps by the fire. G again sends him home.
+- **Marshmallows (T).** Sit by the lit fire. Golden takes about ten seconds. Kwame Mensah brings his guitar most dry evenings.
+- **Sauna and hammock.** The sauna is by the west shore. T pours water on the stones, and the lake is a few steps away. The hammock hangs in Lakeside Park.
+- **Your cabin.** Next to the sauna. Lie down in the evening and T sleeps until seven. Your biggest catch and last three photos hang on the wall.
+- **Telescope (T).** At Valley Lookout. The Moon, Jupiter, Saturn, the town and the ferry.
+- **Camera (P).** Space takes the photo. **Album** keeps the last 120 in your browser, and lists 24 sights to find.
+- **The island.** Take a boat, or a long swim.
 - **Alligator Cove.** Two alligators live in the reeds past the east end of the promenade. They slide into the water or sink out of sight if you come close, and never harm anyone.
 - **Quiet.** After six seconds of rest or paddling the controls and labels fade. Move the mouse to bring them back.
 - **Sound.** Birds, crickets, frogs, an owl, distant dogs and the alligators are field recordings. Wind, water, splashes, footsteps, doors, the ferry and fire are generated in the browser. `src/sound.js` mixes them by place and time of day. The speaker button turns them off.
@@ -62,6 +70,16 @@ Walking around, a prompt appears whenever there is something restful to do.
 `src/seats.js` and `src/water.js` hold the shared rules, `server/leisure.mjs` applies them, and `src/craft.js` draws and handles the boats. `src/gatherings.js` holds the campfire and fishing rules, `src/angling.js` and `src/campfire.js` draw them, and `src/wildlife.js` is the fish, reeds and alligators.
 
 - **Water that reacts.** `src/stir.js` simulates a 40 m patch of lake around you. Anything that touches the water calls `touch`, `hull` or `splash`, and `src/landscape.js` draws the result. For a sound, call `cue` from `src/sound.js`.
+
+## Weather, seasons and the week
+
+A season lasts a week and blends into the next. Weather changes by itself. Settings can hold either one still. **News** lists the week, and can skip ahead to an event.
+
+- **Saturday market**, 9:00 AM to 1:20 PM on the square.
+- **Boat race**, Sunday at 3 PM. Take a boat to the start off the Boathouse Dock and press R before the horn. Round the three buoys in order.
+- **Lantern night**, Wednesday from 8:30 PM. Press L at the water to set your own.
+
+`src/almanac.js` holds the calendar and works from the town clock, so the server and every browser agree. `src/weather.js` draws it. `src/swim.js`, `src/dog.js`, `src/wild.js`, `src/night.js` and `src/extras.js` draw the rest, and `src/sights.js` lists what the camera can find.
 
 ## Conversation
 

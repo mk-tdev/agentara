@@ -9,6 +9,8 @@ import {
   pitch,
   bandstand,
   flats,
+  cabins,
+  isle,
 } from "./town.js";
 export const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -61,7 +63,14 @@ function ridge(x, z) {
 // The landform before anyone built on it.
 function natural(x, z) {
   const d = inland(x, z);
-  if (d < 0) return -Math.min(26, (0.3 * d * d) / (6 - d));
+  if (d < 0) {
+    const bed = -Math.min(26, (0.3 * d * d) / (6 - d)),
+      off = Math.hypot(x - isle.x, z - isle.z);
+    if (off > 32) return bed;
+    // The island: a low green hump on a wide foot, with a ragged outline.
+    const r = off * (1 + 0.24 * (fbm(x * 0.13, z * 0.13, 2) - 0.5));
+    return Math.max(bed, 3 * (1 - (r / isle.r) ** 2));
+  }
   let h = 1.35 * smooth(0, 7, d) + 0.058 * d;
   h += (fbm(x * 0.03, z * 0.03, 3) - 0.5) * 2.2 * smooth(14, 60, d);
   // Shoulders of the valley close in on the east and west.
@@ -222,7 +231,7 @@ const pads = [
     fade: 4,
   },
   ...terraces,
-  ...blocks.map((b) => {
+  ...[...blocks, ...cabins].map((b) => {
     b.y = b.level === "plaza" ? plazaLevel : natural(b.x, b.z);
     return {
       x: b.x,

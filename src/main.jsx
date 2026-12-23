@@ -33,11 +33,36 @@ import {
   ChevronRight,
   Map as MapIcon,
   Mountain,
+  Camera,
+  Images,
+  Sun,
+  Moon,
+  Cloudy,
+  CloudFog,
+  CloudRain,
+  CloudLightning,
+  CloudSnow,
 } from "lucide-react";
+import { Album, Finder, Scope, nameOf } from "./Album.jsx";
+import { album } from "./album.js";
+import {
+  dayName,
+  describe,
+  weatherAt,
+  seasonAt,
+  seasons,
+  skies,
+  upcoming,
+  eventAt,
+  wetOut,
+  course,
+  crew,
+} from "./almanac.js";
+import { hammock, campfire } from "./town.js";
 import { MapInset } from "./MapInset.jsx";
 import { seatNear } from "./seats.js";
-import { boatNear, landfall, fleet } from "./water.js";
-import { castFrom } from "./gatherings.js";
+import { boatNear, landfall, fleet, wade, plunge, deepAt } from "./water.js";
+import { castFrom, lit } from "./gatherings.js";
 import { sound, setSound, wake } from "./sound.js";
 import { start } from "./scene.js";
 import { Trails, isCheckpoint } from "./Trails.jsx";
@@ -107,6 +132,51 @@ const Icon = ({ label, icon: I, click, active = false, ...rest }) => (
 );
 const day = (t) => 1 + Math.floor(t / 1440);
 const place = (k) => places[k].title;
+const weatherIcon = (s) => {
+  const w = weatherAt(s.time, s.sky),
+    m = s.time % 1440;
+  if (w.snowing && w.rain > 0.1) return CloudSnow;
+  if (w.storm > 0.3) return CloudLightning;
+  if (w.rain > 0.1) return CloudRain;
+  if (w.mist > 0.3) return CloudFog;
+  if (w.cloud > 0.6) return Cloudy;
+  return m > 340 && m < 1230 ? Sun : Moon;
+};
+// What is on this week, with a way to be there.
+function Week({ s, visit }) {
+  return (
+    <>
+      <p className="quiet">
+        {dayName(s.time)}. {describe(s.time, s.sky)},{" "}
+        {seasonAt(s.time, s.sky).name}.
+      </p>
+      {upcoming(s.time).map((e) => (
+        <div className="offer" key={e.key}>
+          <span>
+            <b>{e.title}</b>
+            <small>
+              {e.now
+                ? "On now, until " + clock(e.until)
+                : (day(e.at) === day(s.time) ? "Today" : dayName(e.at)) +
+                  ", " +
+                  clock(e.from) +
+                  " to " +
+                  clock(e.until)}
+            </small>
+          </span>
+          {e.now ? (
+            <button onClick={() => visit(e.place)}>Go there</button>
+          ) : (
+            <button onClick={() => action("skip", { key: e.key })}>
+              Skip to it
+            </button>
+          )}
+          <small>{e.about}</small>
+        </div>
+      ))}
+    </>
+  );
+}
 
 function Chat({ i, close, ai, settings, adrift }) {
   const [messages, setMessages] = useState([]),
@@ -687,11 +757,13 @@ function App() {
   world.notice = setNotice;
   world.changed = refresh;
   useEffect(() => {
+    album.load();
     const stream = new EventSource("/stream");
     stream.onmessage = (e) => {
       const chat = world.state?.chat,
         near = world.state?.walkingTo,
         before = world.state?.stamps || {},
+        placed = world.state?.race?.me?.place,
         known = !!world.state;
       world.sync(JSON.parse(e.data));
       const fresh = Object.keys(world.state?.stamps || {}).find(
@@ -708,6 +780,13 @@ function App() {
                 ", " +
                 elevation(fresh) +
                 " m",
+        );
+      const mine = world.state?.race?.me?.place;
+      if (known && mine && !placed)
+        notify(
+          mine === 1
+            ? "You won the boat race! The cup is yours."
+            : `Across the line in place ${mine} of ${crew + 1}.`,
         );
       online(true);
       if (
@@ -726,6 +805,13 @@ function App() {
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       const walking = world.state?.inside;
       if (walking && !e.repeat) {
+        if (k === "p") world.toggleFinder();
+        if (world.finder && k === " ") {
+          e.preventDefault();
+          return world.shoot();
+        }
+        if (k === "t" && world.scope) return world.stepBack();
+        if (world.option?.(k)) return;
         if (k === "v") world.toggleEye();
         if (k === "f") world.useDoor();
         if (k === "c") world.rest();
@@ -754,10 +840,15 @@ function App() {
           s.chat == null &&
           (me.at ||
             me.pose === "fish" ||
+            me.pose === "float" ||
             me.room === "lake" ||
             me.room === "ferry") &&
           // Something on the line is worth waking up for.
           (!s.fishing || s.fishing.state === "wait") &&
+          // Nor does a marshmallow look after itself.
+          !s.toast &&
+          !world.scope &&
+          !world.finder &&
           !document.querySelector(".side");
       world.calm = !!still && performance.now() - stirred > 6000;
       document.body.classList.toggle("calm", world.calm);
@@ -814,14 +905,15 @@ function App() {
   const resting = !!vis.at,
     onLake = vis.room === "lake",
     aboard = vis.room === "ferry",
-    adrift = onLake || aboard,
+    swimming = vis.room === "swim",
+    adrift = onLake || aboard || swimming,
     ferry = ferryAt(s.time),
-    seat = inside && !resting && !onLake ? seatNear(s, vis) : null,
+    seat = inside && !resting && !onLake && !swimming ? seatNear(s, vis) : null,
     dry = !vis.room && !resting,
     canBoard =
       inside && dry && ferry.leg === "here" && distance(vis.pos, ashore) < 9,
     boat = inside && dry && !canBoard ? boatNear(s, vis.pos) : -1,
-    canLand = inside && onLake && !!landfall(vis.pos),
+    canLand = inside && (onLake || swimming) && !!landfall(vis.pos),
     catching = inside && !vis.room ? s.fishing : null,
     canCast = inside && !vis.room && !catching && boat < 0 && !!castFrom(vis),
     canLeave = aboard && ["here", "there"].includes(ferry.leg);
@@ -841,10 +933,126 @@ function App() {
         : boat >= 0
           ? ["launch", "Take the " + fleet[boat].kind + " out"]
           : canLand
-            ? ["land", "Step ashore"]
+            ? swimming
+              ? ["ashore", "Climb out"]
+              : ["land", "Step ashore"]
             : canCast
               ? ["cast", "Cast a line"]
               : null;
+  // Everything else to do from here, each with a key of its own.
+  const lens = inside && (world.finder || world.scope),
+    byFire =
+      resting &&
+      !vis.room &&
+      distance(vis.at, [campfire.x, campfire.z]) < 3.4 &&
+      lit(s.time % 1440) &&
+      !wetOut(s.time, s.sky),
+    bed =
+      vis.pose === "sleep" &&
+      ["mycabin", "hut"].includes(vis.room) &&
+      (s.time % 1440 < 400 || s.time % 1440 >= 1140),
+    dogClose = inside && !vis.room && world.dogNear(),
+    race = s.race,
+    bell = 900 - (s.time % 1440),
+    dive = inside && dry && !catching && plunge(vis),
+    paddle = inside && dry && !dive && !catching && wade(vis);
+  const options = !inside
+    ? []
+    : [
+        swimming &&
+          (vis.pose === "float" || deepAt(vis.pos) > 0.45) && [
+            "x",
+            vis.pose === "float" ? "Swim again" : "Float on your back",
+            () => pastime("float"),
+          ],
+        dive && ["x", "Jump in", () => pastime("dive")],
+        paddle && ["x", "Wade in", () => pastime("wade")],
+        s.toast
+          ? [
+              "t",
+              s.toast.t < 7
+                ? "Eat it now, barely warm"
+                : s.toast.t < 14
+                  ? "Eat it, golden all over"
+                  : s.toast.t < 20
+                    ? "Eat it, it’s getting dark"
+                    : "Blow it out and eat it",
+              () => action("eat"),
+            ]
+          : byFire && ["t", "Toast a marshmallow", () => action("toast")],
+        vis.room === "sauna" && [
+          "t",
+          "Pour water on the stones",
+          () => action("ladle"),
+        ],
+        bed && ["t", "Sleep until morning", () => action("sleep")],
+        world.nearScope() && [
+          "t",
+          "Look through the telescope",
+          () => (close(), world.lookThrough()),
+        ],
+        eventAt(s.time, "lanterns") &&
+          !resting &&
+          !aboard &&
+          (adrift || castFrom(vis) || paddle) && [
+            "l",
+            "Set a lantern on the water",
+            () => action("lantern"),
+          ],
+        onLake &&
+          race &&
+          !race.me &&
+          bell > -4 &&
+          distance(vis.pos, course.start) <= 26 && [
+            "r",
+            "Line up for the race",
+            () => action("enlist"),
+          ],
+        dogClose &&
+          !s.dog?.with && [
+            "g",
+            "Take Biscuit along",
+            () => action("dog", { with: true }),
+          ],
+      ].filter(Boolean);
+  world.option = (k) => {
+    if (chat != null || lens) return false;
+    if (k === "g" && s.dog?.with) {
+      action("dog", { with: false });
+      notify("Biscuit trots off home.");
+      return true;
+    }
+    const o = options.find((o) => o[0] === k);
+    o?.[2]();
+    return !!o;
+  };
+  world.stepBack = () => {
+    world.scope = null;
+    refresh();
+  };
+  world.toggleFinder = () => {
+    if (chat != null || world.scope) return;
+    if (!world.finder) close();
+    world.finder = world.finder
+      ? null
+      : { fov: innerWidth < innerHeight ? 62 : 48 };
+    refresh();
+  };
+  world.shoot = async () => {
+    const { url, seen } = world.capture(),
+      fresh = seen.filter((k) => s.found?.[k] == null);
+    document.body.classList.remove("flash");
+    void document.body.offsetWidth;
+    document.body.classList.add("flash");
+    album.add({ id: Date.now(), url, seen, t: Math.floor(s.time) });
+    await action("photo", { seen });
+    notify(
+      fresh.length
+        ? "New in your album: " +
+            new Intl.ListFormat("en").format(fresh.map(nameOf))
+        : "Saved to your album",
+    );
+  };
   const landed = catching?.state === "landed" ? catching.fish : null,
     record = Math.max(
       0,
@@ -860,6 +1068,7 @@ function App() {
     // The next update from the town carries the new pose.
     setTimeout(() => {
       if (["sit", "launch", "board", "cast"].includes(name)) world.settle();
+      else if (["float", "wade", "dive", "ashore"].includes(name)) return;
       else world.focus(visitorId);
       refresh();
     }, 90);
@@ -892,6 +1101,7 @@ function App() {
   }
   function leave() {
     close();
+    world.scope = world.finder = null;
     action("leave");
     world.state.inside = false;
     const at = aboard ? toWorld(ferry, vis.pos) : location(vis);
@@ -909,6 +1119,7 @@ function App() {
       world.state.inside = true;
       world.first();
     }
+    world.scope = world.finder = null;
     world.focus(visitorId);
     action("talk", { i });
   }
@@ -942,6 +1153,7 @@ function App() {
   };
   world.useDoor = () => {
     if (chat != null) return;
+    if (lens) return;
     if (!door) return move && pastime(move[0]);
     close();
     world.focus(visitorId);
@@ -961,6 +1173,8 @@ function App() {
   };
   world.dismiss = () => {
     document.activeElement?.blur?.();
+    if (world.scope) return world.stepBack();
+    if (world.finder) return world.toggleFinder();
     if (chat != null || s.walkingTo != null || s.companion != null) end();
     else if (trail.length) back();
     else if (room && !inside) {
@@ -971,12 +1185,12 @@ function App() {
     refresh();
   };
   world.pick = (i) => {
-    if (chat != null) return;
+    if (chat != null || lens) return;
     if (inside && nearPerson(vis, s.people[i], 4)) talk(i);
     else world.open(i);
   };
   world.ground = (pos, outside = false) => {
-    if (chat != null) return;
+    if (chat != null || lens) return;
     if (trail.length) return close();
     if (adrift) return;
     world.focus(visitorId);
@@ -1000,6 +1214,7 @@ function App() {
     [MapPin, "Places"],
     [Mountain, "Trails"],
     [Newspaper, "News"],
+    [Images, "Album"],
     [Settings, "Settings"],
   ];
   const q = query.trim().toLowerCase(),
@@ -1020,7 +1235,14 @@ function App() {
         </button>
         <div className="clock">
           <b>{clock(s.time)}</b>
-          <span>Day {day(s.time)}</span>
+          <span>
+            {dayName(s.time).slice(0, 3)}, day {day(s.time)}
+          </span>
+          <Icon
+            icon={weatherIcon(s)}
+            label={describe(s.time, s.sky) + ". See what’s on this week"}
+            click={() => open("News")}
+          />
           <Icon
             icon={s.speed ? Pause : Play}
             label={s.speed ? "Pause time" : "Resume time"}
@@ -1047,6 +1269,8 @@ function App() {
           {nav.map(([I, name]) => (
             <button
               key={name}
+              title={name}
+              aria-label={name}
               aria-pressed={panel === name}
               onClick={() => open(name)}
             >
@@ -1197,7 +1421,14 @@ function App() {
                   )
                 );
               })}
-            {panel === "News" && <News s={s} />}
+            {panel === "News" && (
+              <>
+                <Week s={s} visit={walk} />
+                <h3>Lately</h3>
+                <News s={s} />
+              </>
+            )}
+            {panel === "Album" && <Album s={s} />}
             {panel === "Trails" && (
               <Trails s={s} open={(k) => world.visitDoor(k)} walk={walk} />
             )}
@@ -1220,6 +1451,32 @@ function App() {
                     />
                   </label>
                 ))}
+                <h3>Season and weather</h3>
+                {[
+                  ["Season", "season", seasons],
+                  ["Weather", "weather", skies],
+                ].map(([label, k, all]) => (
+                  <label className="check" key={k}>
+                    {label}
+                    <select
+                      value={s.sky?.[k] || ""}
+                      onChange={(e) =>
+                        action(k, { [k]: e.target.value || null })
+                      }
+                    >
+                      <option value="">As it comes</option>
+                      {all.map((v) => (
+                        <option key={v} value={v}>
+                          {v[0].toUpperCase() + v.slice(1)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <p className="quiet">
+                  Left alone, a season lasts a week and the weather makes up its
+                  own mind.
+                </p>
                 <h3>Getting around</h3>
                 <table>
                   <tbody>
@@ -1235,7 +1492,13 @@ function App() {
                       ["First person", "V"],
                       ["Door", "F"],
                       ["Sit, get up", "C"],
-                      ["Boats, fishing", "F"],
+                      ["Boats, fishing, climbing out", "F"],
+                      ["Jump in, wade, float", "X"],
+                      ["Marshmallow, telescope, sauna, sleep", "T"],
+                      ["Biscuit, along or home", "G"],
+                      ["Set a lantern", "L"],
+                      ["Join the race", "R"],
+                      ["Camera", "P"],
                       ["Talk", "E"],
                       ["Step back", "Esc"],
                     ].map(([a, b]) => (
@@ -1318,7 +1581,22 @@ function App() {
         </section>
       )}
 
-      {chat == null && (
+      {lens && world.finder && (
+        <Finder world={world} shoot={world.shoot} put={world.toggleFinder} />
+      )}
+      {lens && world.scope && <Scope world={world} done={world.stepBack} />}
+      {race?.me && inside && (
+        <div className="banner" role="status">
+          {race.me.place
+            ? `Finished in place ${race.me.place} of ${crew + 1}`
+            : bell > 0
+              ? `The horn sounds in ${Math.ceil(bell)} min. Hold near the start.`
+              : race.me.next < course.buoys.length
+                ? `Buoy ${race.me.next + 1} of ${course.buoys.length}, ${Math.round(distance(vis.pos, course.buoys[race.me.next]))} m`
+                : `Finish line, ${Math.round(distance(vis.pos, course.finish))} m`}
+        </div>
+      )}
+      {chat == null && !lens && (
         <div className="prompt">
           {inside ? (
             s.walkingTo != null ? (
@@ -1346,13 +1624,22 @@ function App() {
                     {landed.cm > record && record > 0 && ". Your biggest yet"}
                   </span>
                 )}
+                {options.map(([k, label, go]) => (
+                  <button key={k + label} onClick={go}>
+                    <kbd>{k.toUpperCase()}</kbd> {label}
+                  </button>
+                ))}
                 {(seat || resting) && (
                   <button onClick={world.rest}>
                     <kbd>C</kbd>{" "}
                     {resting
                       ? "Get up"
                       : seat.pose === "sleep"
-                        ? "Lie down on the bunk"
+                        ? seat.room === "hut"
+                          ? "Lie down on the bunk"
+                          : seat.room
+                            ? "Lie down"
+                            : "Lie in the hammock"
                         : aboard
                           ? "Sit at the stern"
                           : seat.name.startsWith("the edge")
@@ -1391,8 +1678,16 @@ function App() {
                     Come in close to land.
                   </span>
                 )}
+                {swimming && !canLand && vis.pose !== "float" && (
+                  <span>
+                    {matchMedia("(pointer: coarse)").matches
+                      ? "Push the stick to swim."
+                      : "Swim with W A S D. Hold Shift to go faster."}
+                  </span>
+                )}
                 {!door &&
                   !move &&
+                  !options.length &&
                   !seat &&
                   !resting &&
                   !adrift &&
@@ -1441,6 +1736,14 @@ function App() {
         />
       </div>
       <div className="view">
+        {inside && !world.scope && (
+          <Icon
+            icon={Camera}
+            label={world.finder ? "Put the camera away (P)" : "Camera (P)"}
+            active={!!world.finder}
+            click={world.toggleFinder}
+          />
+        )}
         {inside && (
           <button
             className="eye"
@@ -1478,6 +1781,7 @@ function App() {
         chat == null &&
         !trail.length &&
         !resting &&
+        !world.scope &&
         matchMedia("(pointer: coarse)").matches && <Stick />}
       {(notice || !connected) && (
         <div className="toast" role="status">

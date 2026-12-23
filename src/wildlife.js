@@ -196,7 +196,7 @@ function makeLeaper(scene, ripples, stir) {
   scene.add(fish);
   let due = 4,
     jump = null;
-  return (dt, focus) => {
+  const step = (dt, focus) => {
     if (!jump) {
       if ((due -= dt) > 0) return;
       due = 5 + Math.random() * 11;
@@ -232,6 +232,8 @@ function makeLeaper(scene, ripples, stir) {
     }
     if (k > 1.8) jump = null;
   };
+  step.fish = fish;
+  return step;
 }
 // ---------------------------------------------------------------- alligators
 // Half-width, half-height and spine height along the body, tail tip to snout.
@@ -733,6 +735,7 @@ export function makeWildlife(scene, materials, stir) {
     den = makeCove(scene, materials, ripples, stir);
   return {
     beasts: den.beasts,
+    leaping: leap.fish,
     update(t, dt, minute, night, focus, visitor, inside) {
       const wet = inside && afloat(visitor);
       shoals(t, dt, night, wet ? visitor : null);

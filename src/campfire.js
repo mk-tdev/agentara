@@ -196,8 +196,8 @@ void main(){
   scene.add(light);
 
   return {
-    update(t, minute, camera) {
-      const on = blaze(minute),
+    update(t, minute, camera, damp = 0) {
+      const on = blaze(minute) * (1 - damp),
         d = camera.position.distanceTo(light.position);
       time.value = t;
       life.value = on;

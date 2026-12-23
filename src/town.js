@@ -367,6 +367,70 @@ export const publicSpots = {
   orchard: [74, -60, "the orchard"],
 };
 export const bandstand = { x: -70, z: 9.5, r: 3.4 };
+// Places added after the town was planted. They are kept apart so that the
+// trees and gardens laid out around the first plan stay where they are.
+export const cabins = [
+  {
+    key: "mycabin",
+    name: "Your Cabin",
+    x: -137,
+    z: 43.5,
+    a: 0,
+    w: 8,
+    d: 6.5,
+    kind: "cabin",
+    floors: 1,
+  },
+  {
+    key: "sauna",
+    name: "Lakeside Sauna",
+    x: -131,
+    z: 55.4,
+    a: 0,
+    w: 5.4,
+    d: 4.6,
+    kind: "cabin",
+    floors: 1,
+    sign: "Sauna",
+  },
+];
+// Footpath from the end of the promenade to the cabin and the sauna.
+export const footpath = curve([
+  [-121.5, 53.4],
+  [-126, 51.4],
+  [-131, 50.2],
+  [-137, 49.4],
+]);
+export const spur = curve([
+  [-126, 51.4],
+  [-126.9, 56],
+  [-128.6, 59.4],
+  [-131, 59.6],
+]);
+export const hammock = { x: -44, z: 31, a: 0, span: 3.6 };
+export const telescope = [-58.4, -145.6];
+// The island, out past the beach. No bridge, no pier, and not on the map.
+export const isle = { x: -124, z: 114, r: 11, bench: [-126.4, 116.6, 0.5] };
+// Trestles for the Saturday market, and the two fruit stands that never close.
+export const trestles = [
+  [9.2, -1, 0],
+  [13.4, -1, 0],
+  [-13.8, 0.8, 0],
+];
+export const stands = [
+  [12.4, 16.2, -0.5],
+  [-14.6, 10.6, 1.4],
+];
+export const laterSpots = {
+  ...Object.fromEntries(
+    cabins.map((b) => [
+      b.key,
+      [...local([b.x, b.z, b.a], 0, b.d / 2 + 1.7), b.name],
+    ]),
+  ),
+  hammock: [hammock.x, hammock.z - 1.5, "the hammock"],
+  market: [9.2, 0.6, "the market stalls"],
+};
 export const pasture = { x: 133, z: -48, w: 34, d: 30 };
 export const flats = [
   { x: -56, z: -150, w: 13, d: 11, lift: 3 },
@@ -436,4 +500,5 @@ export const products = {
   florist: { item: "Wildflower bunch", price: 850, stock: 15 },
   books: { item: "Trail guide", price: 650, stock: 18 },
   hut: { item: "Barley soup", price: 750, stock: 20 },
+  market: { item: "Honey cake", price: 350, stock: 30 },
 };

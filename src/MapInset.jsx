@@ -11,6 +11,9 @@ import {
   bounds,
   plaza,
   hut,
+  cabins,
+  footpath,
+  spur,
 } from "./town.js";
 import { visitorId, spots, folk } from "./map.js";
 import { height } from "./terrain.js";
@@ -76,6 +79,16 @@ const Plan = memo(() => (
       strokeWidth="6"
       strokeLinecap="round"
     />
+    {[footpath, spur].map((line, i) => (
+      <path
+        key={i}
+        d={path(line)}
+        fill="none"
+        stroke="#fff"
+        strokeWidth="2"
+        strokeDasharray="3 2.5"
+      />
+    ))}
     <path d={path(stream)} fill="none" stroke="#7fb3c2" strokeWidth="4" />
     {contours.map((d, i) => (
       <path
@@ -125,7 +138,7 @@ const Plan = memo(() => (
         strokeWidth="1.2"
       />
     ))}
-    {[...blocks, { ...hut, key: "hut", kind: "shop" }].map((b) => (
+    {[...blocks, ...cabins, { ...hut, key: "hut", kind: "shop" }].map((b) => (
       <rect
         key={b.key}
         x={-b.w / 2}
