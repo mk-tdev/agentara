@@ -1,0 +1,103 @@
+# Launch and recovery checklist
+
+[Implementation plan](../../PHASE_2_IMPLEMENTATION_PLAN.md) · [Architecture and benchmarks](architecture.md) · [Mission Control](mission-control.md) · [Enrollment register](residents.md)
+
+**Future operating procedure.** The current project still starts the embedded valley. The services, configuration fields, migration tools and owner controls below are implementation deliverables. These steps have not been run against the saved town.
+
+**Which parts apply when.** The first story and the pilot need far less than this whole checklist.
+
+| When | What you need |
+|---|---|
+| Stages 2.0 to 2.8 and waves A to C, on the embedded database | Stop the town and copy its save folder before every schema change. Apply numbered migrations that only add. Keep dated copies and practice one restore. Then use the parts below on configuration, inference, costs, Mission Control and health. |
+| The move to PostgreSQL, before wave D at the latest | Everything, including sections 3 and 4 in full, the world lease and the recovery objectives. |
+
+## 1. What to ship
+
+| Deliverable | Ready when |
+|---|---|
+| Release bundle | Pinned Node 24 application, locked dependencies, compiled valley and Mission Control clients, local models and textures for rendering, audio, fonts, licenses, prompt seeds and checksums. An asset check catches missing files before opening a save. |
+| Database | Waves A to C: the embedded database already in the project, with numbered migrations. After the move: a supported, pinned native PostgreSQL server on persistent SSD storage, on a private socket or loopback endpoint, with separate roles for migrations, simulation, authorized reads and backups. No browser database access in either case. |
+| Installer and launcher | Document a local native or containerized database setup, release install, migration dry run, import, start, status, drain, stop, backup and restore. Provide stable entry points, exit codes and an example non-secret configuration. The normal launcher never silently installs, resets, seeds over or upgrades a saved world. |
+| Application services | One Node process owns the world clock and runs the HTTP API, SSE feeds, MCP economy, job scheduler and provider adapters. A supervised restart, graceful stop and an exclusive world lease prevent two owners advancing one clock. |
+| Operator access | Separate Mission Control entry point, owner bootstrap, revocable authenticated session, read-only observer role, authorized writes, session expiry and audit log. Keep both clients local by default. Remote deployment requires a separate network and identity review. |
+| Inference | Local-only mode and deterministic test adapters work offline. Enable connections individually. Include configuration validation, secret rotation, capability checks, model selection, task routing, limits and an immediate stop control. |
+| Evidence | Migration comparison report, restored copy, existing and new test results, seven-day pilot, load report, failure drills, provider spend ledger, release manifest and known limitations. |
+
+**Starting hardware for measurement** · One local machine with four available CPU cores, 8 GiB of available memory for the server and database combined and 20 GiB free on SSD for the initial trial. Reserve browser/GPU, database growth and off-host backup capacity separately. These are starting assumptions, not measured minimum specifications. Cloud inference does not require hosting model weights on this machine. Running a local inference server would require a separate resource test.
+
+## 2. Configuration inventory
+
+| Setting | Initial policy |
+|---|---|
+| Environment and world | Separate development, test and live database names, storage roots, world IDs, session secrets and backup destinations. Do not test on the active town. |
+| Client entry points | Keep the valley at its existing local address, because a changed address can strand the browser album. Give Mission Control its own address on a second local port, proposed 4174. Verify both session roles and deep links. |
+| Database | Embedded: save folder, schema version and storage thresholds. After the move, also a server-only connection reference, expected major, pool size, read timeouts and world lease timeout. Only the migration process owns schema changes. |
+| Inference | Disabled initially. On enrollment enable only the five approved residents. Supply provider, model ID, capabilities and an approved secret reference for every network route. A missing key leaves local life running. |
+| Prompt and persona policy | Published release versions, optional personal overrides, refresh rules, action permissions, age policy, provider allowlists and rollback target. |
+| Time and costs | Default 1×, pause on last disconnect, no unattended run. Bound background work to 60 total attempts per simulated day for the pilot, plus a real-time rolling spend ceiling including visitor calls. Configure currency, price versions, quota accounting and explicit fallback destinations. |
+| Retention | Retain meaningful world outcomes and aggregate day history for the lifetime of the save, subject to deletion. Working context expires after the turn. Propose 30 real days for optional diagnostic metadata. Let the owner choose visitor transcript retention before enabling external inference. Keep receipts and corrections distinct. |
+| Secrets and transport | Keep credentials out of Git, browser storage and exports. Keep authenticated controls separate from public streams. Check origin, request size, authorization and replay protection for changes. Filter before serialization. |
+| Startup policy | A health probe or Mission Control inspection alone does not advance the clock. Provide an explicit Run while observing control. On last active viewer disconnect, checkpoint and pause unless authorized unattended limits apply. |
+
+## 3. Move to PostgreSQL without losing the current valley
+
+This section applies once, when a limit in [the architecture](architecture.md#start-embedded-move-when-needed) is reached.
+
+1. **Inventory.** Capture the current app revision, world label, simulated clock and schema. Identify the actual configured town directory. The default lakeside save is `.data-lakeside/`. The older coastal `.data/` belongs to a different town and must stay separate.
+2. **Create a safe source.** Stop the world gracefully and let the existing store close before copying the directory, or take a verified consistent logical export. Hash the backup and open only a disposable copy with a compatible PGlite version. Never point native PostgreSQL at the embedded files.
+3. **Map identities.** Read the original roster version. Match each legacy slot to the frozen ID register. In the current store the visitor occupies the slot after the 50 residents but uses wallet 0. Other wallets use the actor slot plus one. Check tourist offsets, every links array, household references, chat ownership, event participants and wage recipients. Stop on an ambiguous match.
+4. **Import logically.** Create a fresh target schema. Import the world checkpoint, resident state, notes, visitor facts, encounters, saved logs, current tours and leisure, chats, balances, cafe, vendors, sales, wages, purchases and passes. Assign repeatable source keys. Migrate the old single provider selection only as a disabled proposal. Never import raw secrets.
+5. **Reconcile.** Compare resident, household, visitor and traveler counts, names, slots, clock, statuses, existing order IDs, wallet totals and individual balances, stock, revenue, expiry dates, links and chat counts per person. Check that local history references resolve. Distinguish imported facts from inferred familiarity. Mark absent history as unknown. Do not turn old messages into new actions.
+6. **Rehearse.** Reimport into the same test target to prove idempotence. Start offline. Verify two households, one traveler, a purchase retry, a private memory, a calendar conflict and restart. Restore a backup into a second isolated instance and compare again.
+7. **Cut over once.** If the original valley resumed during rehearsal, take a fresh final consistent export. Stop the original owner. Repeat import and reconciliation. Switch the launcher to the new database, obtain the lease and start paused. Archive the original save read-only. Never dual-write.
+8. **Rollback boundary.** Before new activity, rollback can select the preserved original release and save. After new events exist, first pause and export them. Prefer a compatible app rollback or forward schema repair. Returning to the old snapshot is an explicit restore with a stated loss interval and owner approval. Keep the newer copy available.
+
+## 4. Bring the system up
+
+| Order | Check | Failure behavior |
+|---|---|---|
+| 1 | Verify release hashes, assets, configuration, storage headroom and secret references. | Report missing items by name only. Do not print secret values. |
+| 2 | Open the database, or connect to PostgreSQL after the move. Verify schema version, permissions and the expected world. | Refuse startup on an unexpected or unrecognized save. Never call a fresh-world fallback. |
+| 3 | Make sure no other process owns this world. After the move, acquire the exclusive world lease and issue a fencing generation. | A second operator can inspect the current owner. A second world clock cannot start. An expired owner loses write authority. |
+| 4 | Restore the last valid checkpoint, reconcile receipts, unfinished delivery, outbox entries, stale provider attempts and time jumps. | Stay paused if outcome ownership or finances are ambiguous. |
+| 5 | Validate the 50 identities, 23 households, visitor and 12 tourist definitions. Build spatial and schedule caches. | Block a mismatched roster. Never shift identities by array position. |
+| 6 | Start HTTP, filtered event streams and the operator workspace. Check static assets, health and readiness. | Readiness fails until the world is consistent. Loss of a single model route reports degraded AI only. |
+| 7 | Run a local-only smoke test on a disposable world. Confirm the live world remains paused and its balance ledger unchanged. | Fix the failing subsystem before enabling paid calls. |
+| 8 | With owner approval for paid traffic, test configured routes using synthetic text. Verify one mixed-provider thread and one explicit local-only person. | Keep failed routes disabled. Do not select another vendor automatically. |
+| 9 | Confirm the budget, restore point, active cohort and next planned activity in Mission Control. Start the clock. | If limits are missing, run the valley locally with inference disabled. |
+
+**Graceful shutdown** · Stop taking new commands, stop dispatch, reach a tick boundary, drain or mark outstanding attempts, finish committed deliveries, write and validate a final checkpoint, close streams and database connections, then release world ownership. A stale worker cannot commit under a later generation.
+
+## 5. Monitor and recover
+
+- **World health.** Record tick duration and delay, sequence position, checkpoint age, stuck routes, missing attendees, busy rooms and last successful save. Keep clock lag separate from the rendering frame rate.
+- **Storage health.** Track query p95, pool waits, lock age, queue depth, checkpoint size, disk trend, archive lag and age of the latest verified backup. Alert at less than seven days of projected storage or 20% free space. Limit diagnostics and pause safely before disk exhaustion.
+- **AI health.** Break down queue age, attempts, stale completions, validation failures, timeouts, throttling, usage and expected charges by person, provider and task. Alert at 80% of the owner's cap. At the cap stop network dispatch and retain local activity.
+- **Privacy health.** Audit owner changes, access to private records, exports, provider route changes and deletion completion. Log IDs and revisions. Suppress message bodies, credentials and full prompts from operational logs.
+- **Society health.** Review participation by cohort, excessive repetition, unresolved promises, unexpected trust changes, ignored residents and school or work violations. Give quiet behavior room to be normal.
+
+| Incident | First response | Resume condition |
+|---|---|---|
+| Provider down or selection removed | Disable the affected route, preserve context references and continue local behavior. | Synthetic check passes and the effective route still matches policy. |
+| Database unreachable | Pause at a safe boundary, block durable changes and signal stale data. | Reacquire lease, verify generation and reconcile the last committed position. |
+| Duplicate delivery or charge concern | Quarantine affected work. Inspect receipt and idempotency keys. | Reconcile once against the authoritative ledger. Never blindly resubmit. |
+| Prompt or configuration regression | Disable background work for affected residents and select a known-good revision. | Compare the effective configuration and re-evaluate pending work. |
+| Damaged save or bad release | Preserve the faulty copy, isolate the owner and restore to a new target. | Verify identity, clock, account totals, receipts and last recovered event before switching. |
+| Exposed provider credential | Disable route, revoke and replace the key at the provider and audit usage. | Confirm the replacement via secret reference and review unintended disclosure. |
+
+### Recovery objectives
+
+For the personal pilot, make encrypted nightly logical backups and another before migrations. Retain seven daily and four weekly copies as an initial proposal. Verify checksums and practice a restore before enabling unattended operation. A nightly backup alone can lose close to a real day of activity after disk loss.
+
+For persistent unattended operation, target at most five real minutes of lost work after host failure and a 30-minute restoration time. Require off-host base backups with continuous WAL archiving or a managed equivalent, monitor actual archive lag and prove both targets during a timed restore. A logical dump is a separate export and cannot replace the base backup for WAL replay. See [PostgreSQL continuous recovery](https://www.postgresql.org/docs/current/continuous-archiving.html).
+
+Keep recovery copies encrypted and credentials separately recoverable. On restore apply the deletion register before any data is shown, invalidate live sessions, assign a fresh world generation and disable paid calls until reconciled. Document the browser album's separate recovery path.
+
+## 6. Activation gates
+
+- [ ] **Preflight.** Backups verified, dry run repeatable, configuration permissions tested and no changes to the original save.
+- [ ] **Wave A, 5.** Seven simulated days with the five pilots. Verify one independent conversation, a letter delivered and read, a refusal, a renegotiated appointment, an actual shared outing, remembered consequences, mixed routing and an offline restart.
+- [ ] **Wave B, 10.** Confirm household privacy, shared project history and individual overrides. Test two people using different providers while a third stays local.
+- [ ] **Wave C, 25.** Exercise a school day, community event, calendar contention, one scarce item, a slow provider and a failed budget reservation. Rehearse wave D load on an isolated copy.
+- [ ] **Wave D, 50.** Pass the [capacity gates](architecture.md#capacity-hypothesis-and-proof) and full [roster checks](residents.md). Record a 28-day seasonal run with a restart, weather interruptions, privacy review, spend reconciliation and a restore drill.
+- [ ] **Ongoing.** Promote only after reviewing actual costs and failure logs. Keep tourists on existing routines until the resident release is accepted. No cohort promotion automatically raises the owner's spending limit.
