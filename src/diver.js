@@ -152,7 +152,7 @@ export function makeDiver(scene, materials) {
     state: me,
     mouth: new T.Vector3(),
     // Work out the depth. `want` is how fast you mean to rise, in m/s.
-    float(dt, on, at) {
+    float(dt, on, at, lid = -0.55) {
       if (!on) {
         me.on = false;
         me.want = 0;
@@ -169,7 +169,7 @@ export function makeDiver(scene, materials) {
       // Ease off near the bottom and the surface instead of hitting them.
       const bed = height(at.x, at.z) + 0.95,
         next = me.y + me.vy * dt;
-      me.y = Math.max(bed, Math.min(-0.55, next));
+      me.y = Math.max(bed, Math.min(lid, next));
       if (me.y !== next) me.vy *= 0.8;
     },
     hide() {

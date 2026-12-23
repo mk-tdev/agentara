@@ -94,6 +94,15 @@ const [ax, az] = cable.from,
   run = Math.hypot(bx - ax, bz - az),
   side = [(bz - az) / run, -(bx - ax) / run];
 export const cableYaw = Math.atan2(bx - ax, bz - az);
+// Inside a cabin, measured from the middle of its floor with +z up the line:
+// where you sit, where your bag goes, and which way you face.
+export const cabinPlan = {
+  wide: 1.75,
+  long: 2.15,
+  seat: [0, 0.13, -0.74],
+  bag: [0.52, 0.525, -0.74],
+  face: 0,
+};
 const rope = 4.4;
 export const mast = [ax + (bx - ax) * cable.over, az + (bz - az) * cable.over];
 const ends = {

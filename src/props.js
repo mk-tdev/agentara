@@ -14,6 +14,7 @@ import {
   allotment,
   cafeTables,
   shore,
+  beached,
   publicSpots,
   blocks,
   local,
@@ -695,26 +696,8 @@ export function makeProps(scene, materials, waves) {
     scene.add(o);
     return { o, a, l, k: x * 0.7 + z };
   });
-  boat(
-    kit,
-    33,
-    shore(33) - 2.4,
-    1.9,
-    0xb98e63,
-    3.6,
-    false,
-    height(33, shore(33) - 2.4) + 0.12,
-  );
-  boat(
-    kit,
-    -96,
-    shore(-96) - 1.6,
-    1.2,
-    0x5e7f8c,
-    3.4,
-    false,
-    height(-96, shore(-96) - 1.6) + 0.1,
-  );
+  for (const [x, z, a, color, l] of beached)
+    boat(kit, x, z, a, color, l, false, height(x, z) + 0.11);
 
   // Swim platform ladder and beach huts.
   for (let i = 0; i < 3; i++) {

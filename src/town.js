@@ -507,6 +507,11 @@ export const hutTable = [15.7, -334.6];
 export const summitCross = [-54, -319.8];
 export const pitch = { x: 95, z: 24, w: 26, d: 16 };
 export const allotment = { x: -36, z: 25.5, w: 13, d: 8 };
+// Boats pulled up on the grass: x, z, angle, color, length.
+export const beached = [
+  [33, shore(33) - 2.4, 1.9, 0xb98e63, 3.6],
+  [-96, shore(-96) - 1.6, 1.2, 0x5e7f8c, 3.4],
+];
 export const benches = [
   ...[-108, -72, -54, -36, -20, 16, 60, 78, 96].map((x) => [
     x,

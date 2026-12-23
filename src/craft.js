@@ -1,7 +1,7 @@
 // Kayaks and rowboats: how they look, how they handle, and how you hold on.
 import * as T from "three";
 import { Kit } from "./kit.js";
-import { fleet, afloat } from "./water.js";
+import { fleet, afloat, hull, clearance } from "./water.js";
 import { paint } from "./assets.js";
 import { toDeck, toWorld } from "./crossing.js";
 import { visitorId, pierAt } from "./map.js";
@@ -496,7 +496,15 @@ export function makeCraft(scene, materials, stir) {
           (z > 0 ? -1 : 1);
       }
 
-      p.angle += way.spin * dt;
+      // Other boats are solid from bow to stern, and so is this one. Easing
+      // away from one is always allowed.
+      const gap = (at, a) => clearance(hull(kind, ...at, a), others),
+        fits = (at, a) => {
+          const g = gap(at, a);
+          return g > 0.04 || g >= gap(p.pos, p.angle);
+        };
+      if (fits(p.pos, p.angle + way.spin * dt)) p.angle += way.spin * dt;
+      else way.spin *= -0.25;
       const next = [
         p.pos[0] + Math.sin(p.angle) * way.speed * dt,
         p.pos[1] + Math.cos(p.angle) * way.speed * dt,
@@ -507,12 +515,8 @@ export function makeCraft(scene, materials, stir) {
           next[0] + Math.sin(p.angle) * lead,
           next[1] + Math.cos(p.angle) * lead,
         ];
-      // Other boats are solid too. Backing away from one is always allowed.
-      const clear = others.every(({ x, z }) => {
-        const near = Math.hypot(next[0] - x, next[1] - z);
-        return near > 1.5 || near > Math.hypot(p.pos[0] - x, p.pos[1] - z);
-      });
-      if (clear && afloat(next) && !pierAt(...tip, -0.2)) p.pos = next;
+      if (fits(next, p.angle) && afloat(next) && !pierAt(...tip, -0.2))
+        p.pos = next;
       else {
         if (Math.abs(way.speed) > 0.35) way.knock = Math.abs(way.speed);
         way.speed *= -0.25;

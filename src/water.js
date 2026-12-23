@@ -3,7 +3,7 @@ import { lake, shore, cove, isle } from "./town.js";
 import { course } from "./almanac.js";
 import { height } from "./terrain.js";
 import { pierAt, free, distance, ice, onRink } from "./map.js";
-import { landing } from "./crossing.js";
+import { landing, ferryAt } from "./crossing.js";
 const end = shore(1) + 27;
 // Boats that never leave their moorings: x, z, angle, color, length, sail.
 export const moored = [
@@ -30,6 +30,131 @@ export const fleet = [
   { kind: "sailboat", x: -79.2, z: shore(-84) + 10.8, a: 0.12 },
 ];
 export const craft = () => fleet.map(({ x, z, a }) => ({ x, z, a }));
+// The outline of every kind of boat at the waterline, from the same curves that
+// draw it: points around the hull, with the bow at +z.
+const outline = (long, wide) => {
+  const rows = Array.from({ length: 10 }, (_, i) => i / 9);
+  return [
+    ...rows.map((t) => [wide(t), (t - 0.5) * long]),
+    ...rows.reverse().map((t) => [-wide(t), (t - 0.5) * long]),
+  ];
+};
+const tub = (k) => (t) =>
+  k * Math.max(0, Math.sin(Math.min(1, t * 0.86 + 0.16) * Math.PI)) ** 0.62;
+const shapes = {
+  kayak: outline(4.3, (t) => 0.33 * Math.max(0, Math.sin(Math.PI * t)) ** 0.7),
+  rowboat: outline(4.2, tub(0.74)),
+  sailboat: outline(4.2, tub(0.74)),
+  ferry: [
+    [2.4, -8.75],
+    [2.63, 2.5],
+    [1.88, 6.5],
+    [0, 9.25],
+    [-1.88, 6.5],
+    [-2.63, 2.5],
+    [-2.4, -8.75],
+  ],
+};
+// One boat on the water. A diver deeper than `under` passes beneath it.
+export function hull(kind, x, z, a, shape = shapes[kind]) {
+  const c = Math.cos(a),
+    s = Math.sin(a);
+  return {
+    x,
+    z,
+    rim: shape.map(([u, v]) => [x + u * c + v * s, z - u * s + v * c]),
+    reach: Math.max(...shape.map(([u, v]) => Math.hypot(u, v))),
+    under: kind === "ferry" ? -1.2 : -0.9,
+  };
+}
+const resting = moored.map(([x, z, a, , l]) =>
+  hull("moored", x, z, a, outline(l, tub((0.72 * l) / 3.8))),
+);
+// Every boat there is right now, except the one you are sitting in.
+export function hulls(s, mine) {
+  const f = ferryAt(s.time);
+  return [
+    ...resting,
+    ...(s.craft || []).flatMap((c, i) =>
+      i === mine || !fleet[i] ? [] : [hull(fleet[i].kind, c.x, c.z, c.a)],
+    ),
+    hull("ferry", f.x, f.z, f.a),
+  ];
+}
+// How far a point is from a hull, negative inside, and which way is out.
+export function gapTo({ rim }, [x, z]) {
+  let d = Infinity,
+    out = [1, 0],
+    inside = false;
+  rim.forEach(([ax, az], i) => {
+    const [bx, bz] = rim[(i + 1) % rim.length],
+      ex = bx - ax,
+      ez = bz - az,
+      t = Math.max(
+        0,
+        Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)),
+      ),
+      u = x - ax - ex * t,
+      w = z - az - ez * t,
+      l = Math.hypot(u, w);
+    if (az > z !== bz > z && x < ax + ((z - az) / ez) * ex) inside = !inside;
+    if (l < d && l > 1e-9) [d, out] = [l, [u / l, w / l]];
+  });
+  return inside ? { d: -d, out: out.map((k) => -k) } : { d, out };
+}
+// The gap between one hull and the nearest of many.
+export function clearance(a, list) {
+  let near = Infinity;
+  for (const b of list) {
+    const apart = Math.hypot(a.x - b.x, a.z - b.z) - a.reach - b.reach;
+    near = Math.min(
+      near,
+      apart > 0
+        ? apart
+        : Math.min(
+            ...a.rim.map((p) => gapTo(b, p).d),
+            ...b.rim.map((p) => gapTo(a, p).d),
+          ),
+    );
+  }
+  return near;
+}
+// An arm's length of water between a swimmer and any planking.
+export const berth = 0.7;
+const touching = (pos, list, pad) =>
+  list.reduce((worst, h) => {
+    if (Math.hypot(pos[0] - h.x, pos[1] - h.z) > h.reach + pad) return worst;
+    const g = gapTo(h, pos);
+    return g.d < Math.min(pad, worst?.d ?? pad) ? g : worst;
+  }, null);
+// Where a swimmer ends up who has come up against a boat, or been met by one:
+// alongside it, or back where they came from, or the nearest open water.
+export function fend(pos, list, from = null) {
+  let at = pos;
+  for (let i = 0; i < 4; i++) {
+    const g = touching(at, list, berth);
+    if (!g) break;
+    const k = berth - g.d + 0.002;
+    at = [at[0] + g.out[0] * k, at[1] + g.out[1] * k];
+  }
+  if (at === pos) return pos;
+  const good = (c) => swimmable(c) && !touching(c, list, berth);
+  if (good(at)) return at;
+  if (from && good(from)) return from;
+  for (let r = 0.4; r < 9; r += 0.4)
+    for (let i = 0; i < 20; i++) {
+      const a = (i * Math.PI) / 10,
+        c = [pos[0] + Math.sin(a) * r, pos[1] + Math.cos(a) * r];
+      if (good(c)) return c;
+    }
+  return pos;
+}
+// The highest a diver may rise here without a boat overhead.
+export const lidAt = (pos, list) =>
+  Math.min(
+    -0.55,
+    ...list.filter((h) => touching(pos, [h], berth)).map((h) => h.under),
+  );
 // Deep enough to float, and clear of piers and moorings.
 export function afloat([x, z]) {
   if (!Number.isFinite(x + z)) return false;
@@ -48,10 +173,11 @@ export function afloat([x, z]) {
     )
   )
     return false;
-  return moored.every(([u, w]) => Math.hypot(u - x, w - z) > 1.7);
+  return !touching([x, z], resting, 0.3);
 }
 // Shallow or deep, this is water a person can be in. The alligators' end of
 // the lake is out of bounds, and so is anywhere too far from shore to be wise.
+// Boats are not counted here, because a diver can pass beneath them. See `fend`.
 export function swimmable([x, z], pad = 0) {
   if (!Number.isFinite(x + z) || x > 104 || x < -180) return false;
   const h = height(x, z);
@@ -62,7 +188,7 @@ export function swimmable([x, z], pad = 0) {
     Math.hypot(x - isle.x, z - isle.z) > 45
   )
     return false;
-  return moored.every(([u, w]) => Math.hypot(u - x, w - z) > 1.3);
+  return true;
 }
 export const deepAt = ([x, z]) => -height(x, z);
 // Where a jump off the end of a pier lands, if there is room for one.

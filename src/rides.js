@@ -11,6 +11,7 @@ import {
   cabinAt,
   cabinCount,
   cableYaw,
+  cabinPlan,
   cruise,
   driftAt,
   driftLength,
@@ -409,8 +410,8 @@ export function makeRides(scene, materials) {
   scene.add(works.build(mats));
   const car = (color) => {
     const k = new Kit(),
-      w = 1.75,
-      d = 2.15,
+      w = cabinPlan.wide,
+      d = cabinPlan.long,
       h = 2.05;
     k.place(0, 0, 0);
     k.box("paint", w, 0.12, d, 0, 0.06, 0, color);
@@ -782,15 +783,15 @@ export function makeRides(scene, materials) {
     bike: ride,
     // How high the basket floor or the cabin floor is, for whoever rides.
     basket: (out) => out.set(air.x, air.y + 0.13, air.z),
-    // Someone sitting at the uphill or downhill end of cabin `i`.
-    cabin(i, out) {
+    // Someone on the downhill bench of cabin `i`, or their bag beside them.
+    cabin(i, out, bag) {
       const o = cars[i];
       if (!o) return null;
       o.updateMatrixWorld(true);
-      return o.localToWorld(out.set(0, 0.1, -0.74));
+      return o.localToWorld(out.set(...(bag ? cabinPlan.bag : cabinPlan.seat)));
     },
-    // Swing the seated passenger to face up the line.
-    cabinYaw: cableYaw,
+    // Seated passengers face up the line, into the cabin.
+    cabinYaw: cableYaw + cabinPlan.face,
     update(t, dt, s) {
       const paused = !s.speed;
       // The balloon flies here between word from the server.

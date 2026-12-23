@@ -47,8 +47,9 @@ import { gap } from "./gap.js";
 import { makeSigns } from "./signs.js";
 import { makeQuiet } from "./quiet.js";
 import { attire } from "./clothes.js";
+import { makePack, laden } from "./pack.js";
 import { looks, freeze, kettle, onPorch } from "./delights.js";
-import { deepAt } from "./water.js";
+import { deepAt, hull, hulls, fend, lidAt } from "./water.js";
 import { band } from "./gatherings.js";
 import { fleet } from "./water.js";
 import { height } from "./terrain.js";
@@ -151,6 +152,7 @@ export async function start(world, progress) {
     horse = makeHorse(scene, materials),
     under = makeUnder(scene, materials),
     diver = makeDiver(scene, materials),
+    pack = makePack(),
     bears = makeBears(scene),
     rides = makeRides(scene, materials),
     critters = makeCritters(scene, stir),
@@ -495,7 +497,7 @@ export async function start(world, progress) {
       dt,
       fast,
       ferry.now,
-      world.state.craft.filter((_, i) => i !== p.craft),
+      hulls(world.state, p.craft),
     );
     // The view settles in behind the bow unless you are looking around.
     if (!pointers.size && performance.now() - glanced > 2500)
@@ -510,6 +512,26 @@ export async function start(world, progress) {
     }
   }
   let glanced = 0;
+  // Boats a swimmer can touch, race kayaks included.
+  const planking = () => [
+    ...hulls(world.state),
+    ...craft.racers
+      .filter((c) => c.root.visible && c.x != null)
+      .map((c) => hull("kayak", c.x, c.z, c.a)),
+  ];
+  // Keep a swimmer clear of every hull they are not deep enough to pass under.
+  function alongside(p, from) {
+    if (p.room !== "swim" || swimmer.state.jump) return false;
+    const y = diver.state.on ? diver.state.y : 0,
+      to = fend(
+        p.pos,
+        planking().filter((h) => y > h.under + 0.02),
+        from,
+      );
+    if (to === p.pos) return false;
+    p.pos = to;
+    return true;
+  }
   function drive(dt) {
     let v = vector();
     const fast = down.has("shift");
@@ -556,6 +578,15 @@ export async function start(world, progress) {
         coast.x = go ? go[0] * 0.6 : 0;
         coast.z = go ? go[1] * 0.6 : 0;
       }
+      // A boat that drifts into you moves you along.
+      if (!go && alongside(p)) {
+        driving = performance.now();
+        if (driving - sent > 90) {
+          sent = driving;
+          world.send?.("move", { pos: p.pos, angle: p.angle, room: p.room });
+        }
+        return;
+      }
       if (!go) {
         if (driving && !v && sent !== -1) {
           // One last report so the server agrees where the walk ended.
@@ -575,6 +606,7 @@ export async function start(world, progress) {
       s.walkingTo = null;
       const from = p.pos;
       steer(s, p, go, dt, fast && !riding && !sliding);
+      alongside(p, from);
       // Straight into a fence or a wall: stop rather than push.
       if (from === p.pos && (riding || sliding))
         coast.k = coast.x = coast.z = 0;
@@ -1571,7 +1603,7 @@ export async function start(world, progress) {
       }
       if (hangs) {
         rides.cabin(s.cabin, q.root.position);
-        q.root.rotation.y = rides.cabinYaw + PI;
+        q.root.rotation.y = rides.cabinYaw;
       }
       const d = camera.position.distanceTo(q.root.position);
       const others =
@@ -1770,6 +1802,22 @@ export async function start(world, progress) {
         );
         if (d < 40) q.brace(grip);
       }
+      if (visitor) {
+        const mine = { room: p.room, seated: !!at, pose: p.pose, sled: s.sled };
+        if (hangs)
+          pack.rest(
+            q,
+            rides.cabin(s.cabin, vec, true),
+            rides.cabinYaw,
+            !s.tent,
+          );
+        else if (laden(mine))
+          pack.wear(q, {
+            bulk: { winter: 0.035, rain: 0.022 }[wear] || 0,
+            tent: !s.tent,
+          });
+        else pack.hide();
+      }
       marks[i].d = d;
     });
 
@@ -1790,7 +1838,12 @@ export async function start(world, progress) {
         self.room === "swim" &&
         deepAt(self.pos) > 1.3 &&
         !swimmer.state.jump;
-    diver.float(dt, diving, smooth[visitorId]);
+    diver.float(
+      dt,
+      diving,
+      smooth[visitorId],
+      diving ? lidAt(self.pos, planking()) : undefined,
+    );
     if (!diving) diver.hide();
     veil.style.opacity = drifting ? drifting.dark.toFixed(3) : 0;
     let close = true,

@@ -41,6 +41,7 @@ import {
   rail,
   bonfire,
   longTable,
+  beached,
 } from "./town.js";
 import { profiles, visitorId } from "./residents.js";
 import { tourists, parties, folk } from "./tourists.js";
@@ -112,6 +113,7 @@ for (const [x, z, l, a] of fences) rect(x, z, l, 0.1, a);
 for (const [x, z, a] of benches) rect(x, z, 1.7, 0.55, a, 0.2);
 for (const [x, z] of lamps) disc(x, z, 0.36);
 for (const [x, z] of cafeTables) disc(x, z, 1.35);
+for (const [x, z, a, , l] of beached) rect(x, z, 1.2, l - 0.3, a, 0.15);
 disc(...fountain, 2.5);
 disc(campfire.x, campfire.z, 0.68);
 for (const [x, z, a] of logs) rect(x, z, 1.5, 0.42, a, 0.2);

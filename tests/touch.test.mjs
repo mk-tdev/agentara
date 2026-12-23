@@ -1,4 +1,5 @@
 import test from "node:test";
+import { hull, clearance } from "../src/water.js";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import * as T from "three";
@@ -68,16 +69,31 @@ for (const kind of ["rowboat", "kayak"])
     assert.ok(felt.drop > 40, "drops " + felt.drop);
     assert.ok(me.pos[1] > 206, "went " + me.pos[1]);
   });
-test("boats bump into each other instead of passing through", () => {
-  const { me, boats, ferry } = trip("rowboat"),
-    other = { x: 0, z: 208 };
-  let near = 99;
-  for (let i = 0; i < 1500; i++) {
-    boats.drive(me, "rowboat", [0, -1], 1 / 60, false, ferry, [other]);
-    near = Math.min(near, Math.hypot(me.pos[0], me.pos[1] - 208));
+test("boats are solid from bow to stern, whichever way they meet", () => {
+  for (const [a, dx] of [
+    [0, 0],
+    [0, 0.9],
+    [Math.PI / 2, 0],
+    [Math.PI / 2, 1.8],
+    [2.3, 1],
+  ]) {
+    const { me, boats, ferry } = trip("rowboat"),
+      other = hull("kayak", dx, 208, a),
+      gap = () => clearance(hull("rowboat", ...me.pos, me.angle), [other]);
+    let near = 99;
+    const row = (n, input) => {
+      for (let i = 0; i < n; i++) {
+        boats.drive(me, "rowboat", input, 1 / 60, false, ferry, [other]);
+        near = Math.min(near, gap());
+      }
+    };
+    row(1500, [0, -1]);
+    assert.ok(near > 0 && near < 0.3, `${a} ${dx}: came within ${near}`);
+    // Swinging the bow around does not cut through it either.
+    row(300, [1, 0]);
+    row(300, [-1, 0]);
+    assert.ok(near > 0, `${a} ${dx}: swung within ${near}`);
+    row(900, [0, 1]);
+    assert.ok(gap() > 1.5, "could back away");
   }
-  assert.ok(near > 1.4 && near < 3, "came within " + near);
-  for (let i = 0; i < 600; i++)
-    boats.drive(me, "rowboat", [0, 1], 1 / 60, false, ferry, [other]);
-  assert.ok(me.pos[1] < 205, "could back away");
 });
