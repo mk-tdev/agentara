@@ -6,13 +6,24 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <title>Agentara · Coastal Town</title>
+    <title>Agentara · A town by the lake</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/main.css" />
   </head>
   <body>
-    <div id="world"></div>
-    <div id="ui"><div class="loading">Opening Agentara…</div></div>
+    <canvas
+      id="scene"
+      tabindex="0"
+      aria-label="The town of Agentara in 3D"
+    ></canvas>
+    <div id="labels" aria-hidden="true"></div>
+    <div id="ui"></div>
+    <div id="loading">
+      <h1>Agentara</h1>
+      <p>A town of fifty, between the mountain and the lake</p>
+      <div class="bar"><i></i></div>
+      <span role="status">Drawing the valley</span>
+    </div>
     <script type="module" src="/main.js"></script>
   </body>
 </html>

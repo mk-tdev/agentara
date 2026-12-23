@@ -1,0 +1,972 @@
+import * as T from "three";
+import { Water } from "three/examples/jsm/objects/Water.js";
+import { stirred, stirGLSL } from "./stir.js";
+import { Tree, TreePreset } from "@dgreenheck/ez-tree";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+  roads,
+  plaza,
+  blocks,
+  stream,
+  bounds,
+  inland,
+  shore,
+  allotment,
+  pitch,
+  local,
+} from "./town.js";
+import { height, streamLevel, fbm, slope, smooth } from "./terrain.js";
+import { trees, boulders, forest, random } from "./nature.js";
+import { color, normal, paint, matte } from "./assets.js";
+
+const area = { x: -160, z: -380, w: 320, h: 512 };
+const tall = Math.round((2048 * area.h) / area.w);
+export const wind = { value: 0 };
+// Where feet are right now, so the grass can bend around them.
+export const feet = {
+  value: Array.from({ length: 6 }, () => new T.Vector2(1e5, 0)),
+};
+const project = (x, z) => [
+  ((x - area.x) / area.w) * 2048,
+  ((z - area.z) / area.h) * tall,
+];
+
+// Red: stone paving. Green: gravel and bare earth. Blue: leaf litter and shade.
+function groundMask() {
+  return paint(
+    2048,
+    tall,
+    (g) => {
+      g.fillStyle = "#000";
+      g.fillRect(0, 0, 2048, tall);
+      g.lineCap = g.lineJoin = "round";
+      g.globalCompositeOperation = "lighter";
+      const k = 2048 / area.w;
+      for (const [kind, x, z, s] of trees) {
+        const [u, v] = project(x, z),
+          r = (kind === "pine" || kind === "spruce" ? 3.4 : 2.6) * s * k,
+          q = g.createRadialGradient(u, v, 0, u, v, r);
+        q.addColorStop(0, "rgba(0,0,190,1)");
+        q.addColorStop(1, "rgba(0,0,0,1)");
+        g.fillStyle = q;
+        g.fillRect(u - r, v - r, r * 2, r * 2);
+      }
+      g.globalCompositeOperation = "source-over";
+      const trace = (line) => {
+        g.beginPath();
+        line.forEach((p) => g.lineTo(...project(...p)));
+        g.stroke();
+      };
+      const quad = (b, m, style, blur) => {
+        g.save();
+        g.filter = blur ? `blur(${blur}px)` : "none";
+        g.fillStyle = style;
+        g.beginPath();
+        for (const [i, j] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ])
+          g.lineTo(
+            ...project(
+              ...local(
+                [b.x, b.z, b.a || 0],
+                i * (b.w / 2 + m),
+                j * (b.d / 2 + m),
+              ),
+            ),
+          );
+        g.fill();
+        g.restore();
+      };
+      for (const b of blocks) quad(b, 0.7, "#00c800", 3);
+      quad(allotment, 0.4, "#00ff00", 2);
+      // Front walks from each gate to the door.
+      for (const b of blocks) {
+        g.strokeStyle = "#00e600";
+        g.lineWidth = 1.7 * k;
+        trace([
+          local([b.x, b.z, b.a], 0, b.d / 2),
+          local([b.x, b.z, b.a], 0, b.d / 2 + (b.garden ? 6 : 3)),
+        ]);
+      }
+      const order = Object.values(roads).sort((a, b) => a.width - b.width);
+      g.filter = "blur(2px)";
+      for (const r of order) {
+        g.strokeStyle = "#00d000";
+        g.lineWidth = (r.width + 0.9) * k;
+        trace(r.line);
+      }
+      g.filter = "blur(1px)";
+      for (const r of order) {
+        g.strokeStyle = ["cobble", "paved"].includes(r.kind)
+          ? "#ff0000"
+          : "#00ff00";
+        g.lineWidth = r.width * k;
+        trace(r.line);
+      }
+      quad(plaza, 0, "#ff0000", 2);
+      g.filter = "none";
+    },
+    { data: true },
+  );
+}
+function heightTexture() {
+  const n = 640,
+    m = (n * area.h) / area.w,
+    data = new Uint16Array(n * m);
+  for (let j = 0; j < m; j++)
+    for (let i = 0; i < n; i++)
+      data[j * n + i] = T.DataUtils.toHalfFloat(
+        height(
+          area.x + ((i + 0.5) / n) * area.w,
+          area.z + ((j + 0.5) / m) * area.h,
+        ),
+      );
+  const t = new T.DataTexture(data, n, m, T.RedFormat, T.HalfFloatType);
+  t.minFilter = t.magFilter = T.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+const noiseGLSL = `
+float hash2(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+vec2(1,1)),f.x),f.y);}
+float cloud(vec2 p){return vnoise(p)*.55+vnoise(p*2.3+7.)*.3+vnoise(p*5.1-3.)*.15;}`;
+
+function makeTerrain(mask) {
+  // One continuous sheet, dense in town and progressively coarser toward the peaks.
+  const lines = (from, to, west, east) => {
+      const out = [];
+      for (let v = from; v <= to; v += 1) out.push(v);
+      for (let v = to, d = 1; v < east;)
+        out.push((v += d = Math.min(26, d * 1.055)));
+      for (let v = from, d = 1; v > west;)
+        out.unshift((v -= d = Math.min(26, d * 1.055)));
+      return out;
+    },
+    xs = lines(-112, 112, -1300, 1300),
+    zs = lines(-352, 72, -1340, 1260),
+    n = xs.length - 1,
+    rows = zs.length - 1,
+    pos = new Float32Array((n + 1) * (rows + 1) * 3),
+    index = [];
+  for (let j = 0; j <= rows; j++)
+    for (let i = 0; i <= n; i++) {
+      const x = xs[i],
+        z = zs[j],
+        k = (j * (n + 1) + i) * 3;
+      pos[k] = x;
+      pos[k + 1] = height(x, z);
+      pos[k + 2] = z;
+      if (i < n && j < rows) {
+        const a = j * (n + 1) + i,
+          b = a + 1,
+          c = a + n + 1;
+        index.push(a, c, b, b, c, c + 1);
+      }
+    }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.BufferAttribute(pos, 3));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  const mat = new T.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  const maps = {
+    tGrass: color("leafy_grass"),
+    tGrassN: normal("leafy_grass"),
+    tForest: color("forrest_ground_01"),
+    tRock: color("rock_face_03"),
+    tRockN: normal("rock_face_03"),
+    tSnow: color("snow_02"),
+    tStone: color("cobblestone_floor_04"),
+    tStoneN: normal("cobblestone_floor_04"),
+    tTrail: color("rocky_trail"),
+    tPebble: color("ganges_river_pebbles"),
+    tMask: mask,
+  };
+  mat.onBeforeCompile = (s) => {
+    matte(s);
+    for (const k in maps) s.uniforms[k] = { value: maps[k] };
+    s.vertexShader = s.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 vW;varying vec3 vWN;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvW=position;vWN=normal;",
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vW;varying vec3 vWN;
+uniform sampler2D ${Object.keys(maps).join(",")};
+${noiseGLSL}
+vec3 bump;float wet;
+float ridge(vec2 q){return 1.-abs(vnoise(q)*2.-1.);}
+float crag(vec3 q){vec2 a=vec2(q.x+q.z*.6,q.y*.55+q.z*.5-q.x*.2);
+ return ridge(a*.028)*.5+ridge(a*.075+9.)*.3+ridge(a*.19+4.)*.2;}`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `
+vec2 p=vW.xz;vec3 wn=normalize(vWN);float up=wn.y;
+float far=smoothstep(60.,420.,length(vViewPosition));
+float near=1.-far;float n1=cloud(p*.021),n2=cloud(p*.11+31.),n3=vnoise(p*1.7);
+vec2 muv=(p-vec2(${area.x}.,${area.z}.))/vec2(${area.w}.,${area.h}.);
+vec3 m=(muv.x>0.&&muv.x<1.&&muv.y>0.&&muv.y<1.)?texture2D(tMask,muv).rgb:vec3(0.);
+// Meadow: two scales of the same photo, tinted by drier and lusher patches.
+vec3 g=mix(texture2D(tGrass,p/2.6).rgb,texture2D(tGrass,p.yx/11.3).rgb,.35+.35*far);
+g=mix(vec3(dot(g,vec3(.3,.6,.1))),g,.8)*mix(vec3(.50,.92,.34),vec3(.92,1.10,.46),n1*.75+n2*.35)*.86;
+vec3 f=texture2D(tForest,p/3.4).rgb*vec3(.62,.6,.46);
+float shade=clamp(m.b*1.25+smoothstep(26.,46.,vW.y+n1*18.)*.85*(1.-smoothstep(120.,175.,vW.y+n1*50.)),0.,1.);
+vec3 c=mix(g,f,shade*.8);
+// Distant woods read as a dark green pelt between the drawn trees.
+c=mix(c,vec3(.045,.075,.03)*(.8+.7*n2),far*smoothstep(12.,30.,vW.y+n1*14.)*(1.-smoothstep(150.,215.,vW.y+n1*60.))*smoothstep(.34,.5,n1+.12)*.85);
+vec2 side=abs(wn.x)>abs(wn.z)?vW.zy:vW.xy;
+vec3 rk=mix(texture2D(tRock,side/7.).rgb,texture2D(tRock,side/31.).rgb,.5);
+rk=mix(vec3(dot(rk,vec3(.33))),rk,.28)*vec3(1.26,1.29,1.34);
+float rocky=smoothstep(.86,.70,up+(n2-.5)*.16)*smoothstep(4.,16.,vW.y);
+rocky=max(rocky,smoothstep(120.,205.,vW.y+(n1-.5)*70.)*.82);
+c=mix(c,rk,rocky);
+float snow=smoothstep(178.,238.,vW.y+(n1-.5)*85.+(n2-.5)*30.)*smoothstep(.47,.70,up+(n2-.5)*.1);
+c=mix(c,vec3(.86,.9,.96)*(.82+.25*texture2D(tSnow,p/14.).r),snow);
+// Shoreline shingle, then sand and silt below the surface.
+float beach=smoothstep(1.15,.35,vW.y+(n2-.5)*.7)*smoothstep(330.,300.,abs(p.x));
+c=mix(c,texture2D(tPebble,p/2.2).rgb*.92,beach);
+c*=mix(1.,.62,smoothstep(.28,-.05,vW.y));
+c=mix(c,vec3(.10,.17,.16),smoothstep(-.4,-7.,vW.y)*.9);
+float edge=(n3-.5)*.42;
+float gv=smoothstep(.42,.62,m.g+edge),st=smoothstep(.42,.58,m.r+edge*.5);
+c=mix(c,texture2D(tTrail,p/2.7).rgb*(.95+.3*n2),gv*(1.-beach*.5));
+vec3 paving=texture2D(tStone,p/2.4).rgb;
+c=mix(c,mix(vec3(dot(paving,vec3(.33))),paving,.55)*1.06,st);
+diffuseColor.rgb=c;
+vec3 gn=texture2D(tGrassN,p/2.6).xyz*2.-1.,sn=texture2D(tStoneN,p/2.4).xyz*2.-1.,rn=texture2D(tRockN,side/7.).xyz*2.-1.;
+vec3 tn=mix(mix(gn*vec3(.8,.8,1.),rn*vec3(1.5,1.5,1.),rocky),sn*vec3(1.15,1.15,1.),st);
+tn=mix(tn,vec3(0,0,1),snow*.8);
+bump=normalize(vec3(wn.x+tn.x*(1.-far*.6),wn.y,wn.z-tn.y*(1.-far*.6)));
+// Crags: fine relief the terrain mesh is too coarse to carry.
+if(rocky>.02){vec3 q=vW;float e=1.6,k=crag(q);
+ vec3 gr=vec3(crag(q+vec3(e,0,0)),crag(q+vec3(0,e,0)),crag(q+vec3(0,0,e)))-k;
+ bump=normalize(bump-gr*(3.4*rocky*smoothstep(8.,60.,vW.y))*(1.-snow*.55));
+ diffuseColor.rgb*=mix(1.,.62+.62*k,rocky*(1.-snow*.6));
+ diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.74,.72,.70),vec3(1.12,1.08,1.),smoothstep(.3,.7,cloud(vec2(vW.x*.013+vW.y*.004,vW.y*.035)))),rocky*(1.-snow));}
+wet=max(st*.18,smoothstep(.4,0.,vW.y)*.55);`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        "float roughnessFactor=1.-wet;",
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        "normal=normalize((viewMatrix*vec4(bump,0.)).xyz);",
+      );
+  };
+  const mesh = new T.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  mesh.matrixAutoUpdate = false;
+  return mesh;
+}
+// Tileable ripples built from whole-number waves.
+function ripples() {
+  const n = 256,
+    data = new Uint8Array(n * n * 4),
+    r = random(3),
+    waves = Array.from({ length: 46 }, () => {
+      const k = 1 + Math.floor(r() ** 1.6 * 17),
+        a = r() * 6.28;
+      return [
+        Math.round(k * Math.cos(a)),
+        Math.round(k * Math.sin(a)),
+        r() * 6.28,
+        1 / (k + 1.5),
+      ];
+    });
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      let dx = 0,
+        dy = 0;
+      for (const [u, v, p, a] of waves) {
+        const c = Math.cos(((u * i + v * j) / n) * Math.PI * 2 + p) * a;
+        dx += c * u;
+        dy += c * v;
+      }
+      const l = Math.hypot(dx * 0.16, dy * 0.16, 1),
+        k = (j * n + i) * 4;
+      data[k] = 127.5 + (127.5 * dx * 0.16) / l;
+      data[k + 1] = 127.5 + (127.5 * dy * 0.16) / l;
+      data[k + 2] = 127.5 + 127.5 / l;
+      data[k + 3] = 255;
+    }
+  const t = new T.DataTexture(data, n, n);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.magFilter = T.LinearFilter;
+  t.minFilter = T.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+function makeLake(ground, waves) {
+  const lake = new Water(new T.PlaneGeometry(1500, 1100), {
+    textureWidth: 1024,
+    textureHeight: 1024,
+    waterNormals: waves,
+    waterColor: 0x0e3f4b,
+    distortionScale: 1,
+    fog: true,
+    clipBias: 0.002,
+  });
+  lake.rotation.x = -Math.PI / 2;
+  lake.position.set(0, 0, 480);
+  const m = lake.material;
+  m.transparent = true;
+  m.uniforms.tGround = { value: ground };
+  m.uniforms.glow = { value: new T.Color() };
+  Object.assign(m.uniforms, stirred);
+  m.fragmentShader = m.fragmentShader
+    .replace(
+      "uniform vec3 waterColor;",
+      "uniform vec3 waterColor;uniform vec3 glow;uniform sampler2D tGround;" +
+        stirGLSL,
+    )
+    .replace(
+      /void main\(\) \{[\s\S]*$/,
+      `void main(){
+ #include <logdepthbuf_fragment>
+ vec2 q=worldPosition.xz;
+ vec3 toEye=eye-worldPosition.xyz;float dist=length(toEye);vec3 e=toEye/dist;
+ vec2 a=texture2D(normalSampler,q/9.+vec2(time*.021,time*.014)).xy+texture2D(normalSampler,q.yx/13.-vec2(time*.017,time*.01)).xy-1.;
+ vec2 b=texture2D(normalSampler,q/47.+time*.006).xy+texture2D(normalSampler,q.yx/71.-time*.004).xy-1.;
+ // Wind patches: glassy in places, ruffled in others.
+ float ruffle=smoothstep(-.12,.2,texture2D(normalSampler,q/420.+time*.0006).x+texture2D(normalSampler,q.yx/610.).y-1.);
+ vec2 s=(a*.5+b*.8)*mix(.05,.17,ruffle)/(1.+dist*.0025);
+  vec3 stir=stirring(q);s+=stir.xy*.85;
+ vec3 n=normalize(vec3(s.x,1.,s.y));
+ vec2 uv=mirrorCoord.xy/mirrorCoord.w+s*vec2(.42,.7)*(.25+8./(dist+9.));
+  // The sun has its own glint below, so keep its glare out of the mirror.
+ vec3 mirror=min(texture2D(mirrorSampler,uv).rgb,vec3(3.));
+ float f=.025+.975*pow(1.-max(dot(e,n),0.),4.2);
+ vec2 g=(q-vec2(${area.x}.,${area.z}.))/vec2(${area.w}.,${area.h}.);
+ float depth=g.x>0.&&g.x<1.&&g.y<1.?-texture2D(tGround,g).r:12.;
+ float deep=1.-exp(-max(depth,0.)*.42);
+ vec3 body=mix(vec3(.10,.30,.29),waterColor,deep)*glow;
+ // Sunlight breaks into sparkles on the smallest ripples.
+ vec2 tiny=texture2D(normalSampler,q/1.9+vec2(time*.05,time*.03)).xy+texture2D(normalSampler,q.yx/2.7-time*.04).xy-1.;
+ vec3 facet=normalize(vec3(s.x+tiny.x*.3,1.,s.y+tiny.y*.3));
+ float glint=pow(max(dot(reflect(-sunDirection,facet),e),0.),2400.)*5.;
+ vec3 c=mix(body,mirror,clamp(f,0.,1.))+sunColor*glint;
+ float lap=smoothstep(.16,.0,depth+.05*sin(time*1.1+q.x*.7)+.04*texture2D(normalSampler,q/3.).x);
+ c=mix(c,glow*vec3(1.4),lap*.35);
+  // Foam breaks into lace as it thins.
+ float lace=texture2D(normalSampler,q/1.7+stir.xy*.3).x+texture2D(normalSampler,q.yx/.83+time*.01).y-.5;
+ float white=smoothstep(.16,.75,stir.z*(.35+1.15*lace));
+ c=mix(c,glow*vec3(1.5),white*.72);
+ float alpha=clamp(mix(deep*1.12,1.,f)+lap*.2+white*.6,0.,1.)*smoothstep(-.02,.1,depth);
+ gl_FragColor=vec4(c,alpha);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+ #include <fog_fragment>
+}`,
+    );
+  m.needsUpdate = true;
+  return lake;
+}
+function makeStream(waves) {
+  const pos = [],
+    uv = [],
+    tint = [],
+    index = [];
+  const last = stream.findIndex((p) => inland(...p) < 0.2);
+  const line = stream.slice(0, last + 2);
+  let run = 0;
+  line.forEach((p, i) => {
+    const a = line[Math.max(0, i - 1)],
+      b = line[Math.min(line.length - 1, i + 1)],
+      l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    run += l / 2;
+    for (const s of [-1, 1]) {
+      pos.push(
+        p[0] - ((b[1] - a[1]) / l) * s * 2.5,
+        streamLevel[i] + 0.15 * smooth(-205, -225, p[1]),
+        p[1] + ((b[0] - a[0]) / l) * s * 2.5,
+      );
+      uv.push(s * 0.55, run / 4.5);
+      const f = smooth(
+        0.25,
+        1.1,
+        Math.abs(
+          streamLevel[Math.max(0, i - 1)] -
+            streamLevel[Math.min(line.length - 1, i + 1)],
+        ) / l,
+      );
+      // The falls get their white from the streaks drawn over them.
+      const g = f * (1 - 0.62 * smooth(-212, -226, p[1]));
+      tint.push(0.09 + g * 0.6, 0.19 + g * 0.54, 0.19 + g * 0.56);
+    }
+    if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
+  });
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute("color", new T.Float32BufferAttribute(tint, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const map = waves.clone();
+  map.needsUpdate = true;
+  const mesh = new T.Mesh(
+    g,
+    new T.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.12,
+      metalness: 0.1,
+      normalMap: map,
+      normalScale: new T.Vector2(0.4, 0.4),
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.74,
+      envMapIntensity: 1.7,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  mesh.receiveShadow = true;
+  mesh.userData.flow = map;
+  return mesh;
+}
+
+// ---------------------------------------------------------------- trees
+const species = {
+  pine: { preset: "Pine Medium", size: 13.5, tint: 0x8fa56a, seed: 11 },
+  spruce: {
+    preset: "Pine Medium",
+    size: 17,
+    tint: 0x6f8a5c,
+    seed: 48,
+    slim: 0.72,
+  },
+  oak: { preset: "Oak Medium", size: 9.5, tint: 0xa9bd6c, seed: 5 },
+  birch: {
+    preset: "Aspen Medium",
+    size: 9.5,
+    tint: 0xb9cf72,
+    seed: 21,
+    leaf: "ash",
+  },
+  apple: { preset: "Ash Small", size: 5.2, tint: 0xa8c070, seed: 9 },
+};
+function growTree({ preset, size, tint, seed, slim = 1, leaf: foliage }) {
+  const tree = new Tree(),
+    o = structuredClone(TreePreset[preset]);
+  o.seed = seed;
+  o.leaves.tint = 0xffffff;
+  if (o.type === "evergreen") {
+    o.branch.children[0] = 64;
+    o.leaves.count = 16;
+    o.leaves.size *= 1.75;
+    o.branch.sections[1] = 4;
+    o.branch.segments[1] = 3;
+    o.branch.segments[0] = 7;
+  } else {
+    o.branch.sections = { 0: 7, 1: 5, 2: 3, 3: 2 };
+    o.branch.segments = { 0: 7, 1: 5, 2: 3, 3: 3 };
+    o.leaves.size *= 1.3;
+    o.leaves.count = Math.max(4, Math.round(o.leaves.count * 0.8));
+  }
+  if (foliage) {
+    o.leaves.type = foliage;
+    o.leaves.count = 26;
+    o.leaves.size = 2.6;
+  }
+  tree.loadFromJson(o);
+  const wood = tree.branchesMesh.geometry,
+    leaf = tree.leavesMesh.geometry;
+  wood.computeBoundingBox();
+  leaf.computeBoundingBox();
+  const h = Math.max(wood.boundingBox.max.y, leaf.boundingBox.max.y),
+    k = size / h;
+  for (const g of [wood, leaf]) g.scale(k * slim, k, k * slim);
+  // Shade leaves as one soft canopy instead of thousands of separate cards.
+  const p = leaf.attributes.position,
+    nn = leaf.attributes.normal,
+    v = new T.Vector3(),
+    mid = size * (o.type === "evergreen" ? 0.35 : 0.6);
+  for (let i = 0; i < p.count; i++) {
+    v.set(p.getX(i), (p.getY(i) - mid) * 0.7 + 1.4, p.getZ(i)).normalize();
+    nn.setXYZ(i, v.x, v.y, v.z);
+  }
+  const bark = tree.branchesMesh.material,
+    leaves = tree.leavesMesh.material;
+  return {
+    wood,
+    leaf,
+    size,
+    tint: new T.Color(tint)
+      .lerp(new T.Color(0xb0a890), 0.3)
+      .multiplyScalar(o.type === "evergreen" ? 1.75 : 1.35),
+    bark: new T.MeshStandardMaterial({
+      map: bark.map,
+      normalMap: bark.normalMap,
+      roughness: 1,
+    }),
+    leaves: leaves.map,
+    cut: 0.35,
+  };
+}
+const sway = (s) => {
+  matte(s);
+  // Thin leaves would dissolve as their texture shrinks, so firm them up.
+  s.fragmentShader = s.fragmentShader.replace(
+    "#include <map_fragment>",
+    `#include <map_fragment>
+{vec2 px=vMapUv*vec2(textureSize(map,0));float mip=.5*log2(max(dot(dFdx(px),dFdx(px)),dot(dFdy(px),dFdy(px))));
+diffuseColor.a*=1.+max(0.,mip)*.42;}`,
+  );
+  s.uniforms.wind = wind;
+  s.vertexShader = s.vertexShader
+    .replace("#include <common>", "#include <common>\nuniform float wind;")
+    .replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+float ph=dot(instanceMatrix[3].xz,vec2(.13,.17));
+transformed.x+=sin(wind*1.3+ph+position.y*.35)*.012*position.y+sin(wind*3.7+position.x*3.)*.022;
+transformed.z+=cos(wind*1.1+ph)*.009*position.y+cos(wind*4.1+position.z*3.)*.018;`,
+    );
+};
+const elevations = [2, 28, 58];
+// Photograph each tree from three heights, to stand in for it at a distance.
+function photograph(renderer, tree) {
+  const px = 256,
+    target = new T.WebGLRenderTarget(px * 3, px, {
+      generateMipmaps: true,
+      minFilter: T.LinearMipmapLinearFilter,
+      samples: 4,
+    }),
+    scene = new T.Scene(),
+    R = tree.radius,
+    cam = new T.OrthographicCamera(-R, R, R, -R, 0.1, R * 6),
+    leaf = new T.MeshBasicMaterial({
+      map: tree.leaves,
+      alphaTest: tree.cut,
+      side: T.DoubleSide,
+      color: tree.tint,
+    });
+  scene.add(
+    new T.Mesh(
+      tree.wood,
+      new T.MeshBasicMaterial({ map: tree.bark.map, color: 0x8d8478 }),
+    ),
+    new T.Mesh(tree.leaf, leaf),
+  );
+  // Darken toward the trunk for depth that flat color would lose.
+  leaf.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vP;")
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvP=position;",
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vP;")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>\ndiffuseColor.rgb*=mix(.45,1.12,clamp(length(vP.xz)/${(R * 0.42).toFixed(2)}+.12,0.,1.));`,
+      );
+  };
+  const old = renderer.getRenderTarget(),
+    tone = renderer.toneMapping,
+    clear = renderer.getClearColor(new T.Color()),
+    alpha = renderer.getClearAlpha();
+  renderer.toneMapping = T.NoToneMapping;
+  renderer.setClearColor(0x53633a, 0);
+  renderer.setRenderTarget(target);
+  renderer.clear();
+  const auto = renderer.autoClear;
+  renderer.autoClear = false;
+  elevations.forEach((e, i) => {
+    const a = (e * Math.PI) / 180;
+    cam.position.set(
+      0,
+      tree.size / 2 + Math.sin(a) * R * 3,
+      Math.cos(a) * R * 3,
+    );
+    cam.lookAt(0, tree.size / 2, 0);
+    target.viewport.set(i * px, 0, px, px);
+    target.scissor.set(i * px, 0, px, px);
+    renderer.setRenderTarget(target);
+    renderer.render(scene, cam);
+  });
+  target.viewport.set(0, 0, px * 3, px);
+  target.scissor.set(0, 0, px * 3, px);
+  renderer.autoClear = auto;
+  renderer.setRenderTarget(old);
+  renderer.toneMapping = tone;
+  renderer.setClearColor(clear, alpha);
+  return target.texture;
+}
+const billboard = (R, mid) => (s) => {
+  s.vertexShader = s.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying vec2 vCard;")
+    .replace(
+      "#include <beginnormal_vertex>",
+      `vec3 toCam=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+vec3 objectNormal=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0])*position.x*1.5+toCam*.55+vec3(0.,.55+position.y,0.));`,
+    )
+    .replace(
+      "#include <begin_vertex>",
+      `vec3 ri=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+vec3 uu=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+vec3 tc=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+float el=degrees(asin(clamp(tc.y,-1.,1.)));
+float fr=el<15.?0.:el<43.?1.:2.;
+float flip=fract(instanceMatrix[3].x*.37)>.5?1.:-1.;
+vCard=vec2((clamp(position.x*flip+.5,.004,.996)+fr)/3.,position.y+.5);
+vec3 transformed=(ri*position.x+uu*position.y)*${(R * 2).toFixed(2)}+vec3(0.,${mid.toFixed(2)},0.);`,
+    )
+    // Instances only scale and move, so the card can stay aligned to the view.
+    .replace(
+      "#include <project_vertex>",
+      `float sc=length(instanceMatrix[1].xyz);
+vec4 mvPosition=viewMatrix*modelMatrix*vec4(transformed*sc+instanceMatrix[3].xyz,1.);
+gl_Position=projectionMatrix*mvPosition;`,
+    )
+    .replace(
+      "#include <worldpos_vertex>",
+      `#if defined( USE_ENVMAP ) || defined( USE_SHADOWMAP ) || NUM_SPOT_LIGHT_COORDS > 0
+vec4 worldPosition=modelMatrix*vec4(transformed*sc+instanceMatrix[3].xyz,1.);
+#endif`,
+    )
+    .replace(
+      "#include <defaultnormal_vertex>",
+      "vec3 transformedNormal=normalize((viewMatrix*vec4(objectNormal,0.)).xyz);",
+    );
+  s.fragmentShader = s.fragmentShader
+    .replace(
+      "#include <common>",
+      "#include <common>\nvarying vec2 vCard;uniform sampler2D card;",
+    )
+    .replace(
+      "#include <map_fragment>",
+      "vec4 tx=texture2D(card,vCard);if(tx.a<.42)discard;diffuseColor.rgb*=tx.rgb/max(tx.a,.42);",
+    );
+  if (!s.fragmentShader.includes("tx.a"))
+    s.fragmentShader = s.fragmentShader.replace(
+      "#include <alphatest_fragment>",
+      "if(texture2D(card,vCard).a<.42)discard;",
+    );
+};
+function makeTrees(renderer, scene) {
+  // Extend the woods up the slopes, well beyond where anyone can walk.
+  const all = trees.map(([k, x, z, s, r]) => ({
+      k,
+      x,
+      z,
+      s,
+      r,
+      y: height(x, z) - 0.12,
+    })),
+    r = random(99);
+  for (let i = 0; i < 60000 && all.length < 21000; i++) {
+    const x = (r() - 0.5) * 1700,
+      z = -640 + r() * 1750;
+    if (
+      x > bounds.west - 5 &&
+      x < bounds.east + 5 &&
+      z > bounds.north - 5 &&
+      z < bounds.south + 20
+    )
+      continue;
+    const d = inland(x, z);
+    if (d < 5) continue;
+    const y = height(x, z);
+    if (y > 176 + fbm(x * 0.01, z * 0.01, 2) * 60 || slope(x, z) > 1.15)
+      continue;
+    if (
+      r() >
+      smooth(4, 60, d) * (0.25 + 1.1 * fbm(x * 0.012 + 5, z * 0.012, 3))
+    )
+      continue;
+    all.push({
+      k: r() < 0.6 ? "pine" : "spruce",
+      x,
+      z,
+      y: y - 0.4,
+      s: 0.75 + r() * 0.6,
+      r: r() * 6,
+    });
+  }
+  const m = new T.Matrix4(),
+    q = new T.Quaternion(),
+    up = new T.Vector3(0, 1, 0),
+    c = new T.Color(),
+    sets = [];
+  for (const [kind, spec] of Object.entries(species)) {
+    const list = all.filter((t) => t.k === kind);
+    if (!list.length) continue;
+    const tree = growTree(spec);
+    tree.leaf.computeBoundingBox();
+    const b = tree.leaf.boundingBox;
+    tree.radius =
+      Math.max(tree.size / 2, b.max.x, -b.min.x, b.max.z, -b.min.z) * 1.03;
+    const near = Math.min(170, list.length),
+      leafMat = new T.MeshStandardMaterial({
+        map: tree.leaves,
+        alphaTest: tree.cut,
+        side: T.DoubleSide,
+        color: tree.tint,
+        roughness: 0.95,
+        envMapIntensity: 0.6,
+      });
+    leafMat.onBeforeCompile = sway;
+    const wood = new T.InstancedMesh(tree.wood, tree.bark, near),
+      leaf = new T.InstancedMesh(tree.leaf, leafMat, near);
+    const card = { value: null };
+    const flat = new T.MeshStandardMaterial({
+        roughness: 1,
+        envMapIntensity: 0.6,
+        color: 0xffffff,
+      }),
+      depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }),
+      shape = billboard(tree.radius, tree.size / 2);
+    for (const mat of [flat, depth])
+      mat.onBeforeCompile = (s) => {
+        s.uniforms.card = card;
+        matte(s);
+        shape(s);
+      };
+    depth.alphaTest = 0.01;
+    const far = new T.InstancedMesh(
+      new T.PlaneGeometry(1, 1),
+      flat,
+      list.length,
+    );
+    far.customDepthMaterial = depth;
+    depth.side = flat.side = T.DoubleSide;
+    for (const x of [wood, leaf, far]) {
+      x.frustumCulled = false;
+      x.castShadow = true;
+      x.receiveShadow = x !== far;
+      scene.add(x);
+    }
+    wood.layers.set(1);
+    leaf.layers.set(1);
+    list.forEach((t) => {
+      t.m = m
+        .compose(
+          new T.Vector3(t.x, t.y, t.z),
+          q.setFromAxisAngle(up, t.r),
+          new T.Vector3(t.s, t.s, t.s),
+        )
+        .clone();
+      const v = (Math.sin(t.x * 12.9 + t.z * 78.2) * 43758.5) % 1;
+      t.c = c.setHSL(0.22 + v * 0.035, 0.18, 0.86 + v * 0.1).clone();
+    });
+    sets.push({ kind, tree, list, wood, leaf, far, near, card });
+  }
+  const last = new T.Vector3(1e9, 0, 0);
+  return {
+    sets,
+    photograph() {
+      for (const s of sets) s.card.value = photograph(renderer, s.tree);
+    },
+    // Real geometry nearby, photographs beyond.
+    update(eye) {
+      if (last.distanceTo(eye) < 3) return;
+      last.copy(eye);
+      for (const { list, wood, leaf, far, near } of sets) {
+        let a = 0,
+          b = 0;
+        for (const t of list) {
+          const d = Math.hypot(t.x - eye.x, t.z - eye.z, (t.y - eye.y) * 0.8);
+          if (d < 46 && a < near) {
+            wood.setMatrixAt(a, t.m);
+            leaf.setMatrixAt(a, t.m);
+            leaf.setColorAt(a++, t.c);
+          } else {
+            far.setMatrixAt(b, t.m);
+            far.setColorAt(b++, t.c);
+          }
+        }
+        wood.count = leaf.count = a;
+        far.count = b;
+        for (const x of [wood, leaf, far]) {
+          x.instanceMatrix.needsUpdate = true;
+          if (x.instanceColor) x.instanceColor.needsUpdate = true;
+        }
+      }
+    },
+  };
+}
+function makeBoulders() {
+  const g = new T.IcosahedronGeometry(1, 3),
+    p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const v = new T.Vector3().fromBufferAttribute(p, i),
+      k = 0.72 + 0.5 * fbm(v.x * 1.3 + 5, v.y * 1.3 + v.z * 1.7, 3);
+    p.setXYZ(i, v.x * k * 1.15, v.y * k * 0.78, v.z * k);
+    g.attributes.uv.setXY(i, v.x * 0.5 + v.z * 0.2, v.y * 0.5 + v.z * 0.3);
+  }
+  g.computeVertexNormals();
+  const mesh = new T.InstancedMesh(
+      g,
+      new T.MeshStandardMaterial({
+        map: color("rock_face_03"),
+        normalMap: normal("rock_face_03"),
+        roughness: 0.95,
+        color: 0xb9c2c9,
+      }),
+      boulders.length,
+    ),
+    m = new T.Matrix4();
+  boulders.forEach(([x, z, s, r], i) =>
+    mesh.setMatrixAt(
+      i,
+      m.compose(
+        new T.Vector3(x, height(x, z) + s * 0.12, z),
+        new T.Quaternion().setFromEuler(new T.Euler(r * 0.1, r, 0)),
+        new T.Vector3(s, s, s),
+      ),
+    ),
+  );
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+// A moving patch of real grass blades around wherever the viewer is.
+function makeGrass(mask, ground) {
+  const blades = [],
+    r = random(12);
+  for (let i = 0; i < 7; i++) {
+    const a = r() * 6.28,
+      x = (r() - 0.5) * 0.34,
+      z = (r() - 0.5) * 0.34,
+      h = 0.13 + r() * 0.17,
+      w = 0.011 + r() * 0.006,
+      lean = 0.03 + r() * 0.1,
+      c = Math.cos(a),
+      s = Math.sin(a);
+    const at = (t, k) => [
+      x + c * k * w + s * lean * t * t,
+      h * t,
+      z - s * k * w + c * lean * t * t,
+    ];
+    for (const tri of [
+      [at(0, -1), at(0, 1), at(0.55, -0.8)],
+      [at(0, 1), at(0.55, 0.8), at(0.55, -0.8)],
+      [at(0.55, -0.8), at(0.55, 0.8), at(1, 0)],
+    ])
+      blades.push(...tri.flat());
+  }
+  const g = new T.InstancedBufferGeometry(),
+    span = 58,
+    count = 46000,
+    spot = new Float32Array(count * 3);
+  g.setAttribute("position", new T.Float32BufferAttribute(blades, 3));
+  g.setAttribute(
+    "normal",
+    new T.Float32BufferAttribute(
+      blades.map((_, i) => (i % 3 === 1 ? 1 : 0)),
+      3,
+    ),
+  );
+  for (let i = 0; i < count; i++) {
+    spot[i * 3] = r() * span;
+    spot[i * 3 + 1] = r() * span;
+    spot[i * 3 + 2] = r();
+  }
+  g.setAttribute("spot", new T.InstancedBufferAttribute(spot, 3));
+  g.instanceCount = count;
+  const eye = { value: new T.Vector2() };
+  const mat = new T.MeshStandardMaterial({
+    side: T.DoubleSide,
+    roughness: 0.9,
+    envMapIntensity: 0.5,
+  });
+  mat.onBeforeCompile = (s) => {
+    matte(s);
+    Object.assign(s.uniforms, {
+      wind,
+      eye,
+      feet,
+      tMask: { value: mask },
+      tGround: { value: ground },
+    });
+    s.vertexShader = s.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+attribute vec3 spot;uniform float wind;uniform vec2 eye;uniform vec2 feet[6];uniform sampler2D tMask,tGround;varying vec3 vBlade;
+${noiseGLSL}`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `vec2 b=spot.xy+floor((eye-spot.xy)/${span}.+.5)*${span}.;
+vec2 uv0=(b-vec2(${area.x}.,${area.z}.))/vec2(${area.w}.,${area.h}.);
+vec3 mk=texture2D(tMask,uv0).rgb;float gy=texture2D(tGround,uv0).r;
+float patchy=cloud(b*.11+31.),big=cloud(b*.021);
+vec2 du=vec2(1.5/${area.w}.,0.),dv=vec2(0.,1.5/${area.h}.);
+float steep=length(vec2(texture2D(tGround,uv0+du).r-texture2D(tGround,uv0-du).r,texture2D(tGround,uv0+dv).r-texture2D(tGround,uv0-dv).r))/3.;
+float keep=step(max(mk.r,mk.g),.22)*step(.95,gy)*step(steep,.72)*step(gy+patchy*50.,190.)*step(mk.b*.8,spot.z)*step(uv0.x,1.)*step(0.,uv0.x);
+float fade=1.-smoothstep(${(span * 0.32).toFixed(1)},${(span * 0.49).toFixed(1)},distance(b,eye));
+float town=1.-smoothstep(30.,55.,length((b-vec2(0.,2.))*vec2(.8,1.)));
+float grow=keep*fade*(.5+.75*patchy)*(.75+.5*spot.z)*(1.-.62*town);
+float an=spot.z*43.;mat2 rot=mat2(cos(an),-sin(an),sin(an),cos(an));
+vec3 transformed=position*grow;transformed.xz=rot*transformed.xz*1.25;
+float gust=sin(wind*1.7+b.x*.35+b.y*.2)*.5+sin(wind*4.3+b.x*1.3)*.2;
+transformed.xz+=vec2(.8,.45)*gust*position.y*position.y*1.4;
+for(int i=0;i<6;i++){vec2 off=b-feet[i];float l=length(off),k=1.-smoothstep(.12,.62,l);transformed.xz+=off/max(l,.02)*k*position.y*1.1;transformed.y*=1.-.62*k;}
+transformed+=vec3(b.x,gy-.02,b.y);
+float bloom=step(.972,spot.z)*step(.5,patchy)*(1.-town);
+vBlade=mix(vec3(.075,.125,.022),mix(vec3(.15,.29,.055),vec3(.30,.40,.10),big*.7+spot.z*.4),clamp(position.y*4.2,0.,1.));
+vec3 petal=fract(spot.z*917.)>.6?vec3(.75,.72,.62):fract(spot.z*531.)>.5?vec3(.75,.52,.06):vec3(.36,.2,.6);
+vBlade=mix(vBlade,petal,bloom*step(.17,position.y));`,
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vBlade;")
+      .replace("#include <map_fragment>", "diffuseColor.rgb=vBlade;")
+      .replace(
+        "#include <normal_fragment_begin>",
+        "#include <normal_fragment_begin>\nnormal=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);",
+      );
+  };
+  const mesh = new T.Mesh(g, mat);
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
+  mesh.layers.set(1);
+  mesh.userData.eye = eye;
+  return mesh;
+}
+export function makeLandscape(scene, renderer) {
+  const mask = groundMask(),
+    ground = heightTexture(),
+    waves = ripples();
+  const terrain = makeTerrain(mask),
+    lake = makeLake(ground, waves),
+    brook = makeStream(waves),
+    grass = makeGrass(mask, ground),
+    woods = makeTrees(renderer, scene);
+  scene.add(terrain, lake, brook, grass, makeBoulders());
+  const glow = new T.Color();
+  return {
+    woods,
+    waves,
+    update(t, camera, focus, sky, close) {
+      wind.value = t;
+      const u = lake.material.uniforms;
+      u.time.value = t;
+      u.sunDirection.value.copy(sky.state.light);
+      u.sunColor.value
+        .copy(sky.sun.color)
+        .multiplyScalar(sky.sun.intensity * 0.5);
+      u.glow.value
+        .copy(glow.copy(scene.fog.color))
+        .multiplyScalar(1.25 - sky.state.night * 0.4);
+      brook.userData.flow.offset.set(0, -t * 0.32);
+      woods.update(close ? camera.position : focus);
+      grass.visible = close;
+      grass.userData.eye.value.set(focus.x, focus.z);
+    },
+  };
+}

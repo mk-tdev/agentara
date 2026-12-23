@@ -1,4 +1,5 @@
 import { distance, spots, visitorId, navigation } from "../src/map.js";
+import { bounds } from "../src/town.js";
 import {
   rooms,
   pathIn,
@@ -11,7 +12,7 @@ import {
 
 export const spacing = 0.72;
 const limit = ([x, z]) =>
-  Number.isFinite(x + z) && Math.abs(x) < 160 && Math.abs(z) < 160;
+  Number.isFinite(x + z) && Math.abs(x) < 200 && z > bounds.north && z < 200;
 function others(s, p, key) {
   return s.people.filter(
     (q, i) =>
@@ -40,8 +41,12 @@ function opening(s, p, key, pos, radius = 2) {
 }
 export function prepare(s) {
   // Resolve a returning visitor first so an occupied doorstep doesn't displace its resident.
-  for (const p of [s.people[visitorId], ...s.people.slice(0, visitorId)]) {
+  for (const p of [
+    s.people[visitorId],
+    ...s.people.filter((_, i) => i !== visitorId),
+  ]) {
     p.room ??= null;
+    if (p.room && !rooms[p.room]) continue;
     if (!vacant(s, p, p.room, p.pos)) {
       const point = opening(s, p, p.room, p.pos, 3);
       if (point) p.pos = point;
@@ -54,12 +59,14 @@ export function prepare(s) {
     if (!p.trip && p.path.length) resetMotion(p);
   }
 }
-export function resetMotion(p) {
+export function resetMotion(p, keepStation = false) {
   p.trip = null;
+  p.at = null;
   p.path = [];
   p.blocked = 0;
+  p.snag = null;
   p.pose = null;
-  p.station = null;
+  if (!keepStation) p.station = null;
   p.moving = false;
 }
 function leg(p) {
@@ -81,12 +88,14 @@ export function transfer(s, p, key) {
   if (!door || !Object.hasOwn(rooms, door) || doorNear(p, 1.98) !== door)
     return false;
   const dst = outside ? spots[door] : rooms[door].entry;
-  const point = opening(s, p, key, dst, 1.7);
+  const point =
+    opening(s, p, key, dst, 1.7) || (p.blocked > 45 && dst.slice(0, 2));
   if (!point) return false;
   p.pos = point;
   p.room = key;
   p.angle = outside ? outsideAngle(door) : Math.PI;
   p.pose = null;
+  p.at = null;
   p.path = [];
   p.blocked = 0;
   return true;
@@ -94,6 +103,8 @@ export function transfer(s, p, key) {
 function allowedStep(s, p, next) {
   // Sweep small substeps on both keyboard and automatic routes, even at 4x.
   const key = p.room;
+  // Two residents wedged in a doorway eventually squeeze past each other.
+  if (p.blocked > 45 && p !== s.people[visitorId]) return walkable(key, next);
   if (!vacant(s, p, key, next)) return false;
   const [x, z] = p.pos,
     dx = next[0] - x,
@@ -109,11 +120,11 @@ function allowedStep(s, p, next) {
   }
   return true;
 }
-export function steer(s, p, keys, dt) {
+export function steer(s, p, keys, dt, run = false) {
   const [dx, dz] = keys;
   if (!dx && !dz) return;
   p.angle = Math.atan2(dx, dz);
-  const travel = (p.room ? 2.55 : 3.65) * dt,
+  const travel = (p.room ? 2.4 : 3.2) * (run ? 2 : 1) * dt,
     n = Math.ceil(travel / 0.06);
   for (let j = 0; j < n; j++) {
     const [x, z] = p.pos;
@@ -131,13 +142,16 @@ function avoid(s, p) {
   );
   const goal = p.path.at(-1);
   if (!goal) return;
-  const valid = (v, pad = 0) =>
-    walkable(p.room, v, pad) &&
-    crowd.every(
-      (q) =>
-        distance(q.pos, v) >=
-        Math.min(distance(p.pos, q.pos), spacing + 0.02) - 0.000001,
-    );
+  // Search only the surroundings. A blocked goal must not flood the valley.
+  const home = p.pos,
+    valid = (v, pad = 0) =>
+      distance(v, home) < 8 &&
+      walkable(p.room, v, pad) &&
+      crowd.every(
+        (q) =>
+          distance(q.pos, v) >=
+          Math.min(distance(p.pos, q.pos), spacing + 0.02) - 0.000001,
+      );
   // Limit temporary detours to a neighborhood of the blockage.
   const search = navigation(valid, 0.25);
   for (let i = 0; i < p.path.length; i++) {
@@ -157,6 +171,17 @@ function avoid(s, p) {
       return;
     }
   }
+}
+// Two people on a ledge can keep backing off to a wider spot and returning at
+// the same moment. After a few tries on one stretch of path, squeeze past.
+function dodge(s, p) {
+  if (!p.snag || distance(p.snag.pos, p.pos) > 18)
+    p.snag = { pos: p.pos, n: 0 };
+  if (++p.snag.n < 6) return avoid(s, p);
+  leg(p);
+  p.snag = null;
+  // Over 45 they may squeeze by; over 65 they would look for another route.
+  p.blocked = 60;
 }
 export function advance(s, p, amount) {
   if (!p.trip) return false;
@@ -179,13 +204,8 @@ export function advance(s, p, amount) {
       p.blocked++;
       if (p.blocked % 10 === 4) {
         if (others(s, p, p.room).some((q) => distance(q.pos, p.pos) < 1.12))
-          avoid(s, p);
-        else {
-          p.path = navigation((v) => walkable(p.room, v), 0.25)(
-            p.pos,
-            p.path.at(-1),
-          );
-        }
+          dodge(s, p);
+        else leg(p);
       }
       if (p.blocked > 65) {
         // Give way and choose a fresh route after a persistent obstruction.
@@ -198,7 +218,8 @@ export function advance(s, p, amount) {
     amount -= step;
     if (step === d) p.path.shift();
   }
-  if (distance(start, p.pos) > 0.02) p.blocked = 0;
+  if (distance(start, p.pos) > 0.02)
+    p.blocked = p.blocked > 45 ? p.blocked - 1 : 0;
   if (p.path.length) return false;
   if (p.room !== p.trip.room) {
     const key = p.room ? null : p.trip.room;

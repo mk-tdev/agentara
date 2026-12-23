@@ -5,9 +5,9 @@ import { extname } from "node:path";
 import { openStore } from "./store.mjs";
 import { upgrade, simulation, log, nearby } from "./simulation.mjs";
 import { speak, plan } from "./dialogue.mjs";
-import { profiles, visitorId } from "../src/map.js";
+import { profiles, folk, visitorId } from "../src/map.js";
 const port = Number(process.env.PORT || 4173);
-const dir = process.env.TOWN_DIR || ".data";
+const dir = process.env.TOWN_DIR || ".data-lakeside";
 await mkdir(dir, { recursive: true });
 const store = await openStore(dir, (i) => ({
   pos: s.people[i].pos,
@@ -52,24 +52,54 @@ const planner = setInterval(async () => {
   }
 }, 5000);
 const save = () => store.save(s);
-function broadcast() {
-  const payload = JSON.stringify({
-    ...s,
-    ai: !!key,
-    planning,
-    planningError,
-    model: process.env.OPENAI_MODEL || "gpt-6-luna",
-    people: s.people.map((p, i) => ({
-      ...p,
-      log: p.log.slice(0, 16),
-      moving: p.moving && s.chat !== i && s.walkingTo !== i,
-      trip: i === visitorId ? p.trip : undefined,
-      path: i === visitorId ? p.path : undefined,
-      notes: undefined,
-    })),
-  });
+const send = (payload) => {
   for (const client of clients)
     if (!client.writableNeedDrain) client.write("data: " + payload + "\n\n");
+};
+// The full record goes out once a second and after every command.
+function broadcast() {
+  send(
+    JSON.stringify({
+      ...s,
+      ai: !!key,
+      planning,
+      planningError,
+      model: process.env.OPENAI_MODEL || "gpt-6-luna",
+      people: s.people.map((p, i) => ({
+        ...p,
+        log: p.log.slice(0, 16),
+        moving: p.moving && s.chat !== i && s.walkingTo !== i,
+        trip: i === visitorId ? p.trip : undefined,
+        path: i === visitorId ? p.path : undefined,
+        notes: undefined,
+      })),
+    }),
+  );
+}
+// Between those, only what changes from step to step.
+function motion() {
+  const r = (n) => Math.round(n * 1000) / 1000;
+  send(
+    JSON.stringify({
+      step: s.people.map((p, i) => [
+        r(p.pos[0]),
+        r(p.pos[1]),
+        r(p.angle),
+        p.moving && s.chat !== i && s.walkingTo !== i ? 1 : 0,
+        p.room || 0,
+        p.pose || 0,
+        p.at || 0,
+      ]),
+      time: s.time,
+      chat: s.chat,
+      walkingTo: s.walkingTo,
+      companion: s.companion,
+      fishing: s.fishing,
+      passenger: s.passenger,
+      trip: s.people[visitorId].trip,
+      path: s.people[visitorId].path,
+    }),
+  );
 }
 const server = http.createServer(async (req, res) => {
   function send(data, status = 200) {
@@ -96,7 +126,7 @@ const server = http.createServer(async (req, res) => {
         { i, message, action } = data;
       if (path === "/action") {
         sim.command(data);
-        broadcast();
+        if (action !== "move" && action !== "paddle") broadcast();
         return send({});
       }
       if (path === "/planning") {
@@ -126,7 +156,7 @@ const server = http.createServer(async (req, res) => {
         broadcast();
         return send(result);
       }
-      if (!Number.isInteger(i) || !profiles[i]) return send({}, 400);
+      if (!Number.isInteger(i) || !folk[i]) return send({}, 400);
       if (path === "/history") return send(await store.history(i));
       if (path === "/chat") {
         if (
@@ -182,15 +212,26 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const file = path === "/" ? "index.html" : path.slice(1);
+    const art = file.startsWith("assets/");
     const mime = {
       ".html": "text/html",
       ".js": "text/javascript",
       ".css": "text/css",
       ".woff2": "font/woff2",
+      ".webp": "image/webp",
+      ".glb": "model/gltf-binary",
+      ".mp3": "audio/mpeg",
     }[extname(file)];
-    if (!mime || !/^[\w.-]+$/.test(file)) return send({}, 404);
-    const contents = await readFile("dist/" + file);
-    res.writeHead(200, { "Content-Type": mime, "Cache-Control": "no-cache" });
+    if (
+      !mime ||
+      !/^(assets\/(people|textures|trees|sounds)\/)?\w[\w.-]*$/.test(file)
+    )
+      return send({}, 404);
+    const contents = await readFile(art ? file : "dist/" + file);
+    res.writeHead(200, {
+      "Content-Type": mime,
+      "Cache-Control": art ? "max-age=86400" : "no-cache",
+    });
     res.end(contents);
   } catch (e) {
     console.error(e.message);
@@ -201,7 +242,8 @@ let frame = 0;
 const tick = setInterval(() => {
   if (clients.size) {
     sim.tick(0.05);
-    if (++frame % 2 === 0) broadcast();
+    if (++frame % 20 === 0) broadcast();
+    else if (frame % 2 === 0) motion();
   }
 }, 50);
 const checkpoint = setInterval(() => {

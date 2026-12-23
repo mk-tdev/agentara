@@ -2,6 +2,7 @@ import {
   rooms,
   nearPerson,
   location,
+  reachable,
   doorNear,
   line,
   walkable,
@@ -11,12 +12,23 @@ import {
   prepare,
   resetMotion,
   advance,
-  steer,
   transfer,
 } from "./movement.mjs";
+import { admit, travelers } from "./tourists.mjs";
+import { leisure } from "./leisure.mjs";
+import { gatherings, lit } from "../src/gatherings.js";
 import { products } from "../src/town.js";
 import {
+  high,
+  feasible,
+  minutes,
+  dusk,
+  stride,
+  checkpoints,
+} from "../src/hikes.js";
+import {
   profiles,
+  folk,
   visitorId,
   spots,
   first,
@@ -24,7 +36,8 @@ import {
   distance,
   clear,
 } from "../src/map.js";
-export const spawn = [-1.5, 5];
+export const world = "lakeside-1";
+export const spawn = [1.5, 13.4];
 function citizen(pos, status, wait, angle) {
   return {
     pos: pos.slice(0, 2),
@@ -34,35 +47,31 @@ function citizen(pos, status, wait, angle) {
     wait,
     angle,
     log: [],
-    links: Array(visitorId + 1).fill(0),
+    links: Array(folk.length).fill(0),
     last: "",
-    coffee: -1,
   };
 }
+const minuteOf = (t) => t % 1440;
+// Anyone fond of the high trails keeps one day in four free for them.
+const dayOff = (info, i, time) =>
+  !info.minor &&
+  info.likes.some((k) => high.has(k)) &&
+  (Math.floor(time / 1440) + i) % 4 === 3;
+function atWork(info, minute, off = false) {
+  return (
+    !off &&
+    info.work &&
+    minute >= info.shift - 15 &&
+    minute < info.shift + info.hours
+  );
+}
 export function fresh(time = 582) {
-  const people = profiles.map((profile, i) => {
-    const k =
-      i % 3 === 0
-        ? profile.home
-        : i % 3 === 1
-          ? profile.work
-          : profile.likes[0];
-    const pos =
-      [
-        [-5, 2.8],
-        [2.2, -2],
-        [4, 2.5],
-      ][i] || spots[k];
-    return citizen(
-      pos,
-      ["At the flower beds", "In Fountain Square", "On the seafront"][i] ||
-        "At " + spots[k][2],
-      i === 0 ? 12 : (i % 7) * 0.85,
-      (i % 3) - 0.8,
-    );
-  });
+  const people = profiles.map((info, i) =>
+    citizen(spots[info.home], "At home", (i % 9) * 1.3, 0),
+  );
   people.push(citizen(spawn, "Visiting", 0, Math.PI));
-  const state = {
+  const s = {
+    world,
     time,
     people,
     speed: 1,
@@ -70,65 +79,51 @@ export function fresh(time = 582) {
     inside: false,
     chat: null,
   };
-  for (let i = visitorId - 1; i >= 0; i--)
-    log(
-      state,
-      i,
-      [
-        "Checked on the dahlias",
-        "Opened the cinema",
-        "Set up the coffee counter",
-      ][i] || people[i].status,
-    );
-  // Start the first shift with residents at actual stations.
-  for (const [i, k, index] of [
-    [2, "coffee", 0],
-    [11, "lunch", 0],
-    [9, "gym", 3],
-    [5, "gym", 0],
-    [15, "cinema", 0],
-    [18, "coffee", 3],
-    [20, "lunch", 5],
-    [23, profiles[23].home, 1],
-  ]) {
+  // Open on an ordinary morning, with everyone already where they would be.
+  profiles.forEach((info, i) => {
     const p = people[i],
-      a = rooms[k].stations[index];
-    Object.assign(p, {
-      room: k,
-      last: k,
-      target: k,
-      pos: a.pos.slice(),
-      pose: a.pose,
-      status: a.label + " · " + spots[k][2],
-      angle: a.angle,
-      wait: 55 + i,
-      station: index,
-    });
-  }
-  prepare(state);
-  return state;
-}
-export function upgrade(old) {
-  if (!old) return fresh();
-  if (old.people.length === visitorId + 1) return old;
-  const s = fresh(old.time);
-  const id = (n) => (n === 3 ? visitorId : n);
-  const remap = (entry) => ({ ...entry, i: id(entry.i) });
-  for (const [j, p] of old.people.entries()) {
-    const next = s.people[id(j)];
-    const links = next.links;
-    p.links.forEach((v, i) => (links[id(i)] = v));
-    Object.assign(next, p, {
-      links,
-      log: p.log.map(remap),
-      path: [],
-      wait: j + 1,
-      pos: free(p.pos) ? p.pos : next.pos,
-    });
-  }
-  s.events = old.events.map(remap);
-  s.speed = old.speed;
+      minute = minuteOf(time),
+      night = asleep(info, minute),
+      liked = info.likes.filter((k) =>
+        feasible(info, spots[info.home], k, minute),
+      ),
+      key = night
+        ? info.home
+        : atWork(info, minute, dayOff(info, i, time))
+          ? info.work
+          : liked.filter((k) => high.has(k))[0] || liked[i % liked.length];
+    destination(s, i, key, night);
+    if (rooms[key]) {
+      p.pos = p.trip.pos.slice();
+      p.room = key;
+    } else p.pos = p.trip.pos.slice();
+    resetMotion(p, true);
+    settle(s, i, key);
+    p.wait = 15 + ((i * 17) % 70);
+    log(s, i, p.status);
+  });
+  admit(s, citizen, { destination, settle });
+  prepare(s);
   return s;
+}
+// Saves from an earlier town plan describe streets that no longer exist.
+export function upgrade(old) {
+  if (old?.world !== world) return fresh();
+  // Towns saved before the ferry ran have no travelers yet.
+  if (old.people.length === visitorId + 1)
+    admit(old, citizen, { destination, settle });
+  return old.people.length === folk.length ? old : fresh();
+}
+function asleep(info, minute) {
+  const bed = info.child
+      ? 1230
+      : info.minor
+        ? 1320
+        : info.age > 70
+          ? 1290
+          : 1365,
+    rise = info.shift ? Math.min(info.shift - 45, 430) : 400;
+  return minute >= bed || minute < rise;
 }
 export function log(state, i, text) {
   const entry = { i, text, t: Math.floor(state.time) };
@@ -136,12 +131,33 @@ export function log(state, i, text) {
   const p = state.people[i];
   p.log = [entry, ...p.log].slice(0, 80);
 }
+// News that belongs to the town rather than to one person.
+function announce(s, text) {
+  s.events = [{ i: null, text, t: Math.floor(s.time) }, ...s.events].slice(
+    0,
+    45,
+  );
+}
+const pacing = (p, info) =>
+  info.pace * (p.room === null && p.pos[1] < -70 ? stride : 1);
 export function nearby(s, i) {
   return s.inside && nearPerson(s.people[i], s.people[visitorId]);
 }
+// A free place on the logs or at the rail, or -1. Two are kept for the visitor.
+function openStation(s, key, me) {
+  const g = gatherings[key];
+  if (!g) return -1;
+  const used = s.people.flatMap((q) =>
+      q !== me && q.target === key && q.station != null ? [q.station] : [],
+    ),
+    open = g.stations.flatMap((_, j) => (used.includes(j) ? [] : [j]));
+  return used.length < g.room && open.length
+    ? open[Math.floor(Math.random() * open.length)]
+    : -1;
+}
 function destination(s, i, key, night = false) {
   const p = s.people[i],
-    info = profiles[i],
+    info = folk[i],
     room = rooms[key];
   if (room) {
     const occupied = new Set(
@@ -150,12 +166,13 @@ function destination(s, i, key, night = false) {
     let stations = room.stations
       .map((seat, j) => ({ ...seat, j }))
       .filter((a) => !occupied.has(a.j));
-    if (key === info.home)
+    if (room.stations.some((a) => a.pose === "sleep"))
       stations = stations.filter((a) =>
-        night ? a.pose === "sleep" : a.pose !== "sleep",
+        night && key === info.home ? a.pose === "sleep" : a.pose !== "sleep",
       );
     else {
-      const preferred = stations.filter((a) => a.staff === (info.work === key));
+      const staff = info.work === key && !info.minor;
+      const preferred = stations.filter((a) => a.staff === staff);
       if (preferred.length) stations = preferred;
     }
     const seat = stations[Math.floor(Math.random() * stations.length)];
@@ -166,6 +183,15 @@ function destination(s, i, key, night = false) {
   } else {
     const [x, z] = spots[key];
     let pos = [x, z];
+    const j = openStation(s, key, p);
+    if (j >= 0) {
+      const station = gatherings[key].stations[j];
+      journey(p, null, station.pos);
+      p.station = j;
+      p.target = key;
+      p.status = "Walking to " + spots[key][2];
+      return;
+    }
     for (let j = 0; j < 20; j++) {
       if (
         !s.people.some(
@@ -184,13 +210,34 @@ function destination(s, i, key, night = false) {
   p.target = key;
   p.status = "Walking to " + spots[key][2];
 }
+// Take up a pose at the station you walked to.
+function settle(s, i, key) {
+  const p = s.people[i],
+    info = folk[i],
+    station = (p.room ? rooms[p.room] : gatherings[key])?.stations[p.station];
+  p.last = key;
+  p.at = null;
+  if (station && distance(p.pos, station.pos) < 0.2) {
+    p.angle = station.angle;
+    p.pose = station.pose;
+    p.at = station.at
+      ? [...station.at, station.y || 0]
+      : station.y
+        ? [...station.pos, station.y]
+        : null;
+    p.status =
+      station.status ||
+      station.label +
+        (/ (at|on|in) /.test(station.label) ? ", " : " at ") +
+        spots[key][2];
+  } else p.status = key === info.work ? info.task : "At " + spots[key][2];
+}
 export function simulation(s, store) {
   prepare(s);
 
-  let follow = null,
-    keys = [0, 0],
-    until = 0;
+  let follow = null;
   const visitor = s.people[visitorId];
+  let moved = 0;
   function stop() {
     if (s.companion != null) {
       const q = s.people[s.companion];
@@ -199,15 +246,18 @@ export function simulation(s, store) {
       resetMotion(q);
     }
     s.companion = null;
+    s.outing = null;
     follow = null;
-    keys = [0, 0];
     resetMotion(visitor);
     s.chat = null;
     s.walkingTo = null;
   }
-  function command({ action, i, pos, speed, outside }) {
+  const pastimes = leisure(s, stop, log);
+  function command(data) {
+    const { action, i, pos, speed, outside, angle, room } = data;
     if (action === "leave") {
       stop();
+      pastimes.dropOff();
       s.inside = false;
     }
     if (action === "enter" && !s.inside) {
@@ -223,6 +273,23 @@ export function simulation(s, store) {
     if (action === "close") stop();
     if (action === "speed" && [0, 1, 2, 4].includes(speed)) s.speed = speed;
     if (!s.inside) return;
+    if (s.chat == null) pastimes.act(data);
+    // Out on the water there is nowhere to walk to.
+    const adrift = visitor.room === "lake" || visitor.room === "ferry";
+    if (
+      action === "talk" &&
+      nearby(s, i) &&
+      (adrift || visitor.at || s.fishing)
+    ) {
+      // Close enough already, so stay comfortable.
+      const { at, pose, station, target } = visitor;
+      stop();
+      Object.assign(visitor, { at, pose, station, target });
+      s.chat = i;
+      return;
+    }
+    if (adrift && action !== "move") return;
+
     if (
       action === "invite" &&
       Number.isInteger(i) &&
@@ -230,27 +297,24 @@ export function simulation(s, store) {
       nearby(s, i)
     ) {
       const p = s.people[i];
-      const destination = [
-        "sea",
-        "market",
-        "park",
-        "beach",
-        "port",
-        "stage",
-        "canal",
-        "court",
-        "olive",
-        "plaza",
-        "bakery",
-        "dock",
-        "library",
-        "garden",
-      ]
-        .filter((k) => distance(location(p), spots[k]) > 4)
-        .sort(
-          (a, b) =>
-            distance(location(p), spots[a]) - distance(location(p), spots[b]),
-        )[0];
+      const here = location(p),
+        destination = [
+          "sea",
+          "linden",
+          "park",
+          "beach",
+          "pier",
+          "stage",
+          "bridge",
+          "garden",
+          "overlook",
+          "churchyard",
+          "plaza",
+        ]
+          .filter((k) => distance(here, spots[k]) > 12)
+          .sort(
+            (a, b) => distance(here, spots[a]) - distance(here, spots[b]),
+          )[0];
       const [x, z] = spots[destination];
       stop();
       s.companion = i;
@@ -271,7 +335,32 @@ export function simulation(s, store) {
       log(s, i, "Joined you for a walk to " + spots[destination][2]);
       p.links[visitorId]++;
     }
-    if (action === "talk" && Number.isInteger(i) && profiles[i]) {
+    // Walk down to a rowboat together, then push off.
+    if (
+      action === "row" &&
+      Number.isInteger(i) &&
+      s.chat === i &&
+      nearby(s, i)
+    ) {
+      const p = s.people[i],
+        plan = pastimes.outing(i);
+      if (plan) {
+        stop();
+        s.companion = i;
+        s.outing = plan.craft;
+        s.speed = 1;
+        p.status = "Going rowing with you";
+        p.target = plan.a[0] > 0 ? "dock" : "beach";
+        journey(visitor, null, plan.a);
+        journey(p, null, plan.b);
+      }
+    }
+    if (
+      action === "talk" &&
+      Number.isInteger(i) &&
+      folk[i] &&
+      reachable(s.people[i])
+    ) {
       stop();
       follow = i;
       s.walkingTo = i;
@@ -305,16 +394,24 @@ export function simulation(s, store) {
       const key = outside ? null : visitor.room;
       if (walkable(key, pos)) journey(visitor, key, pos);
     }
+    // The browser walks the visitor with the same collision code and reports
+    // where they are. Accept only a plausible, unobstructed step.
     if (
-      action === "keys" &&
+      action === "move" &&
       Array.isArray(pos) &&
       pos.length === 2 &&
-      pos.every(Number.isFinite)
+      pos.every(Number.isFinite) &&
+      s.chat == null &&
+      (room || null) === (visitor.room || null)
     ) {
-      stop();
-      const length = Math.max(1, Math.hypot(...pos));
-      keys = pos.map((a) => a / length);
-      until = Date.now() + 350;
+      if (visitor.trip || follow != null || s.companion != null) stop();
+      if (distance(visitor.pos, pos) < 3.5 && walkable(visitor.room, pos)) {
+        visitor.pos = pos;
+        // Walking off is how you get up.
+        if (visitor.at || visitor.pose) stop();
+        if (Number.isFinite(angle)) visitor.angle = angle;
+        moved = Date.now();
+      }
     }
   }
   async function order(i, id, place = "coffee") {
@@ -327,10 +424,8 @@ export function simulation(s, store) {
     s.cafe = result.cafe;
     s.vendors = result.vendors;
     if (!result.repeat) {
-      if (place === "coffee") {
-        log(s, i, "Bought a latte");
-        s.people[i].coffee = Math.floor(s.time / 1440);
-      } else
+      if (place === "coffee") log(s, i, "Bought a latte");
+      else
         log(
           s,
           i,
@@ -344,6 +439,149 @@ export function simulation(s, store) {
     }
     return result;
   }
+  // What someone does next, before any agent has an opinion.
+  function choose(i, minute) {
+    const p = s.people[i],
+      info = profiles[i];
+    const here = location(p),
+      off = dayOff(info, i, s.time),
+      can = (k, until) => feasible(info, here, k, minute, until);
+    // Start down while there is light, however warm the hut is.
+    if (
+      high.has(p.last) &&
+      minute + minutes(here, spots[info.home], info.pace) + 50 > dusk
+    )
+      return info.home;
+    if (p.plan && p.plan !== p.last && can(p.plan)) return p.plan;
+    const break_ =
+      info.work && minute > info.shift + 220 && minute < info.shift + 280;
+    if (
+      atWork(info, minute, off) &&
+      !(break_ && p.last === info.work && Math.random() < 0.5)
+    ) {
+      if (p.last !== info.work) return info.work;
+      const round = info.rounds?.filter((k) =>
+        can(k, info.shift + info.hours + 60),
+      );
+      return round?.length && Math.random() < 0.6
+        ? round[Math.floor(Math.random() * round.length)]
+        : null;
+    }
+    // On most evenings a few people end up around the fire.
+    const today = Math.floor(s.time / 1440);
+    if (
+      lit(minute) &&
+      minute < 1300 &&
+      !info.child &&
+      p.fireside !== today &&
+      p.last !== "campfire" &&
+      here[1] > -156 &&
+      Math.random() < 0.3 &&
+      openStation(s, "campfire", p) >= 0
+    ) {
+      p.fireside = today;
+      return "campfire";
+    }
+    if (minute > 1080 && p.last !== info.home && Math.random() < 0.4)
+      return info.home;
+    // Young children stay close to home and family after dark.
+    if (info.child && minute > 1140) return info.home;
+    const friends = [...info.ties.map((t) => t.i), ...info.family]
+      .map((j) => s.people[j])
+      .filter(
+        (q) =>
+          !q.trip &&
+          q.last &&
+          q.last !== p.last &&
+          !q.last.startsWith("house") &&
+          can(q.last),
+      );
+    if (friends.length && Math.random() < 0.3)
+      return friends[Math.floor(Math.random() * friends.length)].last;
+    const choices = info.likes.filter((k) => k !== p.last && can(k));
+    // A free day and good light: head for the mountain.
+    const climbs = off ? choices.filter((k) => high.has(k)) : [];
+    if (climbs.length && !high.has(p.last))
+      return climbs[Math.floor(Math.random() * climbs.length)];
+    return choices[Math.floor(Math.random() * choices.length)] || "plaza";
+  }
+  // Settle in, clock on or buy something, and greet whoever is there.
+  function arrived(i) {
+    const p = s.people[i],
+      info = folk[i],
+      day = Math.floor(s.time / 1440);
+    const spot = p.target,
+      working = !!info.work && spot === info.work;
+    p.angle = Math.random() * 6.28;
+    settle(s, i, spot);
+    p.wait = p.room ? 40 + Math.random() * 45 : 18 + Math.random() * 40;
+    // Nobody hurries away from a warm fire or a good fishing spot.
+    if (gatherings[spot]) p.wait = 70 + Math.random() * 80;
+    if (working) {
+      p.worked = s.time;
+      p.wait = 110 + Math.random() * 60;
+      log(
+        s,
+        i,
+        (info.minor ? "Arrived at " : "Started work at ") + spots[spot][2],
+      );
+      if (store.pay && !info.minor && p.payday !== day) {
+        p.payday = day;
+        store
+          .pay(i, day)
+          .then(({ wallets, paid }) => {
+            s.wallets = wallets;
+            if (paid) log(s, i, "Earned $25 in shift pay");
+          })
+          .catch(console.error);
+      }
+    } else if (spot === info.home) log(s, i, "Came home");
+    else log(s, i, "Arrived at " + spots[spot][2]);
+    const price = spot === "coffee" ? 450 : products[spot]?.price;
+    if (
+      price &&
+      !working &&
+      !info.child &&
+      store.buy &&
+      s.wallets[i] >= price
+    ) {
+      p.purchases ??= {};
+      if (
+        p.purchases[spot] !== day &&
+        Object.values(p.purchases).filter((v) => v === day).length < 2
+      ) {
+        p.purchases[spot] = day;
+        order(i, crypto.randomUUID(), spot).catch(console.error);
+      }
+    }
+    const other = s.people.findIndex(
+      (q, j) =>
+        folk[j] &&
+        j !== i &&
+        s.chat !== j &&
+        !(info.tourist && info.family.includes(j)) &&
+        nearPerson(q, p, 2.4),
+    );
+    if (other >= 0) {
+      p.links[other] = (p.links[other] || 0) + 1;
+      s.people[other].links[i] = (s.people[other].links[i] || 0) + 1;
+      log(s, i, "Caught up with " + first(other));
+    }
+  }
+  const tourism = travelers(s, {
+    destination,
+    settle,
+    arrived,
+    log,
+    asleep,
+    announce: (text) => announce(s, text),
+    pace: pacing,
+    pay: (i, day) =>
+      store
+        .pay?.(i, day)
+        .then(({ wallets }) => (s.wallets = wallets))
+        .catch(console.error),
+  });
   function tick(dt) {
     const speed = s.chat != null ? Math.min(1, s.speed) : s.speed;
     const day = Math.floor(s.time / 1440);
@@ -351,6 +589,8 @@ export function simulation(s, store) {
     if (day !== Math.floor(s.time / 1440))
       store.restock().then((x) => Object.assign(s, x));
     const prev = s.people.map((p) => [p.pos, p.room]);
+    // They may have boarded the boat or gone up to bed in the meantime.
+    if (follow != null && !reachable(s.people[follow])) stop();
     if (follow != null) {
       const p = s.people[follow];
       if (nearby(s, follow) && distance(p.pos, visitor.pos) < 1.75) {
@@ -380,133 +620,89 @@ export function simulation(s, store) {
       }
     }
     if (s.inside) {
-      if (Date.now() < until) steer(s, visitor, keys, dt);
       if (s.companion == null)
-        advance(s, visitor, dt * (visitor.room ? 2.5 : 3.65));
+        // Long walks keep up with the clock when time runs faster.
+        advance(
+          s,
+          visitor,
+          dt *
+            (visitor.room ? 2.4 : 3.2) *
+            (follow == null ? Math.max(1, speed) : 1),
+        );
       else {
         const friend = s.people[s.companion];
         const d = distance(friend.pos, visitor.pos);
         const behind =
           distance(visitor.pos, spots[friend.target]) >
           distance(friend.pos, spots[friend.target]);
-        advance(s, visitor, dt * speed * (d > 2 && behind ? 1.65 : 1.14));
-        advance(s, friend, dt * speed * (d > 2 && !behind ? 1.65 : 1.14));
+        // Heading for the boat, step out a little.
+        const pace = dt * speed * (s.outing == null ? 1.14 : 1.9);
+        advance(s, visitor, pace * (d > 2 && behind ? 1.45 : 1));
+        advance(s, friend, pace * (d > 2 && !behind ? 1.45 : 1));
         if (!visitor.trip && !friend.trip) {
-          log(s, s.companion, "Walked with you to " + spots[friend.target][2]);
-          s.companion = null;
-          friend.status = "At " + spots[friend.target][2];
-          friend.wait = 8;
+          if (s.outing == null || !pastimes.embark(s.companion, s.outing)) {
+            const there = spots[friend.target][2];
+            log(s, s.companion, "Walked with you to " + there);
+            s.companion = s.outing = null;
+            friend.status = "At " + there;
+            friend.wait = 8;
+          }
         }
       }
     }
+    // The visitor collects a stamp at each checkpoint they reach on foot.
+    if (s.inside && !visitor.room && visitor.pos[1] < -50) {
+      s.stamps ??= {};
+      for (const k of checkpoints)
+        if (
+          s.stamps[k] == null &&
+          distance(visitor.pos, spots[k]) < (k === "hut" ? 6.5 : 4)
+        ) {
+          s.stamps[k] = Math.floor(s.time);
+          log(s, visitorId, "Reached " + spots[k][2]);
+        }
+    }
     for (let i = 0; i < visitorId; i++) {
       const p = s.people[i];
-      if (!speed || s.companion === i || s.chat === i || follow === i) continue;
+      if (
+        !speed ||
+        s.companion === i ||
+        s.passenger === i ||
+        s.chat === i ||
+        follow === i
+      )
+        continue;
       if (p.trip) {
-        if (advance(s, p, dt * speed * 1.22)) {
-          const spot = p.target;
-          p.status = "At " + spots[spot][2];
-          p.wait = 5 + Math.random() * 9;
-          p.last = spot;
-          p.angle = Math.random() * 2 - 1;
-          const info = profiles[i];
-          if (spot === info.work) {
-            p.status = info.task + " at " + spots[spot][2];
-            p.worked = s.time;
-            if (store.pay && p.payday !== day) {
-              p.payday = day;
-              store
-                .pay(i, day)
-                .then(({ wallets, paid }) => {
-                  s.wallets = wallets;
-                  if (paid) log(s, i, "Earned $25 in shift pay");
-                })
-                .catch(console.error);
-            }
-            p.wait = 25 + (i % 16);
-            log(s, i, "Started work at " + spots[spot][2]);
-          } else if (spot === info.home) {
-            p.status = "Home at " + spots[spot][2];
-            log(s, i, "Returned home");
-          } else log(s, i, "Arrived at " + spots[spot][2]);
-          if (spot === "coffee" && i !== 2 && p.coffee !== day && store.buy) {
-            p.coffee = day;
-            order(i, crypto.randomUUID()).catch(console.error);
-          }
-          if (
-            products[spot] &&
-            spot !== info.work &&
-            store.buy &&
-            s.wallets[i] >= products[spot].price
-          ) {
-            p.purchases ??= {};
-            if (
-              p.purchases[spot] !== day &&
-              Object.values(p.purchases).filter((v) => v === day).length < 2
-            ) {
-              p.purchases[spot] = day;
-              order(i, crypto.randomUUID(), spot).catch(console.error);
-            }
-          }
-          if (p.room) {
-            const station = rooms[p.room].stations[p.station];
-            if (station && distance(p.pos, station.pos) < 0.2) {
-              p.angle = station.angle;
-              p.pose = station.pose;
-              p.status = station.label + " · " + spots[p.room][2];
-            }
-            p.wait = p.room === info.work ? 120 : 35 + (i % 22);
-          }
-          const other = s.people.findIndex(
-            (q, j) =>
-              j < visitorId && j !== i && s.chat !== j && nearPerson(q, p, 2.4),
-          );
-          if (other >= 0) {
-            p.links[other]++;
-            s.people[other].links[i]++;
-            log(s, i, "Caught up with " + first(other));
-          }
+        const info = profiles[i];
+        if (advance(s, p, dt * speed * pacing(p, info))) {
+          arrived(i);
         }
       } else if ((p.wait -= dt * speed) <= 0) {
         const info = profiles[i],
-          hour = s.time % 1440;
-        const night = hour >= 1350 || hour < Math.min(info.shift - 35, 400);
-        const onShift = hour >= info.shift - 20 && hour < info.shift + 420;
-        const due =
-          onShift &&
-          p.last !== info.work &&
-          (p.worked == null || s.time - p.worked > 75);
+          minute = minuteOf(s.time),
+          night = asleep(info, minute);
         if (night && p.last === info.home) {
           p.wait = 12;
           if (p.pose !== "sleep") destination(s, i, info.home, true);
-          p.status = "Sleeping at " + spots[info.home][2];
           continue;
         }
-        const choices = info.likes.filter((k) => k !== p.last);
-        const next = night
-          ? info.home
-          : p.plan && p.plan !== p.last
-            ? p.plan
-            : due
-              ? info.work
-              : i < 2 &&
-                  p.coffee !== day &&
-                  p.last &&
-                  s.cafe?.milk &&
-                  s.wallets[i] >= 450
-                ? "coffee"
-                : hour > info.shift + 420 &&
-                    p.last !== info.home &&
-                    Math.random() < 0.25
-                  ? info.home
-                  : choices[Math.floor(Math.random() * choices.length)] ||
-                    "plaza";
+        const next = night ? info.home : choose(i, minute);
+        if (!next) {
+          // Still on shift. Change stations now and then.
+          p.wait = 60;
+          if (Math.random() < 0.3) destination(s, i, info.work);
+          continue;
+        }
         p.plan = null;
         destination(s, i, next, night);
       }
     }
+    if (speed) tourism(dt * speed);
+    pastimes.tick(dt);
     s.people.forEach((p, i) => {
-      p.moving = prev[i][1] === p.room && distance(prev[i][0], p.pos) > 0.0001;
+      p.moving =
+        (prev[i][1] === p.room && distance(prev[i][0], p.pos) > 0.0001) ||
+        (i === visitorId && Date.now() - moved < 160);
     });
   }
   return { tick, command, order };

@@ -1,0 +1,74 @@
+// Outdoor spots where people settle down together: the campfire on the shore
+// and the railless end of the fishing pier. Shared by the server and browser.
+import { campfire, logs, piers } from "./town.js";
+import { pierAt } from "./map.js";
+import { afloat } from "./water.js";
+// The fire is lit at half past six and left to die down at half past eleven.
+export const lit = (minute) => minute >= 1110 && minute < 1410;
+const jetty = piers.find((p) => p.key === "jetty");
+const ring = logs.flatMap(([x, z, a]) =>
+  [-0.38, 0.38].map((u) => {
+    const at = [x + u * Math.cos(a), z - u * Math.sin(a)],
+      l = Math.hypot(at[0] - campfire.x, at[1] - campfire.z),
+      // Step in from behind the log, clear of the flames.
+      k = (l + 0.66) / l;
+    return {
+      at,
+      pos: [
+        campfire.x + (at[0] - campfire.x) * k,
+        campfire.z + (at[1] - campfire.z) * k,
+      ],
+      angle: a,
+      pose: "sit",
+      status: "Sitting by the campfire",
+    };
+  }),
+);
+export const gatherings = {
+  campfire: { stations: ring, room: 6 },
+  jetty: {
+    stations: [-2.9, -1.5].map((u) => ({
+      pos: [jetty.x + u, jetty.to - 0.75],
+      angle: 0,
+      pose: "fish",
+      status: "Fishing off the pier",
+    })),
+    room: 2,
+  },
+};
+// Where a line would land, as [x, z, angle], if there is water within reach.
+export function castFrom(p) {
+  if (p.room) return null;
+  const pier = pierAt(...p.pos);
+  if (!pier || (pier.key !== "jetty" && !p.at)) return null;
+  const from = p.at || p.pos,
+    turns = p.at
+      ? [0]
+      : [0, 0.3, -0.3, 0.6, -0.6, 1, -1, 1.4, -1.4, 1.9, -1.9, 2.5, -2.5, 3.1];
+  for (const t of turns) {
+    const a = p.angle + t,
+      out = (d) => [from[0] + Math.sin(a) * d, from[1] + Math.cos(a) * d];
+    if (afloat(out(5.4)) && !pierAt(...out(2.3)) && !pierAt(...out(3.8)))
+      return [...out(5.4), a];
+  }
+  return null;
+}
+// What lives in the lake: name, usual length in cm, and how often it bites.
+export const species = [
+  { kind: "perch", from: 14, to: 38, odds: 34 },
+  { kind: "roach", from: 12, to: 30, odds: 24 },
+  { kind: "whitefish", from: 25, to: 48, odds: 16 },
+  { kind: "lake trout", from: 32, to: 78, odds: 15 },
+  { kind: "Arctic char", from: 24, to: 52, odds: 9 },
+  { kind: "pike", from: 48, to: 96, odds: 5 },
+  // Finn and Ruben were right all along.
+  { kind: "Gustav", from: 131, to: 131, odds: 1 },
+];
+export function bite(random = Math.random) {
+  let n = random() * species.reduce((sum, f) => sum + f.odds, 0);
+  const f = species.find((q) => (n -= q.odds) < 0) || species[0];
+  return {
+    kind: f.kind,
+    cm: Math.round(f.from + (f.to - f.from) * random() ** 1.7),
+  };
+}

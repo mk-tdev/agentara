@@ -1,0 +1,82 @@
+import { blocks } from "./town.js";
+import { spots, profiles } from "./map.js";
+import { checkpoints } from "./hikes.js";
+// One line per place, for the place cards.
+const about = {
+  coffee: "Espresso, plum cake, and the best seats on the square.",
+  hall: "Permits, town meetings, and the desk of the Lake Letter.",
+  grocer: "Apples from the orchard and everything else from the valley.",
+  florist: "Meadow flowers, tied while you wait.",
+  books: "New, used, and one shelf of maps nobody is allowed to buy.",
+  cinema: "One screen, eighteen seats, a different film every week.",
+  lunch: "Rooms above, lake trout below. Open since 1891.",
+  bakery: "The ovens are lit at four. The walnut loaf is gone by ten.",
+  library: "Two reading tables and a view of the linden.",
+  clinic: "One doctor, one nurse, one pharmacist.",
+  school: "A single mixed-age classroom.",
+  workshop: "Larch, clay, and sawdust. Half the town’s balconies began here.",
+  gym: "Treadmills, weights, and circuits with Kenji.",
+  boathouse: "Hulls on trestles and the smell of pine tar.",
+  church: "White tower, slate roof, and an organ that needs patience.",
+  ranger: "Trail maps, weather notes, and lost gloves.",
+  barn: "Alpine cheese and winter hay.",
+  plaza: "Where the four streets meet around the fountain.",
+  water: "Cold enough to drink, and everyone does.",
+  linden: "Older than the town hall. Everyone has sat under it.",
+  pier: "The ferry ties up at the end, three times a day. Hop aboard and ride across.",
+  dock: "Kayaks and a rowboat, free to take out. They find their own way home.",
+  sea: "A shingle shore and a long row of benches facing the lake.",
+  overlook: "The quiet end of the promenade.",
+  park: "Lawns, old trees, and a bandstand by the water.",
+  stage: "Music on warm evenings.",
+  playground: "Swings, a slide, and a disputed seesaw.",
+  beach: "Smooth stones, cold clear water, and a kayak by the swimming pier.",
+  garden: "Four raised beds and one ambitious pumpkin.",
+  bridge: "Stone arch over the mill stream.",
+  churchyard: "Old names and a view down to the lake.",
+  lookout: "First stop above the trees. The whole town at your feet.",
+  trailhead: "Both trails start here, behind the church. Check the weather.",
+  falls: "Meltwater comes off the south face in one long drop.",
+  eagle: "A ledge at the turn of the path. The nest is on the next one along.",
+  hut: "Six bunks, a stove, and one long table. Leave your boots by the door.",
+  summit: "Highest point above the town. Lake, valley, and snow behind you.",
+  clearing: "A break in the spruces, halfway up.",
+  farm: "Cows, goats, sheep, and one patient horse.",
+  pitch: "Two goals and no referee.",
+  orchard: "Apple trees above the east road.",
+  campfire:
+    "Lit at half past six, burning until half past eleven. Pull up a log.",
+  jetty: "Perch at dusk, trout at dawn, and one pike nobody can land.",
+  cove: "Two alligators live in the reeds. Read the sign and keep your distance.",
+};
+const title = (k) =>
+  spots[k][2].replace(/^the /, "").replace(/^\w/, (c) => c.toUpperCase());
+const isHome = (k) => k.startsWith("house");
+export const places = Object.fromEntries(
+  Object.keys(spots).map((k) => {
+    const names = isHome(k)
+      ? [
+          ...new Set(
+            profiles
+              .filter((p) => p.home === k)
+              .map((p) => p.name.split(" ").at(-1)),
+          ),
+        ].join(" and ")
+      : "";
+    return [
+      k,
+      {
+        key: k,
+        title: title(k),
+        group: isHome(k)
+          ? "Homes"
+          : blocks.some((b) => b.key === k)
+            ? "Shops and buildings"
+            : checkpoints.includes(k)
+              ? "On the mountain"
+              : "Outdoors",
+        about: isHome(k) ? "Home of the " + names + " household." : about[k],
+      },
+    ];
+  }),
+);

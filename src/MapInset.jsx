@@ -1,167 +1,305 @@
-import { rooms, location } from "./rooms.js";
-import React from "react";
-import { blocks, roads, piers, dunes } from "./town.js";
-import { visitorId } from "./map.js";
+import { rooms, location, about, indoors } from "./rooms.js";
+import { ferryAt, toWorld } from "./crossing.js";
+import React, { memo } from "react";
+import {
+  blocks,
+  roads,
+  piers,
+  stream,
+  shore,
+  lake,
+  bounds,
+  plaza,
+  hut,
+} from "./town.js";
+import { visitorId, spots, folk } from "./map.js";
+import { height } from "./terrain.js";
+import { checkpoints } from "./hikes.js";
+import { trees } from "./nature.js";
 
-export function MapInset({ s, world }) {
-  const visitor = s.people[visitorId];
-  const room = rooms[world.displayRoom];
-  const focus = s.inside ? location(visitor) : world.camera || [0, 0];
-  function navigate(e) {
-    const svg = e.currentTarget;
-    const { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      svg.getScreenCTM().inverse(),
-    );
-    if (room) {
-      if (s.inside && visitor.room === room.key) world.ground([x, y]);
-      else world.roomCenter([x, y]);
-      return;
+const coast = [];
+for (let x = bounds.west; x <= bounds.east; x += 4) coast.push([x, shore(x)]);
+const path = (list) =>
+  "M" + list.map((p) => p.map((n) => n.toFixed(1)).join(" ")).join("L");
+const view = [bounds.west, -150, 304, 238],
+  upper = [bounds.west, bounds.north, 304, 238],
+  water = [-450, 30, 900, 500],
+  sheet = [bounds.west, bounds.north, 304, 460];
+// Height lines every 50 meters, traced on a coarse grid.
+const contours = [];
+for (let h = 50; h <= 300; h += 50) {
+  let d = "";
+  const q = 4;
+  for (let x = bounds.west; x < bounds.east; x += q)
+    for (let z = bounds.north; z < -100; z += q) {
+      const c = [
+          [x, z],
+          [x + q, z],
+          [x + q, z + q],
+          [x, z + q],
+        ].map(([a, b]) => [a, b, height(a, b) - h]),
+        cut = [];
+      c.forEach((a, i) => {
+        const b = c[(i + 1) % 4];
+        if (a[2] > 0 !== b[2] > 0) {
+          const t = a[2] / (a[2] - b[2]);
+          cut.push(
+            `${(a[0] + (b[0] - a[0]) * t).toFixed(1)} ${(a[1] + (b[1] - a[1]) * t).toFixed(1)}`,
+          );
+        }
+      });
+      if (cut.length > 1) d += "M" + cut[0] + "L" + cut[1];
     }
+  contours.push(d);
+}
+// The town plan never changes, so draw it once.
+const Plan = memo(() => (
+  <>
+    <rect
+      x={sheet[0]}
+      y={sheet[1]}
+      width={sheet[2]}
+      height={sheet[3]}
+      fill="#9cc4cf"
+    />
+    <path
+      d={
+        path(coast) + `L${bounds.east} ${sheet[1]}L${bounds.west} ${sheet[1]}Z`
+      }
+      fill="#dbe5cb"
+    />
+    <path
+      d={trees
+        .map(([, x, z]) => `M${x.toFixed(0)} ${z.toFixed(0)}h.1`)
+        .join("")}
+      stroke="#a9c09a"
+      strokeWidth="6"
+      strokeLinecap="round"
+    />
+    <path d={path(stream)} fill="none" stroke="#7fb3c2" strokeWidth="4" />
+    {contours.map((d, i) => (
+      <path
+        key={i}
+        d={d}
+        stroke={i > 3 ? "#9aa7a4" : "#b3bfa2"}
+        strokeWidth="1"
+        fill="none"
+      />
+    ))}
+    {Object.values(roads).map((r) => (
+      <path
+        key={r.name}
+        d={path(r.line)}
+        fill="none"
+        stroke="#fff"
+        strokeWidth={r.width + 1}
+        strokeLinejoin="round"
+        strokeDasharray={r.kind === "dirt" ? "3 2.5" : undefined}
+      />
+    ))}
+    <rect
+      x={plaza.x - plaza.w / 2}
+      y={plaza.z - plaza.d / 2}
+      width={plaza.w}
+      height={plaza.d}
+      fill="#fff"
+    />
+    {piers.map((p) => (
+      <path
+        key={p.key}
+        d={
+          `M${p.x} ${p.from}V${p.to}` +
+          (p.tee ? `M${p.x - p.tee / 2} ${p.to - 1.5}h${p.tee}` : "")
+        }
+        stroke="#8a6b4c"
+        strokeWidth={p.w}
+      />
+    ))}
+    {checkpoints.map((k) => (
+      <path
+        key={k}
+        transform={`translate(${spots[k][0]} ${spots[k][1]})`}
+        d="M0 -6L5.4 3.6H-5.4Z"
+        fill={k === "summit" ? "#1d2a30" : "#ffc917"}
+        stroke="#1d2a30"
+        strokeWidth="1.2"
+      />
+    ))}
+    {[...blocks, { ...hut, key: "hut", kind: "shop" }].map((b) => (
+      <rect
+        key={b.key}
+        x={-b.w / 2}
+        y={-b.d / 2}
+        width={b.w}
+        height={b.d}
+        transform={`translate(${b.x} ${b.z}) rotate(${(-b.a * 180) / Math.PI})`}
+        fill={b.kind === "home" ? "#a8937d" : "#5d4a3a"}
+      />
+    ))}
+  </>
+));
+export function MapInset({ s, world }) {
+  const visitor = s.people[visitorId],
+    room = rooms[world.displayRoom],
+    ferry = ferryAt(s.time),
+    focus = !s.inside
+      ? world.camera || [0, 0]
+      : visitor.room === "ferry"
+        ? toWorld(ferry, visitor.pos)
+        : location(visitor),
+    // Out on the lake, unfold a map of the whole of it.
+    far = focus[1] > 88;
+  const dot = (i) =>
+    world.selected === i ? "#ffc917" : folk[i].tourist ? "#b4532a" : "#1f6f86";
+  function navigate(e) {
+    const svg = e.currentTarget,
+      { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+        svg.getScreenCTM().inverse(),
+      );
+    if (room)
+      return s.inside && visitor.room === room.key
+        ? world.ground([x, y])
+        : world.roomCenter([x, y]);
     if (s.inside) world.ground([x, y], true);
-    else world.goto([x, y]);
+    else {
+      world.unfollow();
+      world.goto([x, y], 60);
+    }
   }
-  function marker([x, y], size) {
-    return (
-      <g
-        transform={`translate(${x} ${y}) scale(${size}) rotate(${(-world.heading() * 180) / Math.PI})`}
-      >
-        <path
-          d="M0 -2.5L1 1L0 .56L-1 1Z"
-          fill="#48ffb1"
-          stroke="#05362f"
-          strokeLinejoin="round"
-          strokeWidth=".34"
-        />
-      </g>
-    );
-  }
+  const arrow = ([x, y], size) => (
+    <path
+      transform={`translate(${x} ${y}) scale(${size}) rotate(${(-world.heading() * 180) / Math.PI})`}
+      d="M0 -2.4L1.5 1.8L0 .9L-1.5 1.8Z"
+      fill="#ffc917"
+      stroke="#1d2a30"
+      strokeLinejoin="round"
+      strokeWidth=".4"
+    />
+  );
   if (room) {
     const { w, d, items, key } = room;
     return (
-      <div className="panel inset">
-        <svg
-          aria-label="Room floor plan"
-          role="img"
-          onClick={navigate}
-          viewBox={[-w / 2 - 0.4, -d / 2 - 0.4, w + 0.8, d + 0.8].join(" ")}
-        >
-          <rect x={-w / 2} y={-d / 2} width={w} height={d} fill="#f6d9a7" />
-          {items.map(({ x, z, w, d }, i) => (
-            <rect
-              key={i}
-              x={x - w / 2}
-              y={z - d / 2}
-              width={w}
-              height={d}
-              rx=".12"
-              fill="#ad7457"
-            />
-          ))}
+      <svg
+        aria-label="Floor plan"
+        role="img"
+        onClick={navigate}
+        viewBox={[-w / 2 - 0.6, -d / 2 - 0.6, w + 1.2, d + 1.4].join(" ")}
+      >
+        <rect
+          x={-w / 2}
+          y={-d / 2}
+          width={w}
+          height={d}
+          fill="#fff"
+          stroke="#5d4a3a"
+          strokeWidth=".25"
+        />
+        {items.map((o, i) => (
           <rect
-            x="-.85"
-            y={d / 2 - 0.14}
-            width="1.7"
-            height=".5"
-            fill="#74ffd4"
+            key={i}
+            x={-o.w / 2}
+            y={-o.d / 2}
+            width={o.w}
+            height={o.d}
+            transform={`translate(${o.x} ${o.z}) rotate(${(-o.a * 180) / Math.PI})`}
+            fill={o.flat ? "#eee4d4" : "#cdbca6"}
           />
-          {s.people
-            .slice(0, visitorId)
-            .map(
-              (p, i) =>
-                p.room === key && (
-                  <circle
-                    key={i}
-                    cx={world.anchors[i].x}
-                    cy={world.anchors[i].z}
-                    r=".33"
-                    fill="white"
-                    stroke="#123839"
-                    strokeWidth=".12"
-                  />
-                ),
-            )}
-          {s.inside && visitor.room === key && marker(visitor.pos, 0.45)}
-        </svg>
-      </div>
+        ))}
+        <rect x="-.8" y={d / 2 - 0.15} width="1.6" height=".4" fill="#ffc917" />
+        {about(s).map(
+          ([p, i]) =>
+            p.room === key && (
+              <circle
+                key={i}
+                cx={p.at?.[0] ?? p.pos[0]}
+                cy={p.at?.[1] ?? p.pos[1]}
+                r=".32"
+                fill={dot(i)}
+                stroke="#fff"
+                strokeWidth=".1"
+              />
+            ),
+        )}
+        {s.inside && visitor.room === key && arrow(visitor.pos, 0.36)}
+      </svg>
     );
   }
   return (
-    <div className="panel inset">
-      <svg
-        viewBox="-75 -68 134 119"
-        onClick={navigate}
-        role="img"
-        aria-label="Town map with residents and walking route"
-      >
-        <path d="M-70 -63H50L-14.55 36H-70Z" fill="#cfbc94" />
-        <path d="M-37 -63h6v99h-6" fill="#177784" />
-        <rect x="-68" y="-14" width="30" height="26" fill="#67964d" />
-        <ellipse cx="-60" cy="-7" rx="4" ry="3" fill="#177784" />
-        <g transform="translate(8.85 0) rotate(33)">
-          {dunes.map(([z, w, d]) => (
-            <ellipse key={z} cx="0" cy={z} rx={d} ry={w} fill="#f2cf86" />
-          ))}
-        </g>
-        {piers.map(([x, w, l]) => (
+    <svg
+      viewBox={(far ? water : focus[1] < -140 ? upper : view).join(" ")}
+      onClick={navigate}
+      role="img"
+      aria-label="Town map. Select a point to go there."
+    >
+      {far && (
+        <>
           <rect
-            x={x - w / 2}
-            key={x}
-            y={36}
-            width={w}
-            height={l}
-            fill="#b38a62"
+            x={water[0]}
+            y={water[1]}
+            width={water[2]}
+            height={water[3]}
+            fill="#c9d9b8"
           />
-        ))}
-        {roads.map(([x, z, u, v], i) => (
-          <path
-            key={i}
-            d={"M" + x + " " + z + "L" + u + " " + v}
-            stroke="#f8edcd"
-            strokeWidth="4"
+          <ellipse
+            cx={lake.x}
+            cy={lake.z}
+            rx={lake.rx}
+            ry={lake.rz}
+            fill="#9cc4cf"
           />
-        ))}
-        {blocks.map(({ key, x, z, w, d, kind }) => (
-          <rect
-            key={key}
-            x={x - w / 2}
-            y={z - d / 2}
-            width={w}
-            height={d}
-            fill={kind === "home" ? "#997454" : "#a75540"}
-          />
-        ))}
-        <path
-          fill="#a75540"
-          d="M-4 -14h8v6h-8zM-15 -3l7 -5 3 5-7 5zM7 -11l7 3-2 4-7-3z"
-        />
-        <circle cx="-1" cy=".3" r="2.2" fill="#177784" />
-        {s.people
-          .slice(0, visitorId)
-          .map(location)
-          .map(([x, z], i) => (
+        </>
+      )}
+      <Plan />
+      {s.craft?.map(
+        (c, i) =>
+          i !== visitor.craft && (
             <circle
               key={i}
-              cx={x}
-              cy={z}
-              r="1.42"
-              fill={world.selected === i ? "#ffb300" : "#fff"}
-              stroke="#2b4044"
-              strokeWidth=".58"
+              cx={c.x}
+              cy={c.z}
+              r="2.4"
+              fill="#c8472b"
+              stroke="#fff"
+              strokeWidth="1"
             />
-          ))}
-        {s.inside && !visitor.room && visitor.path.length > 0 && (
-          <polyline
-            fill="none"
-            stroke="#004f49"
-            strokeWidth="1.55"
-            strokeLinejoin="round"
-            points={[visitor.pos, ...visitor.path]
-              .map((p) => p.join(","))
-              .join(" ")}
+          ),
+      )}
+      <path
+        transform={`translate(${ferry.x} ${ferry.z}) rotate(${180 - (ferry.a * 180) / Math.PI})`}
+        d="M0 -9.5L2.8 -5V8H-2.8V-5Z"
+        fill="#fff"
+        stroke="#1d2a30"
+        strokeWidth="1.2"
+      />
+      {about(s)
+        .map(([p, i]) => [
+          ...(p.room === "ferry" ? toWorld(ferry, p.pos) : location(p)).slice(
+            0,
+            2,
+          ),
+          i,
+        ])
+        .map(([x, z, i]) => (
+          <circle
+            key={i}
+            cx={x}
+            cy={z}
+            r={world.selected === i ? 5 : 2.6}
+            fill={dot(i)}
+            stroke="#fff"
+            strokeWidth="1"
           />
-        )}
-        {marker(focus, 3.1)}
-      </svg>
-    </div>
+        ))}
+      {s.inside && !visitor.room && visitor.path?.length > 0 && (
+        <path
+          fill="none"
+          stroke="#1d2a30"
+          strokeWidth="2"
+          strokeDasharray="4 3"
+          d={path([visitor.pos, ...visitor.path])}
+        />
+      )}
+      {arrow(focus, far ? 11 : 4)}
+    </svg>
   );
 }

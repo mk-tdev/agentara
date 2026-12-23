@@ -1,335 +1,492 @@
-import { visitorId } from "./map.js";
 import * as T from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-const skin = [0xb76944, 0xe8a07a, 0x864127, 0xe9a06c];
-const hair = [0x2d1a1c, 0x46221e, 0x241819, 0x271a16];
-const coats = [0xffb216, 0x29669e, 0xee5943, 0x1eab89];
-const ball = new T.SphereGeometry(1, 10, 8),
-  tube = new T.CylinderGeometry(0.85, 1, 1, 12);
-const mat = new T.MeshStandardMaterial({ vertexColors: true });
-// Bake rigid parts together, retaining pivots at the neck, hips, knees and shoulders.
-function joint(parent, x, y, z, paint) {
-  const group = new T.Group();
-  group.position.set(x, y, z);
-  parent.add(group);
-  const parts = [];
-  function add(color, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0, geo = ball) {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    g.scale(w, h, d);
-    g.rotateX(rx);
-    g.rotateY(ry);
-    g.rotateZ(rz);
-    g.translate(x, y, z);
-    const c = new T.Color(color),
-      colors = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i);
-    g.setAttribute("color", new T.BufferAttribute(colors, 3));
-    parts.push(g);
+import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { visitorAvatar } from "./residents.js";
+import { folk } from "./tourists.js";
+import { model, texture, matte } from "./assets.js";
+const PI = Math.PI;
+const base = (name) => name.replace(/_(b|c|aged)$/, "");
+const bone = (name) => name.replace(/^Bip0\d_?/, "") || "Hips";
+const sources = new Map();
+let motions;
+// One set of motion-captured clips per build, retargeted by bone name.
+async function loadMotions() {
+  const out = {};
+  for (const k of ["m", "f"]) {
+    const g = await model(`people/motion_${k}.glb`);
+    out[k] = g.animations.map((c) => ({
+      name: c.name,
+      duration: c.duration,
+      hips: c.tracks.find((t) => t.name === "Bip01.position"),
+      tracks: c.tracks,
+    }));
   }
-  paint(add);
-  const mesh = new T.Mesh(mergeGeometries(parts), mat);
-  mesh.receiveShadow = true;
-  group.add(mesh);
-  return group;
+  return out;
 }
-export function person(id) {
-  const i = id === visitorId ? 3 : id % 4;
-  const root = new T.Group(),
-    body = new T.Group();
-  root.add(body);
-  const face =
-      skin[id < 3 || id === visitorId ? i : (id + Math.floor(id / 4)) % 4],
-    locks =
-      id < 3 || id === visitorId
-        ? hair[i]
-        : [
-            0x251711, 0xc88842, 0x8a3820, 0x492b29, 0x211b24, 0x968377,
-            0xe0ab63,
-          ][id % 7],
-    coat =
-      id < 3 || id === visitorId
-        ? coats[i]
-        : [
-            0xf85e4f, 0x5988a6, 0xf5c359, 0x815da2, 0x2a7f72, 0xe78c4d,
-            0x2d4265, 0x94ac55, 0xb7404c, 0xeacfb0, 0x538eaa,
-          ][id % 11],
-    pants = [0x436889, 0x343e56, 0x2a4b42, 0x263751][i],
-    white = 0xfff3db;
-  const head = joint(body, 0, 1.53, 0, (add) => {
-    add(face, 0, 0, 0.03, 0.297, 0.322, 0.293);
-    add(face, 0, -0.066, 0.323, 0.038, 0.035, 0.034);
-    for (let s of [-1, 1]) {
-      add(face, s * 0.29, -0.046, 0, 0.061, 0.081, 0.05);
-      add(locks, s * 0.12, 0.068, 0.295, 0.056, 0.012, 0.012, 0, 0, s * -0.1);
-      add(
-        0x823c30,
-        s * 0.029,
-        -0.139,
-        0.29,
-        0.034,
-        0.009,
-        0.009,
-        0,
-        0,
-        s * 0.24,
-      );
-      if (i % 2 === 0)
-        add(0xffb833, s * 0.312, -0.12, 0.039, 0.026, 0.042, 0.017);
+const source = (name) => {
+  if (!sources.has(name)) sources.set(name, model(`people/${name}.glb`));
+  return sources.get(name);
+};
+// Clips that end where they started loop. The rest play forward, then back.
+const cyclic = new Set(["walk", "stroll", "run"]);
+const nodAxis = new T.Vector3(0, 0, 1);
+const q = new T.Quaternion(),
+  v = new T.Vector3(),
+  w = new T.Vector3();
+
+const cupShape = new T.CylinderGeometry(0.042, 0.028, 0.075, 14).translate(
+    0,
+    0.038,
+    0,
+  ),
+  china = new T.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.3 }),
+  paper = new T.MeshStandardMaterial({
+    color: 0xe9e2d0,
+    roughness: 0.9,
+    side: T.DoubleSide,
+  }),
+  bookShape = new T.BufferGeometry();
+bookShape.setAttribute(
+  "position",
+  new T.Float32BufferAttribute(
+    [
+      -0.17, 0.05, -0.1, 0, 0, -0.1, -0.17, 0.09, 0.12, 0, 0.04, 0.12, 0, 0,
+      -0.1, 0.17, 0.05, -0.1, 0, 0.04, 0.12, 0.17, 0.09, 0.12,
+    ],
+    3,
+  ),
+);
+bookShape.setIndex([0, 2, 1, 1, 2, 3, 4, 6, 5, 5, 6, 7]);
+bookShape.computeVertexNormals();
+
+// Bend a two-bone limb so its end reaches a point, with the joint toward `pole`.
+const A = new T.Vector3(),
+  B = new T.Vector3(),
+  C = new T.Vector3(),
+  aim = new T.Vector3(),
+  side = new T.Vector3(),
+  q2 = new T.Quaternion(),
+  q3 = new T.Quaternion();
+function swing(b, from, to) {
+  q2.setFromUnitVectors(from.normalize(), to.normalize());
+  b.getWorldQuaternion(q3).premultiply(q2);
+  b.parent.getWorldQuaternion(q2).invert();
+  b.quaternion.copy(q2.multiply(q3));
+  b.updateWorldMatrix(false, true);
+}
+function reach(upper, lower, end, target, pole) {
+  upper.updateWorldMatrix(true, true);
+  upper.getWorldPosition(A);
+  lower.getWorldPosition(B);
+  end.getWorldPosition(C);
+  const a = A.distanceTo(B),
+    b = B.distanceTo(C);
+  aim.copy(target).sub(A);
+  const d = T.MathUtils.clamp(
+    aim.length(),
+    Math.abs(a - b) + 0.01,
+    a + b - 0.004,
+  );
+  aim.normalize();
+  const along = (a * a - b * b + d * d) / (2 * d),
+    out = Math.sqrt(Math.max(0, a * a - along * along));
+  side.copy(pole).addScaledVector(aim, -pole.dot(aim)).normalize();
+  const joint = side.multiplyScalar(out).addScaledVector(aim, along).clone();
+  swing(upper, B.clone().sub(A), joint);
+  lower.getWorldPosition(B);
+  end.getWorldPosition(C);
+  swing(lower, C.sub(B), A.addScaledVector(aim, d).sub(B));
+}
+async function makePerson(i) {
+  const info = folk[i] || { avatar: visitorAvatar, gender: "man", size: 1 };
+  const g = await source(base(info.avatar)),
+    body = clone(g.scene),
+    root = new T.Group(),
+    bones = {};
+  let hipsName = "Bip01";
+  const meshes = [];
+  body.traverse((n) => {
+    if (n.isBone || /^Bip0\d/.test(n.name)) {
+      bones[bone(n.name)] = n;
+      if (/^Bip0\d$/.test(n.name)) hipsName = n.name;
     }
-    add(locks, 0, 0.082, -0.06, 0.33, 0.326, 0.314);
-    if (i !== 3 && i !== 2)
-      for (let j = 0; j < 13; j++) {
-        const a = j * 2.4;
-        add(
-          locks,
-          Math.sin(a) * 0.218,
-          0.217 + Math.cos(a) * 0.051,
-          Math.cos(a) * 0.184,
-          0.127,
-          0.136,
-          0.124,
-        );
-      }
-    if (i === 0) {
-      add(0xffb022, 0, 0.35, -0.09, 0.18, 0.074, 0.18);
-      add(locks, 0, 0.467, -0.115, 0.206, 0.208, 0.212);
-      for (let j = 0; j < 9; j++)
-        add(
-          locks,
-          Math.sin(j * 2.4) * 0.15,
-          0.47 + Math.sin(j) * 0.063,
-          -0.115 + Math.cos(j * 2.4) * 0.14,
-          0.097,
-          0.107,
-          0.098,
-        );
-    }
-    if (i === 1) {
-      add(locks, 0.058, 0.226, 0.21, 0.239, 0.135, 0.125, 0, 0, -0.32);
-      add(locks, 0, -0.186, 0.085, 0.236, 0.144, 0.174);
-    }
-    if (i === 2) {
-      add(locks, 0, -0.22, -0.235, 0.27, 0.39, 0.135);
-      add(0xfbd899, 0, 0.221, 0, 0.35, 0.146, 0.356);
-    }
-    if (i === 3) {
-      add(coat, 0, 0.221, 0, 0.35, 0.2, 0.356);
-      add(coat, 0, 0.16, 0.29, 0.306, 0.035, 0.239);
-    }
+    if (n.isMesh) meshes.push(n);
   });
-  const eyes = joint(head, 0, 0, 0, (add) => {
-    for (const s of [-1, 1]) {
-      add(0x281918, s * 0.113, -0.019, 0.299, 0.027, 0.044, 0.018);
-      add(white, s * 0.107, -0.004, 0.316, 0.009, 0.009, 0.008);
-    }
-  });
-  const lids = joint(head, 0, 0, 0, (add) => {
-    for (const s of [-1, 1])
-      add(0x45272a, s * 0.113, -0.02, 0.301, 0.052, 0.009, 0.014, 0, s * 0.35);
-  });
-  const quilt = joint(body, 0, 0, 0, (add) => {
-    add(0xf4d195, 0, 0.52, 0.085, 0.58, 0.88, 0.245);
-    add(white, 0, 1.06, 0.239, 0.459, 0.073, 0.075);
-  });
-  lids.visible = quilt.visible = false;
-  joint(body, 0, 0, 0, (add) => {
-    add(face, 0, 1.25, 0, 0.102, 0.17, 0.106);
-    add(coat, 0, 1, 0, 0.236, 0.306, 0.165);
-    add(pants, 0, 0.748, 0, 0.203, 0.129, 0.149);
-    if (i === 0) {
-      add(white, 0, 0.992, 0.105, 0.123, 0.26, 0.088);
-      for (let s of [-1, 1])
-        add(coat, s * 0.149, 0.995, 0.086, 0.099, 0.33, 0.125, 0, 0, s * -0.13);
-    }
-    if (i === 2) add(pants, 0, 0.888, 0.096, 0.22, 0.312, 0.12);
-    if (i === 3) add(0x914726, 0, 1, -0.154, 0.186, 0.26, 0.108);
-    if (i === 0 || i === 3)
-      add(0x563429, 0, 1, 0.193, 0.022, 0.333, 0.022, 0, 0, -0.61, tube);
-  });
-  const legs = [],
-    knees = [],
-    arms = [];
-  for (let s of [-1, 1]) {
-    const leg = joint(body, s * 0.107, 0.75, 0, (add) =>
-      add(pants, 0, -0.16, 0, 0.098, 0.234, 0.103),
-    );
-    legs.push(leg);
-    knees.push(
-      joint(leg, 0, -0.335, 0, (add) => {
-        add(pants, 0, -0.132, 0, 0.083, 0.21, 0.086);
-        add(white, 0, -0.33, 0.042, 0.102, 0.084, 0.167);
-        add(0x9a7057, 0, -0.389, 0.042, 0.105, 0.027, 0.17);
-      }),
-    );
-    arms.push(
-      joint(body, s * 0.25, 1.19, 0, (add) => {
-        add(coat, 0, -0.14, 0, 0.086, 0.214, 0.095, 0, 0, s * 0.15);
-        add(
-          i === 0 ? coat : face,
-          s * 0.024,
-          -0.395,
-          0.058,
-          0.071,
-          0.192,
-          0.078,
-          -0.32,
-        );
-        add(face, s * 0.024, -0.552, 0.116, 0.073, 0.091, 0.081);
-      }),
-    );
+  // Recolored variants override some textures and share the rest.
+  const variant = info.avatar !== base(info.avatar);
+  const kind = info.avatar.endsWith("_aged")
+    ? ["head", "opacity"]
+    : { Female_Child_01_b: ["body", "head"] }[info.avatar] || ["body"];
+  for (const n of meshes) {
+    const part = /opacity/.test(n.material.name)
+      ? "opacity"
+      : /head/.test(n.material.name)
+        ? "head"
+        : "body";
+    const name =
+      variant && kind.includes(part) ? info.avatar : base(info.avatar);
+    const map = texture(`people/${name}_${part}.webp`, true, false);
+    n.material = new T.MeshStandardMaterial({
+      map,
+      roughness: part === "head" ? 0.62 : 0.85,
+      envMapIntensity: 0.7,
+      ...(part === "opacity"
+        ? {
+            alphaTest: 0.25,
+            side: T.DoubleSide,
+            alphaToCoverage: true,
+            blending: T.CustomBlending,
+            blendSrc: T.OneFactor,
+            blendDst: T.ZeroFactor,
+            blendSrcAlpha: T.ZeroFactor,
+            blendDstAlpha: T.OneFactor,
+          }
+        : {}),
+    });
+    if (part === "opacity") n.material.onBeforeCompile = matte;
+    n.receiveShadow = true;
+    // Hair is layered sheets, which would only shade each other.
+    n.castShadow = part !== "opacity";
+    n.frustumCulled = false;
+    n.userData.owner = i;
   }
-  const weights = arms.map((arm) =>
-    joint(arm, 0, -0.55, 0.12, (add) => {
-      add(0x9aafba, 0, 0, 0, 0.033, 0.44, 0.033, 0, 0, Math.PI / 2, tube);
-      for (const side of [-1, 1])
-        add(
-          0x253241,
-          side * 0.16,
-          0,
-          0,
-          0.13,
-          0.091,
-          0.13,
-          0,
-          0,
-          Math.PI / 2,
-          tube,
-        );
-    }),
-  );
-  const cup = joint(arms[1], 0, -0.55, 0.18, (add) => {
-    add(white, 0, 0, 0, 0.083, 0.15, 0.083, 0, 0, 0, tube);
-    add(0x603322, 0, 0.078, 0, 0.066, 0.005, 0.066, 0, 0, 0, tube);
-  });
-  for (const m of [...weights, cup]) m.visible = false;
-  const book = joint(body, 0, 0.99, 0.51, (add) => {
-    for (const side of [-1, 1]) {
-      add(
-        0x64412d,
-        side * 0.119,
-        0,
-        0,
-        0.242,
-        0.3,
-        0.034,
-        -0.46,
-        side * 0.25,
-        0,
-        new T.BoxGeometry(),
-      );
-      add(
-        white,
-        side * 0.119,
-        -0.01,
-        -0.018,
-        0.218,
-        0.28,
-        0.028,
-        -0.46,
-        side * 0.25,
-        0,
-        new T.BoxGeometry(),
-      );
+  root.add(body);
+  body.updateMatrixWorld(true);
+  const box = new T.Box3().setFromObject(body, true),
+    k = 0.01 * info.size;
+  body.scale.multiplyScalar(k);
+  const tall = (box.max.y - box.min.y) * k;
+  const hips = bones.Hips,
+    rest = hips.position.y;
+  const mixer = new T.AnimationMixer(body),
+    acts = {};
+  const set =
+    motions[info.gender === "man" || info.gender === "boy" ? "m" : "f"];
+  const idle = set.find((c) => c.name === "idle").hips.values;
+  const ratio = rest / idle[1];
+  for (const c of set) {
+    const tracks = [];
+    for (const t of c.tracks) {
+      const [b, prop] = t.name.split(".");
+      const target = bones[bone(b)];
+      if (!target) continue;
+      const K = t.constructor;
+      const values =
+        prop === "position" ? t.values.map((x) => x * ratio) : t.values;
+      tracks.push(new K(target.name + "." + prop, t.times, values));
     }
-  });
-  book.visible = false;
-  const shadow = new T.Mesh(
-    new T.CircleGeometry(1, 32),
-    new T.MeshBasicMaterial({
-      color: 0x371e1d,
-      opacity: 0.26,
-      transparent: true,
-      depthWrite: false,
-    }),
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.scale.set(0.4, 0.27, 1);
-  shadow.position.set(0.08, 0.028, 0.03);
-  root.add(shadow);
-  const size = [1, 1.08, 0.97, 1.04][i];
-  body.scale.setScalar(size);
-  let phase = i,
-    stride = 0;
-  const gaze = new T.Vector3();
+    const a = mixer.clipAction(new T.AnimationClip(c.name, c.duration, tracks));
+    if (!cyclic.has(c.name)) a.loop = T.LoopPingPong;
+    a.time = (i * 1.37) % c.duration;
+    acts[c.name] = a;
+  }
+  const jaw = bones.MJaw,
+    lids = [bones.REyeBlinkTop, bones.LEyeBlinkTop].filter(Boolean),
+    jawRest = jaw?.quaternion.clone(),
+    lidRest = lids.map((l) => l.position.clone());
+  let current = null,
+    blink = 1 + (i % 7),
+    look = 0,
+    nod = 0,
+    due = 0,
+    stamp = 0;
+  const cup = new T.Mesh(cupShape, china),
+    book = new T.Mesh(bookShape, paper);
+  cup.position.set(-0.2, 0.765, 0.42);
+  book.position.set(0, 0.8, 0.4);
+  cup.visible = book.visible = false;
+  root.add(cup, book);
+  function play(name, fade = 0.28) {
+    if (current === name) return;
+    const next = acts[name];
+    next.reset();
+    if (!cyclic.has(name))
+      next.time = (i * 1.37 + stamp) % next.getClip().duration;
+    next.setEffectiveWeight(1).play();
+    if (current) acts[current].crossFadeTo(next, fade, false);
+    current = name;
+  }
+  // Fingers closed around a handle. Biped fingers bend about their own z.
+  const curl = {};
+  for (const n in bones) {
+    const m = /^[LR]_Finger([0-4])/.exec(n);
+    if (m)
+      curl[n] = bones[n].quaternion
+        .clone()
+        .multiply(
+          new T.Quaternion().setFromAxisAngle(
+            nodAxis,
+            m[1] === "0" ? 0.35 : 1.05,
+          ),
+        );
+  }
+  play("idle");
+  const spine = bones.Spine1 || bones.Spine,
+    posed = { rest: new T.Quaternion(), set: new T.Quaternion(0, 0, 0, 0) },
+    gait = { last: 0, rising: 0 };
+  const rate = 0.94 + ((i * 7) % 13) / 100;
   return {
     root,
     body,
-    animate(dt, moving, t, talking, pose, key, listener) {
-      const running = pose === "run",
-        asleep = pose === "sleep";
-      const sitting = pose === "sip" || pose === "movie" || pose === "read";
-      moving = moving || running;
-      book.visible = pose === "read";
-      shadow.visible = !(sitting || running || asleep);
-      body.position.x = pose === "sip" ? Math.sin(root.rotation.y) * 0.68 : 0;
-      body.position.z = running
-        ? 1.64
-        : pose === "movie"
-          ? -0.96
-          : pose === "read"
-            ? -1.12
-            : 0;
-      body.rotation.set(
-        asleep ? -Math.PI / 2 : running ? 0.12 : 0,
-        asleep ? Math.PI / 2 : 0,
+    bones,
+    tall,
+    info,
+    head: bones.Head,
+    // Put the back into it: bend forward, or twist from the waist.
+    lean(bend, twist = 0) {
+      if (!spine) return;
+      // Clips leave a still bone alone, so undo the last lean first.
+      if (spine.quaternion.equals(posed.set)) spine.quaternion.copy(posed.rest);
+      posed.rest.copy(spine.quaternion);
+      spine.parent.getWorldQuaternion(q).invert();
+      v.set(0, 1, 0).applyQuaternion(q);
+      w.set(
+        -Math.cos(root.rotation.y),
         0,
-        "YXZ",
-      );
-      cup.visible = pose === "sip" && key === "coffee";
-      weights.forEach((m) => (m.visible = pose === "lift"));
-      stride = T.MathUtils.damp(stride, moving ? 1 : 0, 10, dt);
-      phase += dt * (running ? 12 : 8.3) * stride;
-      body.position.y =
-        (asleep
-          ? 1.09
-          : running
-            ? 0.24
-            : pose === "read"
-              ? -0.068
-              : sitting
-                ? -0.22
-                : 0.01) +
-        0.046 * Math.abs(Math.cos(phase)) * stride +
-        0.008 * Math.sin(t * 2 + i);
-      if (asleep) {
-        body.position.x = 0.57;
-        body.position.z = 2.31;
-      }
-      quilt.visible = asleep;
-      eyes.visible = !asleep || !!listener;
-      lids.visible = !eyes.visible;
-      let look = Math.sin(t * 1.4 + i) * 0.16;
-      if (listener && !asleep) {
-        body.worldToLocal(gaze.set(listener[0], 1.6, listener[1]));
-        look = T.MathUtils.clamp(Math.atan2(gaze.x, gaze.z), -1.25, 1.25);
-      }
-      head.rotation.y = T.MathUtils.damp(head.rotation.y, look, 9, dt || 0.016);
-      head.rotation.x =
-        0.026 * Math.sin(t * 2) + (talking ? 0.1 * Math.sin(t * 8) : 0);
-      for (let j = 0; j < 2; j++) {
-        const angle = phase + j * Math.PI;
-        legs[j].rotation.x = stride * (Math.sin(angle) * 0.62 - 0.12);
-        knees[j].rotation.x =
-          stride * (0.22 + 0.54 * Math.max(0, Math.cos(angle)));
-        arms[j].rotation.x =
-          -Math.sin(angle) * 0.49 * stride -
-          (talking && j ? 0.83 + Math.sin(t * 4) * 0.19 : 0);
-        if (sitting) {
-          legs[j].rotation.x = -1.52;
-          knees[j].rotation.x = 1.55;
-          arms[j].rotation.x = pose === "read" ? -1.04 : -0.56;
-          if (pose === "sip" && j) {
-            arms[j].rotation.x =
-              -0.97 - 0.91 * Math.pow(Math.max(0, Math.cos(t * 1.4 + i)), 3);
-            cup.rotation.x = -arms[j].rotation.x;
-          }
-        }
-        if (pose === "serve")
-          arms[j].rotation.x = -0.86 + 0.42 * Math.sin(t * 3 + j * 2);
-        if (pose === "lift")
-          arms[j].rotation.x = -1.1 + 0.99 * Math.sin(t * 2 + j * Math.PI);
-        if (running) arms[j].rotation.x -= 0.65;
-      }
+        Math.sin(root.rotation.y),
+      ).applyQuaternion(q);
+      spine.quaternion.premultiply(q.setFromAxisAngle(w, -bend));
+      spine.quaternion.premultiply(q.setFromAxisAngle(v, twist));
+      posed.set.copy(spine.quaternion);
     },
+    // True at the moment a foot comes down: the legs are widest apart then.
+    footfall() {
+      if (!bones.L_Foot || !bones.R_Foot) return false;
+      bones.L_Foot.getWorldPosition(v);
+      bones.R_Foot.getWorldPosition(w);
+      const a = root.rotation.y,
+        apart = Math.abs((v.x - w.x) * Math.sin(a) + (v.z - w.z) * Math.cos(a)),
+        rising = apart > gait.last,
+        down = gait.rising && !rising && apart > 0.14;
+      gait.rising = rising;
+      gait.last = apart;
+      return down;
+    },
+    // Hold a paddle and brace against the boat. Call after `animate`.
+    brace({ hands, feet, elbows, knees, toes }) {
+      ["L", "R"].forEach((s, j) => {
+        if (hands) {
+          reach(
+            bones[s + "_UpperArm"],
+            bones[s + "_Forearm"],
+            bones[s + "_Hand"],
+            // The wrist stops a palm short of what the fingers close around.
+            bones[s + "_UpperArm"]
+              .getWorldPosition(v)
+              .sub(hands[j])
+              .setLength(0.085)
+              .add(hands[j]),
+            elbows,
+          );
+          const hand = bones[s + "_Hand"];
+          swing(
+            hand,
+            bones[s + "_Finger2"]
+              .getWorldPosition(v)
+              .clone()
+              .sub(hand.getWorldPosition(w)),
+            hands[j].clone().sub(w),
+          );
+          for (const n in curl)
+            if (n.startsWith(s + "_Finger")) bones[n].quaternion.copy(curl[n]);
+        }
+        if (!feet) return;
+        reach(
+          bones[s + "_Thigh"],
+          bones[s + "_Calf"],
+          bones[s + "_Foot"],
+          feet[j],
+          knees,
+        );
+        const foot = bones[s + "_Foot"],
+          toe = bones[s + "_Toe0"];
+        if (toes && toe)
+          swing(
+            foot,
+            toe.getWorldPosition(v).clone().sub(foot.getWorldPosition(w)),
+            toes.clone(),
+          );
+      });
+    },
+    // `detail` 0 updates every frame; larger numbers skip frames far away.
+    animate(
+      dt,
+      {
+        speed,
+        pose,
+        talking,
+        listening,
+        gaze,
+        seated = false,
+        detail = 0,
+        warp = 1,
+      },
+    ) {
+      stamp += dt;
+      due += dt;
+      const asleep = pose === "sleep";
+      let clip = "idle",
+        pace = rate;
+      if (speed > 0.15) {
+        const child = tall < 1.45 ? 0.78 : 1;
+        if (speed / child > 2.7) {
+          clip = "run";
+          pace = Math.min(1.9, speed / (3.6 * child));
+        } else {
+          clip = "walk";
+          pace = Math.max(0.55, speed / (1.42 * child * info.size));
+        }
+      } else if (pose === "run") {
+        clip = "run";
+        pace = 0.86;
+      } else if (seated && !asleep) clip = pose === "sit" ? "sit" : "table";
+      else if (talking) clip = i % 2 ? "talk" : "talk2";
+      else if (listening) clip = "listen";
+      else if (pose === "drink") clip = "drink";
+      else if (pose === "read") clip = "read";
+      else if (pose === "talk") clip = "talk";
+      else if (pose === "bench" || pose === "look") clip = pose;
+      else if (pose === "work") clip = "bench";
+      else if (pose === "stretch") clip = "wave";
+      else if (!asleep && stamp % 47 > 41 + (i % 4)) clip = "look";
+      play(clip);
+      cup.visible = seated && pose === "drink";
+      book.visible = seated && pose === "read";
+      body.rotation.x = asleep ? -PI / 2 : 0;
+      body.position.y = 0;
+      body.position.z = asleep ? tall * 0.5 : 0;
+      if (due < detail) return;
+      acts[clip].timeScale = pace;
+      mixer.update(due * (speed > 0.15 ? 1 : Math.min(1.5, warp)));
+      const step = due;
+      due = 0;
+      if (detail > 0.05) return;
+      if (asleep) {
+        for (const n of ["L_UpperArm", "R_UpperArm"]) bones[n]?.updateMatrix();
+      }
+      // Faces: blinking, speech, and eyes that follow whoever is near.
+      blink -= step;
+      if (blink < 0) blink = 2 + Math.random() * 4;
+      const shut = asleep
+        ? 1
+        : blink < 0.14
+          ? Math.sin((blink / 0.14) * PI)
+          : 0;
+      lids.forEach((l, j) => {
+        l.position.copy(lidRest[j]);
+        l.position.x -= shut * 1.05;
+      });
+      if (jaw) {
+        const open = talking
+          ? 0.05 +
+            0.11 * Math.abs(Math.sin(stamp * 9.5) * Math.sin(stamp * 5.3 + 1))
+          : 0;
+        jaw.quaternion
+          .copy(jawRest)
+          .multiply(q.setFromAxisAngle(nodAxis, open));
+      }
+      let turn = 0,
+        tilt = 0;
+      if (gaze && !asleep && bones.Head) {
+        bones.Head.getWorldPosition(v);
+        w.copy(gaze).sub(v);
+        const flat = Math.hypot(w.x, w.z);
+        turn = Math.atan2(w.x, w.z) - root.rotation.y;
+        turn = ((((turn + PI) % (2 * PI)) + 2 * PI) % (2 * PI)) - PI;
+        turn = Math.abs(turn) > 1.9 ? 0 : T.MathUtils.clamp(turn, -1.05, 1.05);
+        tilt = T.MathUtils.clamp(Math.atan2(w.y, flat), -0.45, 0.45);
+      }
+      look = T.MathUtils.damp(look, turn, 5, step);
+      nod = T.MathUtils.damp(nod, tilt, 5, step);
+      if (Math.abs(look) + Math.abs(nod) > 0.01)
+        for (const [n, part] of [
+          ["Neck", 0.4],
+          ["Head", 0.6],
+        ]) {
+          const b = bones[n];
+          if (!b) continue;
+          // Turn about the world's vertical, expressed in the parent's frame.
+          b.parent.getWorldQuaternion(q).invert();
+          v.set(0, 1, 0).applyQuaternion(q);
+          w.set(
+            -Math.cos(root.rotation.y),
+            0,
+            Math.sin(root.rotation.y),
+          ).applyQuaternion(q);
+          b.quaternion.premultiply(q.setFromAxisAngle(w, nod * part));
+          b.quaternion.premultiply(q.setFromAxisAngle(v, look * part));
+        }
+    },
+    acts,
+    play,
+    mixer,
   };
+}
+export async function loadPeople(progress) {
+  motions = await loadMotions();
+  let done = 0;
+  return Promise.all(
+    folk.map(async (_, i) => {
+      const p = await makePerson(i);
+      progress?.(++done / folk.length);
+      return p;
+    }),
+  );
+}
+// Head-and-shoulders photographs for the interface.
+export function portraits(renderer, people, env) {
+  const px = 176,
+    target = new T.WebGLRenderTarget(px, px, { samples: 4 }),
+    scene = new T.Scene(),
+    cam = new T.PerspectiveCamera(20, 1, 0.1, 20),
+    buf = new Uint8Array(px * px * 4),
+    canvas = document.createElement("canvas"),
+    g = canvas.getContext("2d");
+  canvas.width = canvas.height = px;
+  scene.environment = env;
+  scene.environmentIntensity = 0.4;
+  const key = new T.DirectionalLight(0xfff0dd, 1.45);
+  key.position.set(-1.5, 2.2, 2.6);
+  scene.add(key, new T.HemisphereLight(0xdfe9f5, 0x8a7d6c, 0.6));
+  target.texture.colorSpace = T.SRGBColorSpace;
+  const out = people.map((p, i) => {
+    const parent = p.root.parent;
+    p.root.position.set(0, 0, 0);
+    p.root.rotation.set(0, 0, 0);
+    scene.add(p.root);
+    scene.background = new T.Color(
+      [0xc6d3da, 0xd6d0c2, 0xc3cfc2, 0xd2cbd0][i % 4],
+    );
+    p.mixer.update(0.01);
+    p.root.updateMatrixWorld(true);
+    p.head.getWorldPosition(v);
+    p.bones.REye.getWorldPosition(w)
+      .add(p.bones.LEye.getWorldPosition(new T.Vector3()))
+      .multiplyScalar(0.5);
+    const a = Math.atan2(w.x - v.x, w.z - v.z) + (i % 2 ? 0.22 : -0.22),
+      far = p.tall < 1.5 ? 1.12 : 1.2;
+    cam.position.set(
+      v.x + Math.sin(a) * far,
+      w.y + 0.05,
+      v.z + Math.cos(a) * far,
+    );
+    cam.lookAt(v.x, v.y + 0.03, v.z);
+    key.position.set(Math.sin(a - 0.7), 0.9, Math.cos(a - 0.7));
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(scene, cam);
+    renderer.readRenderTargetPixels(target, 0, 0, px, px, buf);
+    const img = g.createImageData(px, px);
+    for (let y = 0; y < px; y++)
+      img.data.set(
+        buf.subarray((px - 1 - y) * px * 4, (px - y) * px * 4),
+        y * px * 4,
+      );
+    g.putImageData(img, 0, 0);
+    scene.remove(p.root);
+    parent?.add(p.root);
+    return canvas.toDataURL("image/webp", 0.86);
+  });
+  renderer.setRenderTarget(null);
+  target.dispose();
+  return out;
 }

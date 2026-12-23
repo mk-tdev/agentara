@@ -1,5 +1,7 @@
 import { build } from "esbuild";
-import { copyFile } from "node:fs/promises";
+import { copyFile, rm } from "node:fs/promises";
+// dist holds nothing but build output.
+await rm("dist", { recursive: true, force: true });
 await build({
   entryPoints: ["src/main.jsx"],
   bundle: true,

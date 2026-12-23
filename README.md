@@ -1,36 +1,91 @@
 # Agentara
 
-Thirty residents and one visitor share a coastal town with eight districts. Every resident has a separate address, a workplace, a shift, favorite places and a personal goal.
+A small alpine town of fifty people, between a mountain and a lake. Residents range from 5 to over 80 years old. They live in 23 households, and each has a job or school, habits, a goal, and people who matter to them. You can watch from above or walk the streets yourself.
 
-The first version of Fountain Square upgrades automatically. Existing chats, memories and the visitor wallet keep their original identities. A server restart clears any OpenAI key entered through Settings.
+This version builds the town, its people and its daily life. The agentic part comes next. An early form of it (OpenAI conversation and planning) is available in Settings. [features.md](features.md) tracks what is built, what is next, and ideas for later.
 
-## Play locally
+## Run it
 
-Use Node 24 and npm. Run `npm ci` on a fresh checkout, then `npm run dev`. Open [Agentara](http://127.0.0.1:4173) in a WebGL 2 browser. The server binds to the local machine. Run one instance per database. The server rebuilds the browser app when starting. Run `npm run build` and refresh after browser-only edits.
+Use Node 24. Run `npm ci` on a fresh checkout, then `npm run dev`, and open http://127.0.0.1:4173 in a browser with WebGL 2. After editing browser code, run `npm run build` and reload.
 
-- Select a district label to move the camera there. When visiting, select a place or tap the inset map to walk across town. The green arrow shows your location and heading. The line shows the current leg of your route. Inside, the inset switches to a floor plan.
-- Drag to pan, right-drag or Shift-drag to rotate and tilt, and scroll to zoom toward the pointer. Arrow keys turn and tilt, Q and R turn, and + and − zoom. On a touch screen pinch to zoom and twist or slide two fingers to orbit. Click the wordmark to reset the camera. The clock controls pause and advance the town. Between midnight and 6:40 AM, observers can skip to 7 AM.
-- **Interiors** lists the residents currently inside Cove Coffee, Blue Marlin, West End Gym, the cinema and 30 homes. Select one as an observer to look inside. While visiting, select one to walk there and enter. Press **F** at the door to enter or leave, or use **Exit** from inside to walk back out.
-- Search Residents by name, occupation or address. Select a home or workplace from a profile to find it. **Today** opens recent history and encounter counts. **Follow** tracks their walk.
-- Choose **Enter town** for first person. Drag to look around and use WASD to walk relative to your view, or tap the ground. **V** switches between first person and orbit. Press **E** near a resident or click a resident to approach automatically. Type a message or use the microphone. **Invite for a walk** starts a shared outing. Escape closes the conversation.
-- Open **Businesses** and choose a destination. Walk to the entrance or inside and open its nearby action to buy from the counter. Visitors start with $30 in simulated money. Residents earn $25 once per working day. The gym sells a seven-day membership. The cinema and museum sell day passes. Existing passes let you check in again without a second charge.
-- Closing the last tab saves and suspends the town. Everyone using the same server shares the same visitor. Local history, transcripts and sales persist under `.data/`. For an independent town set `TOWN_DIR` to a different directory.
+## Getting around
 
-## Conversation and planning
+|                 | From above                             | On foot                                |
+| --------------- | -------------------------------------- | -------------------------------------- |
+| Move            | W A S D or arrows, right-drag to slide | W A S D or arrows, or click the ground |
+| Look            | Drag, in any direction                 | Drag                                   |
+| Closer, farther | Scroll or pinch                        | Scroll, V for first person             |
+| Up, down        | E, Q                                   |                                        |
+| Faster          | Hold Shift                             | Hold Shift                             |
+| Go somewhere    | Double-click, the map, or a signpost   | The map, or Walk here on a place card  |
+| Doors, talking  | Look inside on a place card            | F for doors, E to talk                 |
 
-Without a key, residents choose destinations through routines and preferences. Offline replies are limited to topics such as names, work, goals, coffee and recent conversations.
+Escape steps back. Click a resident to meet them. **People** and **Places** list everyone and everywhere, and **News** shows what has been happening. Time can be paused or run at 2× and 4×.
 
-For unscripted replies, open the gear menu and enter an OpenAI API key. The server keeps a key entered there in memory until disconnected or restarted. Alternatively copy `.env.example` to `.env.local`, set `OPENAI_API_KEY` and restart. The default model is `gpt-6-luna`. Set `OPENAI_MODEL` to override it with a Responses API model supporting reasoning effort `none`.
+There are 17 shops and public buildings and 23 homes to enter, plus the square, park, playground, bandstand, beach, piers, farm, orchard, and the mountain. You start with $30 to spend at the counters.
 
-OpenAI requests use the supplied account and may incur charges. Dialogue sends the message, recent turns, selected memories and character context. The optional **AI planning** toggle allows up to 12 background decisions per real minute across town, with at least two minutes between calls for one resident. The simulation validates destinations and handles movement and purchases locally. Planning switches off after an API error.
+## Hiking
 
-Speech uses browser recognition and playback. In a compatible browser, allow microphone access and speak one turn at a time. The interim transcript appears in the text field. Your browser may send audio to its speech recognition provider. Typed messages work without microphone permission.
+Two marked trails start behind the church. Open **Trails** for the elevation profile, checkpoints, and who is up there.
 
-## Implementation and scope
+- **Summit Trail** (strenuous, about 1 km each way): Forest Clearing, Valley Lookout, Eagle Rock, Heron Hut, and Heron Peak at 338 m above the lake. It takes a resident about four hours up.
+- **Silver Falls Loop** (moderate, about 500 m): up to the falls and back past the lookout.
 
-- Three.js geometry, articulated residents, procedural textures, animated water, and a React HUD. The playable space includes streets, bridges, parks, beaches and piers. The 34 furnished interiors are separate scenes connected to the streets at their entrances. Residents travel to workstations, seats, exercise equipment and beds. The remaining businesses operate at street counters. Passes and purchases are separate from entering the room. Vehicles are stationary.
-- Node simulation with server-sent events. The server maintains routes, collision checks, work routines, encounter counts and individual memories. Shared floor plans define walls, furniture, doors and navigation for both people and visitors. The clock advances while a tab is connected. Lighting stays in daytime for this version.
-- PGlite embedded PostgreSQL stores the town, wallets, stock, chat history and receipts. Twelve businesses share an in-process MCP server with transactional purchase tools. Shop counters are always available and stock replenishes at midnight. Shift pay is a simulation credit, separate from business revenue.
-- Run `npm test` to check walkability, paired movement, proximity, restart persistence, transactions, and the OpenAI interface with mocked responses.
+Reach a checkpoint on foot to collect its stamp. Walking the whole way takes about six minutes in real time, less with Shift held. Automatic walks also speed up with the clock at 2× and 4×.
 
-See the [original design proposal](concept/design.md) for the longer-term plan and concept artwork. The artwork predates the name Agentara.
+Residents hike too. They only set out if they can be home before dark, and small children go no farther than the falls. `src/hikes.js` holds the trail facts (distance, climb, time, whether a hike is feasible), and the AI planner already receives them.
+
+## Ferry and visitors
+
+The lake ferry docks at 9:50 AM, 1:20 PM and 5:40 PM, and leaves again half an hour or so later. Open **Town Pier** for the timetable, or follow a passenger to watch the crossing from the deck.
+
+Twelve travelers come and go in six parties, each on its own rhythm. Some stay for the day, some take a room at the Heron Inn, and hikers sleep in the bunks at Heron Hut. They walk, eat, shop and talk like anyone else, and head for the pier in time for their boat. Anyone who misses it gets a room at the inn and takes the next one.
+
+- `src/crossing.js` is the timetable and the route. The boat's position follows from the town clock.
+- `src/tourists.js` is the cast: who comes, how often, and what they want to see.
+- `server/tourists.mjs` runs their visits. `src/ferry.js` draws the boat.
+
+## Winding down
+
+Walking around, a prompt appears whenever there is something restful to do.
+
+- **Sit (C).** Benches, café chairs, pier edges, pews, cinema seats, the sofas, the hut's long table. The hut's bunks are for lying down. Press C again, or walk off, to get up.
+- **Kayaks and rowboats (F).** Two kayaks and a rowboat wait at the Boathouse Dock, one of each at the swimming pier. W paddles, A and D steer, S slows, Shift pulls harder. The whole lake is open. Come close to a shore or pier to step off. Boats left behind return on their own.
+- **The ferry (F).** Board while it is docked, walk the deck, or sit at the stern. At the far shore, wait for the return sailing or take the launch straight back.
+- **Fishing (F).** Walk to the end of the Fishing Pier, or sit on the edge of any pier with open water in front, and cast a line. When the float dips, press F to pull. Every fish goes back. The Fishing Pier's card keeps your record.
+- **The campfire (C).** Lit on the shore below Lakeside Park from 6:30 to 11:30 PM. Neighbors drift over and there is always a log free for you.
+- **Rowing with a neighbor.** Talk to an adult and choose Go rowing. You walk to the nearest rowboat together, and they come ashore when you do.
+- **Alligator Cove.** Two alligators live in the reeds past the east end of the promenade. They slide into the water or sink out of sight if you come close, and never harm anyone.
+- **Quiet.** After six seconds of rest or paddling the controls and labels fade. Move the mouse to bring them back.
+- **Sound.** Birds, crickets, frogs, an owl, distant dogs and the alligators are field recordings. Wind, water, splashes, footsteps, doors, the ferry and fire are generated in the browser. `src/sound.js` mixes them by place and time of day. The speaker button turns them off.
+
+`src/seats.js` and `src/water.js` hold the shared rules, `server/leisure.mjs` applies them, and `src/craft.js` draws and handles the boats. `src/gatherings.js` holds the campfire and fishing rules, `src/angling.js` and `src/campfire.js` draw them, and `src/wildlife.js` is the fish, reeds and alligators.
+
+- **Water that reacts.** `src/stir.js` simulates a 40 m patch of lake around you. Anything that touches the water calls `touch`, `hull` or `splash`, and `src/landscape.js` draws the result. For a sound, call `cue` from `src/sound.js`.
+
+## Conversation
+
+Without an API key, residents answer with short scripted replies based on their own record and what you have told them. For open conversation, add an OpenAI key in Settings. It stays in server memory until the server stops. You can also copy `.env.example` to `.env.local` and set `OPENAI_API_KEY`. `OPENAI_MODEL` changes the model. Messages and character details are then sent to OpenAI and billed to that account. Voice input uses your browser's speech recognition, which may send audio to its provider.
+
+## How it is built
+
+- `src/town.js`, `src/terrain.js`, `src/nature.js` and `src/rooms.js` describe the streets, ground, trees and floor plans. The server and the browser share them, so what you see is what people walk on.
+- `src/trails.js` is the line of each trail. The ground is cut to fit it, so moving a point moves the path.
+- `src/residents.js` holds the fifty residents. Edit it to change who lives here.
+- `src/landscape.js`, `src/buildings.js`, `src/props.js`, `src/mountain.js`, `src/interiors.js`, `src/people.js` and `src/sky.js` draw the town. `src/scene.js` ties them together with the camera and controls.
+- `server/` runs the simulation, the PGlite database and the shop counters (an in-process MCP server).
+- The town saves to `.data-lakeside/` and pauses when the last tab closes. Set `TOWN_DIR` for a separate town. The earlier coastal town's save in `.data/` is left untouched.
+- `npm test` checks routes, doors, seats, two simulated days, conversation, purchases and saving.
+
+## Credits
+
+- People, animals and motion: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT
+- Surfaces: [Poly Haven](https://polyhaven.com), CC0
+- Trees: [EZ-Tree](https://github.com/dgreenheck/ez-tree), MIT
+- Birds, crickets, frogs and alligator: [US National Park Service](https://www.nps.gov/subjects/sound/gallery.htm) sound galleries, public domain. Dawn chorus and vireo by Jennifer Jerrett, frogs by Neal Herbert
+- Dogs: Piotrek Zyla, [937](https://archive.org/details/aporee_60406_69378), [1183](https://archive.org/details/aporee_64630_74637) and [-194](https://archive.org/details/aporee_54167_61923), public domain
+- Type: Overpass, SIL Open Font License
+
+The MIT notices are in [assets/LICENSES.md](assets/LICENSES.md). `tools/build-assets.mjs` converts the original downloads into `assets/`.
+
+See the [original design proposal](concept/design.md) for the longer-term plan. Its artwork predates this town.

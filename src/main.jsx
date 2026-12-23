@@ -1,48 +1,50 @@
-import { rooms, doors, nearPerson, doorNear, counter } from "./rooms.js";
+import {
+  rooms,
+  nearPerson,
+  doorNear,
+  counter,
+  location,
+  about,
+  reachable,
+} from "./rooms.js";
 import { products } from "./town.js";
+import { places } from "./places.js";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Users,
-  Sunrise,
-  Eye,
-  Building2,
-  RotateCw,
-  RotateCcw,
-  Sun,
+  MapPin,
+  Newspaper,
+  Settings,
+  X,
   Pause,
   Play,
-  FastForward,
   Footprints,
   DoorOpen,
-  X,
-  Smile,
-  Wallet,
-  Target,
-  LocateFixed,
   Mic,
   MicOff,
-  Map,
-  Store,
-  Settings,
-  Plus,
-  Minus,
   Send,
   Volume2,
   VolumeX,
-  Coffee,
-  Flower2,
-  Clapperboard,
+  Plus,
+  Minus,
+  Compass,
+  ChevronLeft,
   ChevronRight,
-  History,
-  MapPin,
-  Move,
-  Check,
+  Map as MapIcon,
+  Mountain,
 } from "lucide-react";
 import { MapInset } from "./MapInset.jsx";
+import { seatNear } from "./seats.js";
+import { boatNear, landfall, fleet } from "./water.js";
+import { castFrom } from "./gatherings.js";
+import { sound, setSound, wake } from "./sound.js";
 import { start } from "./scene.js";
+import { Trails, isCheckpoint } from "./Trails.jsx";
+import { elevation } from "./hikes.js";
+import { ferryAt, nextBoat, boats, ashore, toWorld } from "./crossing.js";
 import {
-  profiles,
+  folk,
   visitorId,
   first,
   clock,
@@ -50,16 +52,16 @@ import {
   spots,
   distance,
 } from "./map.js";
-import "@fontsource-variable/inter/index.css";
+import "@fontsource-variable/overpass/index.css";
 import "./style.css";
-const world = { selected: null, labels: false };
-const app = createRoot(document.getElementById("ui"));
-const icons = [Flower2, Clapperboard, Coffee, Footprints];
+
+const world = { selected: null, labels: false, posts: true, avatars: [] };
+const splash = document.getElementById("loading");
 let toastId;
 function notify(text) {
-  world.notice(text);
+  world.notice?.(text);
   clearTimeout(toastId);
-  toastId = setTimeout(() => world.notice(""), 3700);
+  toastId = setTimeout(() => world.notice?.(""), 4200);
 }
 async function post(path, body) {
   const res = await fetch("/" + path, {
@@ -73,21 +75,40 @@ async function post(path, body) {
 }
 const action = (action, data = {}) =>
   post("action", { action, ...data }).catch((e) => notify(e.message));
-const avatar = (i) => <img className="avatar" src={world.avatars[i]} alt="" />;
-const Icon = ({ label, icon: I, click, active = false }) => (
+// Position reports never queue up. If one is in flight, only the newest waits.
+let inFlight = false,
+  waiting = null;
+world.send = async (name, data) => {
+  if (inFlight) return (waiting = [name, data]);
+  inFlight = true;
+  await post("action", { action: name, ...data }).catch(() => {});
+  inFlight = false;
+  if (waiting) {
+    const next = waiting;
+    waiting = null;
+    world.send(...next);
+  }
+};
+const Face = ({ i, size = "" }) => (
+  <img className={"face " + size} src={world.avatars[i]} alt="" />
+);
+const Icon = ({ label, icon: I, click, active = false, ...rest }) => (
   <button
     type="button"
     title={label}
     aria-label={label}
-    className={"icon " + (active ? "active" : "")}
+    aria-pressed={active || undefined}
+    className={"icon" + (active ? " active" : "")}
     onClick={click}
+    {...rest}
   >
-    <I />
+    <I size={19} />
   </button>
 );
-const closeButton = (fn) => <Icon label="Close" icon={X} click={fn} />;
-const stamp = (t) => clock(t).split(" ")[0];
-function Chat({ i, close, ai, settings }) {
+const day = (t) => 1 + Math.floor(t / 1440);
+const place = (k) => places[k].title;
+
+function Chat({ i, close, ai, settings, adrift }) {
   const [messages, setMessages] = useState([]),
     [input, edit] = useState(""),
     [waiting, wait] = useState(false),
@@ -99,6 +120,7 @@ function Chat({ i, close, ai, settings }) {
     alive = useRef(true),
     mode = useRef(false);
   useEffect(() => {
+    alive.current = true;
     post("history", { i })
       .then((rows) => setMessages((old) => (old.length ? old : rows)))
       .catch((e) => notify(e.message));
@@ -124,32 +146,40 @@ function Chat({ i, close, ai, settings }) {
       const { reply } = await post("chat", { i, message });
       if (!alive.current) return;
       setMessages((old) => [...old.slice(0, -1), { message, reply }]);
+      // Lips move for about as long as the reply takes to say.
       world.speaking = true;
-      setTimeout(() => (world.speaking = false), 2800);
+      const done = () => alive.current && (world.speaking = false);
       if (mode.current && window.speechSynthesis) {
-        const utterance = new SpeechSynthesisUtterance(reply);
-        utterance.pitch = [1.12, 0.83, 1.05][i % 3];
-        window.speechSynthesis.speak(utterance);
-      }
+        const u = new SpeechSynthesisUtterance(reply),
+          p = folk[i];
+        u.pitch = p.child
+          ? 1.6
+          : ["woman", "girl"].includes(p.gender)
+            ? 1.15
+            : 0.85;
+        u.rate = p.age > 70 ? 0.88 : 1;
+        u.onend = u.onerror = done;
+        window.speechSynthesis.speak(u);
+      } else setTimeout(done, Math.min(9000, 900 + reply.length * 55));
     } catch (e) {
       notify(e.message);
+      if (!alive.current) return;
       edit(message);
       setMessages((old) => old.slice(0, -1));
     } finally {
-      wait(false);
-      field.current?.focus();
+      if (alive.current) {
+        wait(false);
+        field.current?.focus();
+      }
     }
   }
   function record() {
     if (waiting) return;
-    if (listening) {
-      mic.current.stop();
-      return;
-    }
+    if (listening) return mic.current.stop();
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Speech)
       return notify(
-        "Voice input needs a browser with speech recognition. You can type below.",
+        "This browser has no speech recognition. You can type instead.",
       );
     window.speechSynthesis?.cancel();
     enable(true);
@@ -165,60 +195,52 @@ function Chat({ i, close, ai, settings }) {
     r.onend = () => listen(false);
     r.onerror = (e) => {
       if (e.error !== "aborted")
-        notify("Microphone problem (" + e.error + "). You can still type.");
+        notify(
+          "The microphone stopped (" + e.error + "). You can type instead.",
+        );
     };
     r.start();
     listen(true);
   }
   return (
-    <section className="panel chat">
+    <section
+      className="panel side chat"
+      aria-label={"Talking with " + folk[i].name}
+    >
       <header>
-        {avatar(i)}
+        <Face i={i} />
         <div>
-          <b>{profiles[i].name}</b>
+          <h2>{folk[i].name}</h2>
           <small>
-            {ai ? (
-              "OpenAI · Live conversation"
-            ) : (
-              <button onClick={settings}>
-                Offline demo · Connect OpenAI <ChevronRight size={13} />
-              </button>
-            )}
+            {folk[i].tourist ? "Visiting from " + folk[i].from : folk[i].job}
           </small>
         </div>
         <Icon
-          label={voice ? "Mute replies" : "Speak replies"}
+          label={voice ? "Mute replies" : "Read replies aloud"}
           icon={voice ? Volume2 : VolumeX}
+          active={voice}
           click={() => {
             mode.current = !voice;
             enable(!voice);
             window.speechSynthesis?.cancel();
           }}
         />
-        {closeButton(close)}
+        <Icon label="End conversation" icon={X} click={close} />
       </header>
       <div className="transcript" ref={transcript} aria-live="polite">
         {!messages.length && (
-          <p>
-            You're standing with {first(i)}. Say hello or ask about their day.
+          <p className="quiet">
+            {first(i)} has stopped to talk. Say hello, or ask about their day.
           </p>
         )}
         {messages.map(({ message, reply }, j) => (
           <React.Fragment key={j}>
-            <div className="bubble mine">{message}</div>
-            {reply && <div className="bubble">{reply}</div>}
+            <p className="mine">{message}</p>
+            {reply && <p className="theirs">{reply}</p>}
           </React.Fragment>
         ))}
-        {waiting && <small>{first(i)} is thinking…</small>}
+        {waiting && <p className="quiet">{first(i)} is thinking…</p>}
       </div>
-      <button
-        className="walkInvite"
-        onClick={() => action("invite", { i })}
-        disabled={waiting}
-      >
-        <Footprints size={16} />
-        Invite for a walk
-      </button>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -229,871 +251,1043 @@ function Chat({ i, close, ai, settings }) {
           icon={listening ? MicOff : Mic}
           active={listening}
           label={listening ? "Stop listening" : "Speak"}
-          click={(e) => {
-            e.preventDefault();
-            record();
-          }}
+          click={record}
         />
         <input
           ref={field}
           autoFocus={innerWidth > 650}
-          aria-label="Message"
-          placeholder={listening ? "Listening…" : "Say something…"}
+          aria-label={"Message to " + first(i)}
+          placeholder={listening ? "Listening…" : "Write to " + first(i)}
           maxLength="600"
           value={input}
           onChange={(e) => edit(e.target.value)}
         />
         <button
-          className="icon mint"
+          className="icon way"
           disabled={!input.trim() || waiting}
           aria-label="Send"
         >
-          <Send size={19} />
+          <Send size={18} />
         </button>
       </form>
+      <footer>
+        <button
+          onClick={() => action("invite", { i })}
+          disabled={waiting || adrift}
+        >
+          Take a walk
+        </button>
+        {!folk[i].minor && (
+          <button
+            onClick={() => action("row", { i })}
+            disabled={waiting || adrift}
+          >
+            Go rowing
+          </button>
+        )}
+        {!ai && (
+          <button className="link" onClick={settings}>
+            Scripted replies
+          </button>
+        )}
+      </footer>
     </section>
   );
 }
-function Timeline({ s, i, full = false }) {
-  const log =
-    i == null
-      ? s.events
-      : s.people[i].log.filter(
-          (e) => full || Math.floor(e.t / 1440) === Math.floor(s.time / 1440),
-        );
+function News({ s, i, count = 40 }) {
+  const list = i == null ? s.events : s.people[i].log;
   return (
-    <div className="timeline">
-      {log.slice(0, full ? 40 : 3).map(({ text, i: id, t }, j) => {
-        const I = icons[id] || MapPin;
-        return (
-          <div key={j} className="entry">
-            {i == null ? (
-              <I size={16} className={"color" + (id % 4)} />
+    <ol className="news">
+      {list.slice(0, count).map(({ text, i: id, t }, j) => (
+        <li key={j}>
+          <time>
+            {day(t) !== day(s.time) ? "Day " + day(t) + ", " : ""}
+            {clock(t)}
+          </time>
+          <span>
+            {i == null && id == null ? (
+              text
+            ) : i == null ? (
+              <>
+                <button className="link" onClick={() => world.open(id)}>
+                  {first(id)}
+                </button>{" "}
+                {text.charAt(0).toLowerCase() + text.slice(1)}
+              </>
             ) : (
-              <span className="dot" />
+              text
             )}
-            <time>
-              {Math.floor(t / 1440) !== Math.floor(s.time / 1440)
-                ? "D" + (1 + Math.floor(t / 1440)) + " "
-                : ""}
-              {stamp(t)}
-            </time>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+const Person = ({ i, note, s }) => (
+  <button className="row" onClick={() => world.open(i)}>
+    <Face i={i} />
+    <span>
+      <b>{folk[i].name}</b>
+      <small>{note ?? s.people[i].status}</small>
+    </span>
+    <em>{folk[i].age}</em>
+  </button>
+);
+function Resident({ s, i, following, follow, talk, back }) {
+  const p = s.people[i],
+    q = folk[i],
+    [all, more] = useState(false);
+  const known = p.links[visitorId];
+  return (
+    <section className="panel side" aria-label={q.name}>
+      <header className="tall">
+        <Icon label="Back" icon={ChevronLeft} click={back} />
+        <Icon label="Close" icon={X} click={() => world.open(null)} />
+      </header>
+      <div className="who">
+        <Face i={i} size="big" />
+        <div>
+          <h2>{q.name}</h2>
+          <p>
+            {q.age}, {q.job.charAt(0).toLowerCase() + q.job.slice(1)}
+            {q.tourist && " from " + q.from}
+          </p>
+          <p className="now">{p.status}</p>
+        </div>
+      </div>
+      <div className="actions">
+        <button
+          className="way"
+          disabled={!reachable(p)}
+          onClick={() => talk(i)}
+        >
+          Talk to {first(i)}
+        </button>
+        <button
+          aria-pressed={following}
+          disabled={p.room === "away"}
+          onClick={follow}
+        >
+          {following ? "Stop following" : "Follow"}
+        </button>
+      </div>
+      <div className="scroll">
+        <p className="story">{q.story}</p>
+        <dl>
+          <dt>Wants to</dt>
+          <dd>{q.goal.charAt(0).toLowerCase() + q.goal.slice(1)}</dd>
+          <dt>Mood</dt>
+          <dd>{q.mood.toLowerCase()}</dd>
+          <dt>Speaks</dt>
+          <dd>{q.voice.charAt(0).toLowerCase() + q.voice.slice(1)}</dd>
+          {q.work && (
+            <>
+              <dt>{q.minor ? "School" : "Works at"}</dt>
+              <dd>
+                <button
+                  className="link"
+                  onClick={() => world.visitDoor(q.work)}
+                >
+                  {place(q.work)}
+                </button>
+              </dd>
+            </>
+          )}
+          {!q.tourist ? (
+            <>
+              <dt>Lives at</dt>
+              <dd>
+                <button
+                  className="link"
+                  onClick={() => world.visitDoor(q.home)}
+                >
+                  {place(q.home)}
+                </button>
+              </dd>
+            </>
+          ) : (
+            p.until && (
+              <>
+                {(p.lodge || q.home) !== "pier" && (
+                  <>
+                    <dt>Sleeps at</dt>
+                    <dd>
+                      <button
+                        className="link"
+                        onClick={() => world.visitDoor(p.lodge || q.home)}
+                      >
+                        {place(p.lodge || q.home)}
+                      </button>
+                    </dd>
+                  </>
+                )}
+                <dt>Leaves</dt>
+                <dd>
+                  {day(p.until) !== day(s.time) && "day " + day(p.until) + ", "}
+                  {clock(p.until)} ferry
+                </dd>
+              </>
+            )
+          )}
+          <dt>Carries</dt>
+          <dd>{money(s.wallets[i])}</dd>
+          {known > 0 && (
+            <>
+              <dt>You two</dt>
+              <dd>
+                have talked {known} {known === 1 ? "time" : "times"}
+              </dd>
+            </>
+          )}
+        </dl>
+        {q.family.length > 0 && (
+          <>
+            <h3>{q.tourist ? "Traveling with" : "At home"}</h3>
+            {q.family.map((j) => (
+              <Person key={j} i={j} s={s} />
+            ))}
+          </>
+        )}
+        {q.ties.length > 0 && (
+          <>
+            <h3>People who matter</h3>
+            {q.ties.map(({ i: j, note }) => (
+              <Person key={j} i={j} note={note} s={s} />
+            ))}
+          </>
+        )}
+        <h3>Lately</h3>
+        <News s={s} i={i} count={all ? 40 : 5} />
+        {p.log.length > 5 && (
+          <button className="link" onClick={() => more(!all)}>
+            {all ? "Show less" : "Show more"}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+function Timetable({ s }) {
+  const f = ferryAt(s.time),
+    aboard = s.people.filter((p) => p.room === "ferry").length,
+    riders = plural(aboard, "visitor", "visitors") + " aboard";
+  return (
+    <>
+      <h3>Lake ferry</h3>
+      <p>
+        {f.leg === "in"
+          ? `Docks at ${clock(f.arrive)}, ${riders}.`
+          : f.leg === "here"
+            ? `At the pier until ${clock(f.leave)}.`
+            : f.leg === "out"
+              ? `On its way back over, ${riders}.`
+              : `Next boat docks at ${clock(nextBoat(s.time))}.`}
+      </p>
+      <table className="times">
+        <thead>
+          <tr>
+            <th scope="col">Arrives</th>
+            <th scope="col">Leaves</th>
+          </tr>
+        </thead>
+        <tbody>
+          {boats.map((b) => (
+            <tr key={b.arrive}>
+              <td>{clock(b.arrive)}</td>
+              <td>{clock(b.leave)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button
+        className="link"
+        onClick={() => world.goto([ferryAt(s.time).x, ferryAt(s.time).z], 48)}
+      >
+        Look at the ferry
+      </button>
+    </>
+  );
+}
+// What the visitor has caught so far, biggest of each kind.
+function Catches({ list }) {
+  const kinds = [...new Set(list.map((c) => c.kind))];
+  return (
+    <>
+      <h3>Your catches</h3>
+      {!list.length ? (
+        <p>
+          Nothing yet. Walk to the end of the pier and cast a line. Dawn and
+          dusk are best.
+        </p>
+      ) : (
+        <table className="times">
+          <thead>
+            <tr>
+              <th scope="col">Fish</th>
+              <th scope="col">Biggest</th>
+              <th scope="col">Caught</th>
+            </tr>
+          </thead>
+          <tbody>
+            {kinds.map((k) => {
+              const all = list.filter((c) => c.kind === k);
+              return (
+                <tr key={k}>
+                  <td>{k.replace(/^\w/, (c) => c.toUpperCase())}</td>
+                  <td>{Math.max(...all.map((c) => c.cm))} cm</td>
+                  <td>{all.length}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+function Place({ s, k, inside, back, look, walk, buy, near }) {
+  const p = places[k],
+    here = about(s).flatMap(([q, i]) =>
+      (rooms[k] ? q.room === k : !q.room && distance(q.pos, spots[k]) < 14)
+        ? [i]
+        : [],
+    ),
+    item = k === "coffee" ? { item: "Latte", price: 450 } : products[k],
+    stock =
+      k === "coffee"
+        ? Math.min(s.cafe.milk, s.cafe.beans)
+        : s.vendors?.[k]?.remaining,
+    pass = s.vendors?.[k]?.expires > s.time;
+  return (
+    <section className="panel side" aria-label={p.title}>
+      <header className="tall">
+        <Icon label="Back" icon={ChevronLeft} click={back} />
+        <Icon label="Close" icon={X} click={() => world.open(null)} />
+      </header>
+      <h2>{p.title}</h2>
+      <p className="story">{p.about}</p>
+      {isCheckpoint(k) && (
+        <p className="quiet">
+          {elevation(k)} m above the lake
+          {s.stamps?.[k] != null &&
+            `. Stamped on day ${day(s.stamps[k])} at ${clock(s.stamps[k])}`}
+        </p>
+      )}
+      <div className="actions">
+        {rooms[k] && world.displayRoom !== k && !inside && (
+          <button className="way" onClick={() => look(k)}>
+            Look inside
+          </button>
+        )}
+        <button
+          className={inside && !near ? "way" : ""}
+          onClick={() => walk(k)}
+        >
+          Walk here
+        </button>
+      </div>
+      <div className="scroll">
+        {k === "pier" && <Timetable s={s} />}
+        {k === "jetty" && <Catches list={s.catches || []} />}
+        {item && (
+          <div className="offer">
             <span>
-              {i == null
-                ? first(id) + " " + text.charAt(0).toLowerCase() + text.slice(1)
-                : text}
+              <b>{item.item}</b>
+              <small>
+                {money(item.price)}
+                {stock != null && ", " + stock + " left today"}
+                {pass && ", your pass is valid"}
+              </small>
             </span>
+            <button disabled={!near} onClick={() => buy(k)}>
+              {pass ? "Check in" : "Buy"}
+            </button>
+            {!near && (
+              <small>
+                Go to the counter to buy. You have {money(s.wallets[visitorId])}
+                .
+              </small>
+            )}
           </div>
-        );
-      })}
+        )}
+        <h3>
+          {here.length
+            ? rooms[k]
+              ? "Inside now"
+              : "Here now"
+            : "Nobody is here right now"}
+        </h3>
+        {here.map((i) => (
+          <Person key={i} i={i} s={s} />
+        ))}
+      </div>
+    </section>
+  );
+}
+// A thumb pad for walking on touch screens.
+function Stick() {
+  const [at, move] = useState([0, 0]);
+  const set = (e) => {
+    const r = e.currentTarget.getBoundingClientRect(),
+      x = (e.clientX - r.left - r.width / 2) / (r.width / 2),
+      y = (e.clientY - r.top - r.height / 2) / (r.height / 2),
+      l = Math.max(1, Math.hypot(x, y));
+    world.stick = [x / l, y / l];
+    move(world.stick);
+  };
+  const end = () => {
+    world.stick = null;
+    move([0, 0]);
+  };
+  useEffect(() => () => (world.stick = null), []);
+  return (
+    <div
+      className="stick"
+      aria-hidden="true"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        set(e);
+      }}
+      onPointerMove={(e) => e.buttons && set(e)}
+      onPointerUp={end}
+      onPointerCancel={end}
+    >
+      <i style={{ transform: `translate(${at[0] * 34}px,${at[1] * 34}px)` }} />
     </div>
   );
 }
+const moves = new Set([
+  "w",
+  "a",
+  "s",
+  "d",
+  "q",
+  "e",
+  "shift",
+  "arrowup",
+  "arrowdown",
+  "arrowleft",
+  "arrowright",
+]);
 function App() {
-  const [s, update] = useState(null),
-    [id, select] = useState(null),
-    [panel, open] = useState(""),
+  const [, render] = useState(0),
+    [trail, go] = useState([]),
     [notice, setNotice] = useState(""),
-    [connected, online] = useState(true);
-  const [following, track] = useState(null),
-    [labels, label] = useState(false),
-    [history, expand] = useState(false);
-  const [query, search] = useState("");
-  const [token, tokenEdit] = useState("");
-  const live = useRef(null);
+    [connected, online] = useState(true),
+    [query, search] = useState(""),
+    [token, tokenEdit] = useState(""),
+    [mapOpen, showMap] = useState(innerWidth > 760);
+  // `trail` is the stack of open cards, so Back always means something.
+  const top = trail.at(-1) ?? null,
+    panel = typeof top === "string" && !places[top] ? top : null,
+    spot = typeof top === "string" && places[top] ? top : null,
+    id = typeof top === "number" ? top : null;
+  const refresh = () => render((n) => n + 1);
   world.notice = setNotice;
+  world.changed = refresh;
   useEffect(() => {
     const stream = new EventSource("/stream");
     stream.onmessage = (e) => {
-      const data = JSON.parse(e.data);
-      world.state = data;
+      const chat = world.state?.chat,
+        near = world.state?.walkingTo,
+        before = world.state?.stamps || {},
+        known = !!world.state;
+      world.sync(JSON.parse(e.data));
+      const fresh = Object.keys(world.state?.stamps || {}).find(
+        (k) => before[k] == null,
+      );
+      if (known && fresh)
+        notify(
+          fresh === "summit"
+            ? "You made it. Heron Peak, " +
+                elevation(fresh) +
+                " meters above the lake."
+            : "Stamp collected: " +
+                place(fresh) +
+                ", " +
+                elevation(fresh) +
+                " m",
+        );
       online(true);
       if (
-        !live.current ||
-        Date.now() - live.current > 95 ||
-        data.chat !== world.lastChat
-      ) {
-        update(data);
-        live.current = Date.now();
-        world.lastChat = data.chat;
-      }
+        world.state &&
+        (world.state.chat !== chat || world.state.walkingTo !== near)
+      )
+        refresh();
     };
     stream.onerror = () => online(false);
-    const down = new Set(),
-      directions = {
-        w: [0, -1],
-        s: [0, 1],
-        a: [-1, 0],
-        d: [1, 0],
-      };
-    function drive() {
-      const pos = [0, 0];
-      down.forEach((k) => {
-        pos[0] += directions[k][0];
-        pos[1] += directions[k][1];
-      });
-      if (world.state?.inside && world.state.chat == null) {
-        action("keys", { pos: world.relative(pos) });
-        if (down.size) world.centerVisitor();
-      }
-    }
-    const timer = setInterval(() => {
-      if (down.size) drive();
-    }, 85);
+    const timer = setInterval(refresh, 250);
+    const typing = (e) => e.target.matches?.("input,textarea");
     function key(e) {
       const k = e.key.toLowerCase();
-      if (k === "escape" && e.type === "keydown") {
-        world.dismiss();
-        return;
+      if (e.type === "keyup") return world.keys.delete(k);
+      if (k === "escape") return world.dismiss();
+      if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const walking = world.state?.inside;
+      if (walking && !e.repeat) {
+        if (k === "v") world.toggleEye();
+        if (k === "f") world.useDoor();
+        if (k === "c") world.rest();
+        if (k === "e") return world.interact();
       }
-      if (e.type === "keyup" && down.delete(k)) {
-        drive();
-        return;
+      if (moves.has(k)) {
+        if (k.startsWith("arrow")) e.preventDefault();
+        world.keys.add(k);
       }
-      if (e.target.matches("input,textarea") || e.ctrlKey || e.metaKey) return;
-      if (e.type === "keydown" && !e.repeat && world.state.chat == null) {
-        if (k === "v" && world.state.inside) world.changeView();
-        if (k === "f" && world.state.inside) world.useDoor();
-      }
-      if (k === "e" && e.type === "keydown" && !e.repeat) world.interact();
-      if (!directions[k] || !world.state?.inside || world.state.chat != null) {
-        if (e.type === "keyup") down.delete(k);
-        return;
-      }
-      e.preventDefault();
-      if (e.type === "keydown") {
-        if (down.has(k)) return;
-        down.add(k);
-      } else return;
-      drive();
     }
-    const blur = () => {
-      if (down.size) {
-        down.clear();
-        drive();
-      }
+    const blur = () => world.keys.clear();
+    // Resting or out on the water, the controls slip away until you stir.
+    let stirred = performance.now();
+    const stir = (e) => {
+      if (e.type === "keydown" && moves.has(e.key.toLowerCase())) return;
+      if (e.type === "pointermove" && (e.buttons || e.pointerType === "touch"))
+        return;
+      stirred = performance.now();
+      if (world.calm) quiet();
     };
-    window.addEventListener("keydown", key);
-    window.addEventListener("keyup", key);
-    window.addEventListener("blur", blur);
+    const quiet = () => {
+      const s = world.state,
+        me = s?.people[visitorId],
+        still =
+          s?.inside &&
+          s.chat == null &&
+          (me.at ||
+            me.pose === "fish" ||
+            me.room === "lake" ||
+            me.room === "ferry") &&
+          // Something on the line is worth waking up for.
+          (!s.fishing || s.fishing.state === "wait") &&
+          !document.querySelector(".side");
+      world.calm = !!still && performance.now() - stirred > 6000;
+      document.body.classList.toggle("calm", world.calm);
+    };
+    const watch = setInterval(quiet, 200),
+      stirs = ["pointermove", "pointerdown", "keydown", "wheel"];
+    for (const n of stirs) addEventListener(n, stir, { passive: true });
+    for (const n of ["pointerdown", "keydown"]) addEventListener(n, wake);
+    addEventListener("keydown", key);
+    addEventListener("keyup", key);
+    addEventListener("blur", blur);
+    addEventListener("focusin", (e) => typing(e) && blur());
     return () => {
       stream.close();
       clearInterval(timer);
-      window.removeEventListener("keydown", key);
-      window.removeEventListener("keyup", key);
-      window.removeEventListener("blur", blur);
+      clearInterval(watch);
+      for (const n of stirs) removeEventListener(n, stir);
+      for (const n of ["pointerdown", "keydown"]) removeEventListener(n, wake);
+
+      removeEventListener("keydown", key);
+      removeEventListener("keyup", key);
+      removeEventListener("blur", blur);
     };
   }, []);
+  // The open card covers this much of the view.
+  const covered = trail.length || world.state?.chat != null;
+  world.inset = !covered
+    ? [0, 0]
+    : innerWidth > 760
+      ? [179, 0]
+      : [0, Math.round(innerHeight * 0.25)];
+  const s = world.state;
   if (!s)
-    return (
-      <div className="loading">
-        {connected ? "Opening Agentara…" : "Waiting for the town server…"}
-      </div>
+    return connected ? null : (
+      <div className="toast">Waiting for the town server…</div>
     );
   const inside = s.inside,
     chat = s.chat,
     vis = s.people[visitorId],
-    p = s.people[id],
-    info = profiles[id];
-  const nearest = profiles
-    .map((_, i) => i)
+    room = world.displayRoom,
+    follow = world.follow,
+    door = doorNear(vis);
+  const nearest = folk
+    .flatMap((q, i) => (q ? [i] : []))
     .filter((i) => nearPerson(vis, s.people[i]))
     .sort(
       (a, b) =>
         distance(s.people[a].pos, vis.pos) - distance(s.people[b].pos, vis.pos),
     )[0];
-  const nearbyVendor = Object.keys(products).find((k) => counter(vis, k));
-  const venue = Object.keys(products).find((k) => spots[k][2] === panel);
-  const shop = s.vendors?.[venue];
-  const atCafe = counter(vis, "coffee");
-  const door = doorNear(vis),
-    room = world.displayRoom;
-  const occupants = (k) =>
-    s.people.slice(0, visitorId).flatMap((p, i) => (p.room === k ? [i] : []));
-  function street() {
-    choose(null);
-    if (inside && vis.room === room) {
-      focus(visitorId);
-      action(door ? "door" : "exitRoom");
-    } else {
-      world.goto(spots[room]);
-      track(null);
-    }
+  const vendor = ["coffee", ...Object.keys(products)].find(
+    (k) => vis.room === k && counter(vis, k),
+  );
+  // What the water and the furniture offer from here.
+  const resting = !!vis.at,
+    onLake = vis.room === "lake",
+    aboard = vis.room === "ferry",
+    adrift = onLake || aboard,
+    ferry = ferryAt(s.time),
+    seat = inside && !resting && !onLake ? seatNear(s, vis) : null,
+    dry = !vis.room && !resting,
+    canBoard =
+      inside && dry && ferry.leg === "here" && distance(vis.pos, ashore) < 9,
+    boat = inside && dry && !canBoard ? boatNear(s, vis.pos) : -1,
+    canLand = inside && onLake && !!landfall(vis.pos),
+    catching = inside && !vis.room ? s.fishing : null,
+    canCast = inside && !vis.room && !catching && boat < 0 && !!castFrom(vis),
+    canLeave = aboard && ["here", "there"].includes(ferry.leg);
+  const move = catching
+    ? catching.state === "wait"
+      ? ["reel", "Reel in"]
+      : catching.state === "bite"
+        ? ["reel", "Something’s biting. Pull!"]
+        : ["cast", "Let it go and cast again"]
+    : canBoard
+      ? ["board", "Board the ferry"]
+      : canLeave
+        ? [
+            "disembark",
+            ferry.leg === "here" ? "Go ashore" : "Take the launch back to town",
+          ]
+        : boat >= 0
+          ? ["launch", "Take the " + fleet[boat].kind + " out"]
+          : canLand
+            ? ["land", "Step ashore"]
+            : canCast
+              ? ["cast", "Cast a line"]
+              : null;
+  const landed = catching?.state === "landed" ? catching.fish : null,
+    record = Math.max(
+      0,
+      ...(s.catches || [])
+        .slice(1)
+        .filter((c) => c.kind === landed?.kind)
+        .map((c) => c.cm),
+    );
+  async function pastime(name) {
+    close();
+    if (name === "reel") return action(name);
+    await action(name);
+    // The next update from the town carries the new pose.
+    setTimeout(() => {
+      if (["sit", "launch", "board", "cast"].includes(name)) world.settle();
+      else world.focus(visitorId);
+      refresh();
+    }, 90);
   }
-  world.changeView = () => {
-    choose(null);
-    world.toggleEye();
-    track(visitorId);
+  world.rest = () => {
+    if (chat != null) return;
+    if (resting) pastime("stand");
+    else if (seat) pastime("sit");
   };
-  world.useDoor = () => {
-    if (!door) return;
-    choose(null);
-    focus(visitorId);
-    action("door");
-  };
-  function focus(i) {
-    world.focus(i);
-    track(i);
-  }
-  function home() {
-    world.home();
-    track(null);
-  }
-  function choose(i) {
-    if (i != null && world.follow != null && world.follow !== i) focus(i);
-    select(i);
-    expand(false);
-    open("");
-  }
-  function show(name) {
+  const close = () => go([]);
+  const open = (name) => {
     search("");
-    open(panel === name ? "" : name);
-  }
+    go(panel === name && trail.length === 1 ? [] : [name]);
+  };
+  const back = () => go(trail.slice(0, -1));
+  world.open = (what) => {
+    if (what == null) return close();
+    if (typeof what === "number" && !inside) {
+      world.focus(what);
+      if (innerWidth < 760) showMap(false);
+    }
+    go([...trail.filter((t) => t !== what), what].slice(-8));
+  };
   async function enter() {
-    choose(null);
+    close();
     await action("enter");
+    world.state.inside = true;
     world.first();
-    track(visitorId);
-    if (room && room !== vis.room) action("visit", { i: room });
+    refresh();
   }
   function leave() {
-    choose(null);
+    close();
     action("leave");
-    home();
+    world.state.inside = false;
+    const at = aboard ? toWorld(ferry, vis.pos) : location(vis);
+    world.goto([at[0], at[1]], 38);
+    refresh();
   }
   function end() {
     action("close");
-    choose(null);
-    focus(visitorId);
+    if (inside) world.focus(visitorId);
   }
   async function talk(i) {
-    choose(null);
+    close();
     if (!inside) {
       await action("enter");
+      world.state.inside = true;
       world.first();
     }
-    focus(visitorId);
+    world.focus(visitorId);
     action("talk", { i });
   }
-  function visit(key) {
-    choose(null);
-    if (inside) {
-      focus(visitorId);
-      if (!vis.room && door === key) action("door");
-      else action("visit", { i: key });
-    } else {
-      if (rooms[key]) world.peek(key);
-      else world.goto(spots[key]);
-      track(null);
+  async function walk(k) {
+    close();
+    if (adrift) {
+      if (!inside) enter();
+      return notify("You are out on the water. Go ashore first.");
     }
-  }
-  async function walkTo(key) {
-    choose(null);
     if (!inside) {
       await action("enter");
+      world.state.inside = true;
       world.first();
     }
-    focus(visitorId);
-    action("visit", { i: key });
+    world.focus(visitorId);
+    if (!vis.room && door === k) action("door");
+    else action("visit", { i: k });
   }
-  world.visitDoor = visit;
-  async function buy(place) {
+  function look(k) {
+    world.peek(k);
+    if (innerWidth < 760) close();
+    refresh();
+  }
+  world.visitDoor = (k) => {
+    if (!inside) {
+      if (rooms[k] && world.displayRoom && world.displayRoom !== k)
+        world.peek(k);
+      else if (!world.displayRoom) world.goto(spots[k]);
+    }
+    world.open(k);
+  };
+  world.useDoor = () => {
+    if (chat != null) return;
+    if (!door) return move && pastime(move[0]);
+    close();
+    world.focus(visitorId);
+    action("door");
+  };
+  world.selected = chat ?? s.walkingTo ?? s.companion ?? id;
+  world.unfollow = refresh;
+  world.blank = () => trail.length && close();
+  world.centerVisitor = () => {
+    if (world.follow !== visitorId) world.focus(visitorId);
+    if (trail.length) close();
+  };
+  world.interact = () => {
+    if (chat != null) return;
+    if (nearest != null) talk(nearest);
+    else if (vendor) world.open(vendor);
+  };
+  world.dismiss = () => {
+    document.activeElement?.blur?.();
+    if (chat != null || s.walkingTo != null || s.companion != null) end();
+    else if (trail.length) back();
+    else if (room && !inside) {
+      world.street();
+      world.goto(spots[room]);
+    } else if (inside) leave();
+    else world.home();
+    refresh();
+  };
+  world.pick = (i) => {
+    if (chat != null) return;
+    if (inside && nearPerson(vis, s.people[i], 4)) talk(i);
+    else world.open(i);
+  };
+  world.ground = (pos, outside = false) => {
+    if (chat != null) return;
+    if (trail.length) return close();
+    if (adrift) return;
+    world.focus(visitorId);
+    action("walk", { pos, outside });
+  };
+  async function buy(k) {
     try {
-      const result = await post("buy", { id: crypto.randomUUID(), place });
+      const r = await post("buy", { id: crypto.randomUUID(), place: k });
+      const item = k === "coffee" ? { item: "Latte", price: 450 } : products[k];
       notify(
-        result.admitted
+        r.admitted
           ? "Checked in with your pass"
-          : place
-            ? products[place].item + " · " + money(products[place].price)
-            : "Latte purchased · $4.50",
+          : "Bought: " + item.item.toLowerCase() + ", " + money(item.price),
       );
     } catch (e) {
       notify(e.message);
     }
   }
-  world.selected = chat ?? s.walkingTo ?? s.companion ?? id;
-  world.labels = labels;
-  world.district = (key) => {
-    if (inside) return visit(key);
-    choose(null);
-    world.goto(spots[key]);
-    track(null);
-  };
-  world.unfollow = () => track(null);
-  world.centerVisitor = () => {
-    if (world.follow !== visitorId) focus(visitorId);
-    if (panel || id != null) choose(null);
-  };
-  world.interact = () => {
-    if (chat != null) return;
-    if (!inside) enter();
-    else if (nearest != null) talk(nearest);
-    else if (atCafe) show("Cove Coffee");
-    else if (nearbyVendor) show(spots[nearbyVendor][2]);
-  };
-  world.dismiss = () => {
-    if (panel) open("");
-    else if (chat != null || s.walkingTo != null || s.companion != null) end();
-    else if (id != null) choose(null);
-    else if (room) street();
-    else if (inside) leave();
-    else home();
-  };
-  world.pick = (i) => {
-    if (chat != null) return;
-    if (inside) talk(i);
-    else {
-      choose(i);
-      if (innerWidth < 760 || world.overview || room !== s.people[i].room)
-        focus(i);
-    }
-  };
-  world.ground = (pos, outside = false) => {
-    if (!outside && room && inside && room !== vis.room) return;
-    if (chat != null) return;
-    choose(null);
-    if (!inside && !room) {
-      world.goto(pos);
-      track(null);
-    }
-    if (inside) {
-      focus(visitorId);
-      action("walk", { pos, outside });
-    }
-  };
-  const button = (label, I, fn, mint = false) => (
-    <button className={"action " + (mint ? "mint" : "")} onClick={fn}>
-      <I size={18} />
-      {label}
-    </button>
-  );
+  const nav = [
+    [Users, "People"],
+    [MapPin, "Places"],
+    [Mountain, "Trails"],
+    [Newspaper, "News"],
+    [Settings, "Settings"],
+  ];
+  const q = query.trim().toLowerCase(),
+    night = s.time % 1440 < 400;
   return (
     <>
       <div className="top">
         <button
-          className="panel brand"
+          className="brand"
+          title="Back to the view over the town"
           onClick={() => {
-            home();
-            choose(null);
+            if (inside) return;
+            close();
+            world.home();
           }}
-          aria-label="Agentara · Reset view"
         >
-          <svg viewBox="0 0 48 32" fill="currentColor">
-            <path d="M1 28C9 18 10 3 26 3c9 0 17 6 21 16C31 8 24 12 15 23 11 28 6 30 1 28Z" />
-            <path d="M15 30C26 12 30 19 46 22 33 33 32 20 15 30Z" />
-          </svg>{" "}
-          Agentara{" "}
-          <span>
-            <Users size={19} fill="currentColor" />
-            {profiles.length}
-          </span>
+          Agentara
         </button>
-        <div className="panel clock">
-          <Sun color="#ffcf4f" fill="#ffcf4f" size={19} />
-          <b>Day {1 + Math.floor(s.time / 1440)}</b>
+        <div className="clock">
           <b>{clock(s.time)}</b>
-          <i />
+          <span>Day {day(s.time)}</span>
           <Icon
             icon={s.speed ? Pause : Play}
-            label={s.speed ? "Pause" : "Resume"}
+            label={s.speed ? "Pause time" : "Resume time"}
             click={() => action("speed", { speed: s.speed ? 0 : 1 })}
           />
-          <button
-            className="speed"
-            onClick={() => action("speed", { speed: 1 })}
-          >
-            {s.speed}×
-          </button>
-          <Icon
-            icon={FastForward}
-            label="Change speed"
-            click={() =>
-              action("speed", {
-                speed: s.speed === 1 ? 2 : s.speed === 2 ? 4 : 1,
-              })
-            }
-          />
-        </div>
-        <button className="enter mint" onClick={inside ? leave : enter}>
-          {inside ? <DoorOpen /> : <Footprints />}
-          {inside ? "Leave town" : "Enter town"}
-        </button>
-      </div>
-      {chat == null && !panel && id == null && (
-        <div className="viewBar">
-          {!inside && s.time % 1440 < 400 && !room && (
-            <button className="panel" onClick={() => action("morning")}>
-              <Sunrise size={16} />
-              Skip to 7 AM
-            </button>
-          )}
-          {inside && (
-            <button className="panel" onClick={world.changeView}>
-              <Eye size={16} />
-              {world.eye ? "Orbit view" : "First person"} <kbd>V</kbd>
-            </button>
-          )}
-          {room ? (
-            <button className="panel" onClick={street}>
-              <DoorOpen size={17} />
-              {spots[room][2]} · {occupants(room).length} inside{" "}
-              <b>{inside && room === vis.room ? "Exit" : "Street"}</b>
-            </button>
-          ) : (
-            !inside && (
-              <button className="panel" onClick={() => show("Interiors")}>
-                <Building2 size={16} /> Interiors <ChevronRight size={14} />
+          <div className="speeds" role="group" aria-label="Speed of time">
+            {[1, 2, 4].map((n) => (
+              <button
+                key={n}
+                aria-pressed={s.speed === n}
+                onClick={() => action("speed", { speed: n })}
+              >
+                {n}×
               </button>
-            )
-          )}
-        </div>
-      )}
-      {id != null && !panel && chat == null && (
-        <section className="panel inspect">
-          <header>
-            {avatar(id)}
-            <div>
-              <b>{info.name}</b>
-              <small>
-                {info.job} · {info.age}
-              </small>
-            </div>
-            {closeButton(() => {
-              choose(null);
-              if (following === id) home();
-            })}
-          </header>
-          <div className="status">
-            <span className="dot" />
-            {p.status}
-          </div>
-          <div className="stats">
-            {[
-              [Smile, "Mood", info.mood],
-              [Wallet, "Wallet", money(s.wallets[id])],
-              [Target, "Goal", info.goal],
-              [
-                MapPin,
-                "Home",
-                <button onClick={() => visit(info.home)}>
-                  {spots[info.home][2]} <ChevronRight size={14} />
-                </button>,
-              ],
-              [
-                Store,
-                "Work",
-                <button onClick={() => visit(info.work)}>
-                  {spots[info.work][2]} <ChevronRight size={14} />
-                </button>,
-              ],
-            ].map(([I, k, v]) => (
-              <div key={k}>
-                <I size={18} />
-                {k}
-                <strong>{v}</strong>
-              </div>
             ))}
           </div>
-          <button className="subhead" onClick={() => expand(!history)}>
-            {history ? "Recent memories" : "Today"}
-            <History size={16} />
-          </button>
-          <Timeline s={s} i={id} full={history} />
-          {history && (
-            <div className="memory">
-              {p.visitor && <p>Knows you as {p.visitor}</p>}
-              <p>{p.links[visitorId]} interactions with you</p>
-              {profiles.map(
-                (q, j) =>
-                  j !== id &&
-                  p.links[j] > 0 && (
-                    <p key={j}>
-                      {q.name} · {p.links[j]} encounters
-                    </p>
-                  ),
-              )}
-            </div>
+          {night && !inside && (
+            <button className="morning" onClick={() => action("morning")}>
+              Skip to morning
+            </button>
           )}
-          <footer>
-            {button(
-              following === id ? "Unfollow" : "Follow",
-              LocateFixed,
-              () => (following === id ? home() : focus(id)),
-            )}
-            {button("Talk", Mic, () => talk(id), true)}
-          </footer>
-        </section>
-      )}
-      {chat != null && !panel && (
+        </div>
+        <nav>
+          {nav.map(([I, name]) => (
+            <button
+              key={name}
+              aria-pressed={panel === name}
+              onClick={() => open(name)}
+            >
+              <I size={17} />
+              <span>{name}</span>
+            </button>
+          ))}
+        </nav>
+        <button className="way enter" onClick={inside ? leave : enter}>
+          {inside ? "View from above" : "Walk around"}
+        </button>
+      </div>
+
+      {chat != null && panel !== "Settings" && (
         <Chat
           key={chat}
           i={chat}
           ai={s.ai}
           close={end}
-          settings={() => open("Settings")}
+          adrift={adrift}
+          settings={() => go(["Settings"])}
         />
       )}
-      {chat == null && (
-        <>
-          <button
-            className="panel activity"
-            onClick={() => show("Town activity")}
-          >
-            <b>
-              Town activity <span className="dot" />
-            </b>
-            <Timeline s={s} />
-          </button>
-          <div className="bottom">
-            {inside && !panel && id == null && (
-              <div className="panel prompt">
-                {s.walkingTo != null ? (
-                  <button onClick={end}>
-                    Approaching {first(s.walkingTo)} · Cancel
-                  </button>
-                ) : s.companion != null ? (
-                  <button onClick={end}>
-                    Walking with {first(s.companion)} · End walk
-                  </button>
-                ) : (
-                  <>
-                    {door && (
-                      <button onClick={world.useDoor}>
-                        <kbd>F</kbd>
-                        {vis.room ? "Exit" : "Enter " + spots[door][2]}
-                      </button>
-                    )}
-                    {nearest != null && (
-                      <button onClick={() => talk(nearest)}>
-                        <kbd>E</kbd> Talk to {first(nearest)}
-                      </button>
-                    )}
-                    {atCafe && (
-                      <button onClick={() => show("Cove Coffee")}>
-                        <Coffee size={17} /> Cove Coffee
-                      </button>
-                    )}
-                    {nearbyVendor && (
-                      <button onClick={() => show(spots[nearbyVendor][2])}>
-                        <Store size={17} />
-                        {spots[nearbyVendor][2]}
-                      </button>
-                    )}
-                    {!door && nearest == null && !atCafe && !nearbyVendor && (
-                      <span>
-                        <Move size={16} /> WASD or tap to walk ·{" "}
-                        {world.eye ? "Drag to look" : "Right-drag to orbit"}
-                      </span>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            {!inside && !panel && id == null && (
-              <span className="gestureHint">
-                Drag to pan · Right-drag to orbit · Scroll to zoom
-              </span>
-            )}
-            <div className="panel dock">
-              {[
-                [Map, "Places"],
-                [Building2, "Interiors"],
-                [Users, "Residents"],
-                [Store, "Businesses"],
-                [Settings, "Settings"],
-              ].map(([I, name]) => (
-                <Icon
-                  key={name}
-                  label={name}
-                  icon={I}
-                  active={panel === name}
-                  click={() => show(name)}
-                />
-              ))}
-            </div>
-          </div>
-          {!panel && id == null && <MapInset s={s} world={world} />}
-          <div className="panel zoom">
-            <Icon
-              label="Town overview"
-              icon={Map}
-              click={() => {
-                choose(null);
-                home();
-              }}
-            />
-            <Icon
-              label="Turn left"
-              icon={RotateCcw}
-              click={() => world.rotate(-Math.PI / 6, 0)}
-            />
-            <Icon
-              label="Turn right"
-              icon={RotateCw}
-              click={() => world.rotate(Math.PI / 6, 0)}
-            />
-            <Icon label="Zoom in" icon={Plus} click={() => world.zoom(1.2)} />
-            <Icon
-              label="Center view"
-              icon={LocateFixed}
-              click={() => (inside ? focus(visitorId) : home())}
-            />
-            <Icon
-              label="Zoom out"
-              icon={Minus}
-              click={() => world.zoom(0.83)}
-            />
-          </div>
-        </>
+      {chat == null && id != null && (
+        <Resident
+          key={id}
+          s={s}
+          i={id}
+          back={back}
+          talk={talk}
+          following={follow === id}
+          follow={() => {
+            if (follow === id) {
+              world.follow = null;
+              if (inside) world.focus(visitorId);
+            } else world.focus(id);
+            refresh();
+          }}
+        />
       )}
-      {panel && (
-        <section className="panel drawer">
+      {chat == null && spot && (
+        <Place
+          s={s}
+          k={spot}
+          inside={inside}
+          back={back}
+          look={look}
+          walk={walk}
+          buy={buy}
+          near={inside && vis.room === spot && counter(vis, spot)}
+        />
+      )}
+      {panel && (chat == null || panel === "Settings") && (
+        <section className="panel side" aria-label={panel}>
           <header>
-            <b>{panel}</b>
-            {closeButton(() => open(""))}
+            <h2>{panel}</h2>
+            <Icon label="Close" icon={X} click={close} />
           </header>
-          {["Residents", "Places", "Interiors"].includes(panel) && (
+          {(panel === "People" || panel === "Places") && (
             <input
-              placeholder={"Search " + panel.toLowerCase()}
               type="search"
+              aria-label={"Search " + panel.toLowerCase()}
+              placeholder={
+                panel === "People" ? "Name, job or age" : "Name of a place"
+              }
               value={query}
               onChange={(e) => search(e.target.value)}
             />
           )}
-          {panel === "Residents" &&
-            profiles.map(
-              (q, i) =>
-                (q.name + " " + q.job + " " + spots[q.home][2])
-                  .toLowerCase()
-                  .includes(query.trim().toLowerCase()) && (
-                  <button
-                    key={i}
-                    className="row"
-                    onClick={() => {
-                      choose(i);
-                      focus(i);
-                    }}
-                  >
-                    {avatar(i)}
-                    <div>
-                      {q.name}
-                      <small>{s.people[i].status}</small>
-                    </div>
-                    <ChevronRight />
-                  </button>
-                ),
+          <div className="scroll">
+            {panel === "People" &&
+              (() => {
+                const list = folk
+                  .flatMap((_, i) => (folk[i] ? [i] : []))
+                  .filter((i) =>
+                    [folk[i].name, folk[i].job, folk[i].age, folk[i].from]
+                      .join(" ")
+                      .toLowerCase()
+                      .includes(q),
+                  );
+                const guests = list.filter((i) => folk[i].tourist),
+                  here = guests.filter((i) => s.people[i].room !== "away"),
+                  gone = guests.filter((i) => s.people[i].room === "away");
+                const group = (title, who) =>
+                  who.length > 0 && (
+                    <React.Fragment key={title}>
+                      <h3>{title}</h3>
+                      {who.map((i) => (
+                        <Person
+                          key={i}
+                          i={i}
+                          s={s}
+                          note={folk[i].job + ". " + s.people[i].status}
+                        />
+                      ))}
+                    </React.Fragment>
+                  );
+                return list.length ? (
+                  <>
+                    {group("Visiting now", here)}
+                    {group(
+                      "Residents",
+                      list.filter((i) => !folk[i].tourist),
+                    )}
+                    {group("Back another day", gone)}
+                  </>
+                ) : (
+                  <p className="quiet">
+                    Nobody matches “{query}”. Try a first name or a job.
+                  </p>
+                );
+              })()}
+            {panel === "Places" &&
+              [
+                "Shops and buildings",
+                "On the mountain",
+                "Outdoors",
+                "Homes",
+              ].map((g) => {
+                const list = Object.values(places).filter(
+                  (p) =>
+                    p.group === g &&
+                    (p.title + " " + p.about).toLowerCase().includes(q),
+                );
+                return (
+                  list.length > 0 && (
+                    <React.Fragment key={g}>
+                      <h3>{g}</h3>
+                      {list.map((p) => {
+                        const n = about(s).filter(
+                          ([v]) => rooms[p.key] && v.room === p.key,
+                        ).length;
+                        return (
+                          <button
+                            className="row"
+                            key={p.key}
+                            onClick={() => world.visitDoor(p.key)}
+                          >
+                            <span>
+                              <b>{p.title}</b>
+                              <small>{p.about}</small>
+                            </span>
+                            {n > 0 && <em>{n} in</em>}
+                          </button>
+                        );
+                      })}
+                    </React.Fragment>
+                  )
+                );
+              })}
+            {panel === "News" && <News s={s} />}
+            {panel === "Trails" && (
+              <Trails s={s} open={(k) => world.visitDoor(k)} walk={walk} />
             )}
-          {panel === "Interiors" && (
-            <>
-              <p>
-                {inside ? "Walk through the entrance" : "Look inside"} · 4
-                venues and 30 homes
-              </p>
-              {doors
-                .map((k) => ({ k, ids: occupants(k) }))
-                .filter(({ k, ids }) =>
-                  (
-                    spots[k][2] +
-                    " " +
-                    ids.map((i) => profiles[i].name).join(" ")
-                  )
-                    .toLowerCase()
-                    .includes(query.trim().toLowerCase()),
-                )
-                .sort(
-                  (a, b) =>
-                    Number(a.k.startsWith("house")) -
-                      Number(b.k.startsWith("house")) ||
-                    (a.k.startsWith("house") ? b.ids.length - a.ids.length : 0),
-                )
-                .map(({ k, ids }) => (
-                  <button className="row" key={k} onClick={() => visit(k)}>
-                    <DoorOpen size={19} />
-                    <div>
-                      {spots[k][2]}
-                      <small>
-                        {ids.length
-                          ? ids.length +
-                            " inside · " +
-                            ids.map(first).join(", ")
-                          : "Empty"}
-                      </small>
-                    </div>
-                    <ChevronRight size={17} />
-                  </button>
+            {panel === "Settings" && (
+              <>
+                <h3>View</h3>
+                {[
+                  ["Names above everyone", "labels"],
+                  ["Signposts on buildings", "posts"],
+                ].map(([label, k]) => (
+                  <label className="check" key={k}>
+                    {label}
+                    <input
+                      type="checkbox"
+                      checked={world[k]}
+                      onChange={(e) => {
+                        world[k] = e.target.checked;
+                        refresh();
+                      }}
+                    />
+                  </label>
                 ))}
-            </>
-          )}
-          {panel === "Places" && (
-            <>
-              <p>
-                {inside
-                  ? "Walk to a destination"
-                  : "Move the camera to a destination"}
-              </p>
-              {Object.keys(spots)
-                .filter((k) =>
-                  spots[k][2]
-                    .toLowerCase()
-                    .includes(query.trim().toLowerCase()),
-                )
-                .sort(
-                  (a, b) =>
-                    Number(a.startsWith("house")) -
-                    Number(b.startsWith("house")),
-                )
-                .map((k) => (
-                  <button key={k} className="row" onClick={() => visit(k)}>
-                    {rooms[k] ? <DoorOpen size={17} /> : <MapPin size={17} />}
-                    {spots[k][2].replace(/^the /, "")}
-                    <ChevronRight size={17} />
-                  </button>
-                ))}
-            </>
-          )}
-          {panel === "Town activity" && <Timeline s={s} full />}
-          {panel === "Businesses" && (
-            <>
-              <p>Your wallet · {money(s.wallets[visitorId])}</p>
-              {["coffee", ...Object.keys(products)].map((k) => (
+                <h3>Getting around</h3>
+                <table>
+                  <tbody>
+                    {[
+                      ["Move", "W A S D or arrows"],
+                      ["Look around", "Drag"],
+                      ["Slide the view", "Right-drag"],
+                      ["Closer, farther", "Scroll or pinch"],
+                      ["Up, down (from above)", "E, Q"],
+                      ["Faster", "Hold Shift"],
+                      ["Long walks", "Run time at 4×"],
+                      ["Go somewhere", "Double-click, or click when walking"],
+                      ["First person", "V"],
+                      ["Door", "F"],
+                      ["Sit, get up", "C"],
+                      ["Boats, fishing", "F"],
+                      ["Talk", "E"],
+                      ["Step back", "Esc"],
+                    ].map(([a, b]) => (
+                      <tr key={a}>
+                        <td>{a}</td>
+                        <td>{b}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <h3>Conversations</h3>
+                <p>
+                  {s.ai
+                    ? "Residents answer through OpenAI (" + s.model + ")."
+                    : "Residents answer with short scripted replies. Add an OpenAI API key for open conversation."}
+                </p>
+                <label className="field">
+                  OpenAI API key
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    placeholder="sk-…"
+                    value={token}
+                    onChange={(e) => tokenEdit(e.target.value)}
+                  />
+                </label>
+                <p className="quiet">
+                  Messages and character details are sent to OpenAI and billed
+                  to your account. The key is kept in memory until the server
+                  stops.
+                </p>
                 <button
-                  className="row"
-                  key={k}
-                  onClick={() => open(spots[k][2])}
-                >
-                  <Store size={18} />
-                  <div>
-                    {spots[k][2]}
-                    <small>{products[k]?.item || "Latte"}</small>
-                  </div>
-                  <strong>{money(products[k]?.price || 450)}</strong>
-                  <ChevronRight size={14} />
-                </button>
-              ))}
-            </>
-          )}
-          {shop && (
-            <>
-              <button onClick={() => open("Businesses")}>
-                ← All businesses
-              </button>
-              <p>{products[venue].item}</p>
-              <div className="stats">
-                {[
-                  ["Price", money(products[venue].price)],
-                  ["Available today", shop.remaining],
-                  ["Sales", money(shop.revenue)],
-                  ["Your wallet", money(s.wallets[visitorId])],
-                ].map(([a, b]) => (
-                  <div key={a}>
-                    {a}
-                    <strong>{b}</strong>
-                  </div>
-                ))}
-              </div>
-              {shop.expires > s.time && (
-                <p>Pass valid through day {Math.floor(shop.expires / 1440)}</p>
-              )}
-              {inside && nearbyVendor === venue
-                ? button(
-                    shop.expires > s.time
-                      ? "Check in"
-                      : "Buy · " + money(products[venue].price),
-                    Store,
-                    () => buy(venue),
-                    true,
-                  )
-                : button(
-                    rooms[venue] ? "Walk inside" : "Walk to entrance",
-                    Footprints,
-                    () => walkTo(venue),
-                    true,
-                  )}
-            </>
-          )}
-          {panel === "Cove Coffee" && (
-            <>
-              <button onClick={() => open("Businesses")}>
-                ← All businesses
-              </button>
-              <p>Counter service · Fountain Square</p>
-              <div className="row">
-                <Coffee />
-                Latte<strong>$4.50</strong>
-              </div>
-              <div className="stats">
-                {[
-                  ["Milk portions", s.cafe.milk],
-                  ["Espresso shots", s.cafe.beans],
-                  ["Sales", money(s.cafe.revenue)],
-                  ["Your wallet", money(s.wallets[visitorId])],
-                ].map(([a, b]) => (
-                  <div key={a}>
-                    {a}
-                    <strong>{b}</strong>
-                  </div>
-                ))}
-              </div>
-              {inside && atCafe
-                ? button("Buy latte", Coffee, () => buy(), true)
-                : button(
-                    "Walk to café",
-                    Footprints,
-                    () => walkTo("coffee"),
-                    true,
-                  )}
-            </>
-          )}
-          {panel === "Settings" && (
-            <>
-              <label className="row">
-                Show all names
-                <input
-                  type="checkbox"
-                  checked={labels}
-                  onChange={(e) => label(e.target.checked)}
-                />
-              </label>
-              <h3>Conversations</h3>
-              <p>
-                {s.ai
-                  ? "OpenAI connected · " + s.model
-                  : "Offline demo · limited local replies"}
-              </p>
-              <p>
-                Use an OpenAI API key for unscripted replies. Messages and
-                character context go to OpenAI. The key stays in server memory
-                for this session. API usage is billed to your account.
-              </p>
-              <input
-                type="password"
-                autoComplete="off"
-                placeholder="OpenAI API key"
-                aria-label="OpenAI API key"
-                value={token}
-                onChange={(e) => tokenEdit(e.target.value)}
-              />
-              <footer>
-                {button(
-                  s.ai && !token ? "Disconnect" : "Connect",
-                  Check,
-                  async () => {
-                    if (!token && !s.ai) return notify("Enter a key first");
+                  disabled={!token && !s.ai}
+                  onClick={async () => {
                     try {
                       await post("configure", { key: token });
+                      notify(
+                        token
+                          ? "OpenAI key saved for this session"
+                          : "Back to scripted replies",
+                      );
                       tokenEdit("");
-                      notify(token ? "OpenAI key set" : "Offline demo enabled");
                     } catch (e) {
                       notify(e.message);
                     }
-                  },
-                  true,
-                )}
-              </footer>
-              {s.ai && (
-                <>
-                  <label className="row">
-                    AI planning
+                  }}
+                >
+                  {s.ai && !token ? "Remove key" : "Use this key"}
+                </button>
+                {s.ai && (
+                  <label className="check">
+                    Let residents plan their own day
                     <input
                       type="checkbox"
                       checked={s.planning}
@@ -1104,39 +1298,211 @@ function App() {
                       }
                     />
                   </label>
+                )}
+                {s.planningError && (
                   <p>
-                    {s.planningError
-                      ? "Planning stopped after an API error. Check your key and model."
-                      : "Optional paid background calls for 30 residents. Up to 12 decisions per minute across town, with at least two minutes between calls for the same person."}
+                    Planning stopped after an API error. Check the key, then
+                    switch it on again.
                   </p>
-                </>
-              )}
-              <h3>Controls</h3>
-              <p>
-                Drag to pan or look around in first person. Right-drag,
-                Shift-drag or use the arrows to rotate and tilt. Scroll or pinch
-                to zoom. On touch screens twist with two fingers to turn. Enter
-                town to walk with WASD or a tap. V switches views. Use F by a
-                door or choose Interiors to walk there. Select a resident or
-                press E nearby to talk. Escape closes a conversation.
-              </p>
-            </>
-          )}
+                )}
+                <h3>Credits</h3>
+                <p className="quiet">
+                  People and animals: Microsoft Rocketbox (MIT). Surfaces: Poly
+                  Haven (CC0). Trees: EZ-Tree (MIT). Birds, crickets, frogs and
+                  alligator: US National Park Service. Dogs: Piotrek Zyla. Both
+                  public domain.
+                </p>
+              </>
+            )}
+          </div>
         </section>
       )}
+
+      {chat == null && (
+        <div className="prompt">
+          {inside ? (
+            s.walkingTo != null ? (
+              <button onClick={end}>
+                Walking over to {first(s.walkingTo)}. Stop
+              </button>
+            ) : s.companion != null ? (
+              <button onClick={end}>
+                Walking with {first(s.companion)}. Say goodbye
+              </button>
+            ) : (
+              <>
+                {move && !door && (
+                  <button className="way" onClick={() => pastime(move[0])}>
+                    <kbd>F</kbd> {move[1]}
+                  </button>
+                )}
+                {landed && (
+                  <span className="catch">
+                    {landed.kind === "Gustav"
+                      ? "It’s Gustav! The pike nobody could land"
+                      : (/^[AEIOU]/.test(landed.kind) ? "An " : "A ") +
+                        landed.kind}
+                    , {landed.cm} cm
+                    {landed.cm > record && record > 0 && ". Your biggest yet"}
+                  </span>
+                )}
+                {(seat || resting) && (
+                  <button onClick={world.rest}>
+                    <kbd>C</kbd>{" "}
+                    {resting
+                      ? "Get up"
+                      : seat.pose === "sleep"
+                        ? "Lie down on the bunk"
+                        : aboard
+                          ? "Sit at the stern"
+                          : seat.name.startsWith("the edge")
+                            ? "Sit on the edge of the pier"
+                            : "Sit down"}
+                  </button>
+                )}
+                {door && (
+                  <button className="way" onClick={world.useDoor}>
+                    <kbd>F</kbd>{" "}
+                    {vis.room ? "Go outside" : "Enter " + place(door)}
+                  </button>
+                )}
+                {nearest != null && (
+                  <button className="way" onClick={() => talk(nearest)}>
+                    <kbd>E</kbd> Talk to {first(nearest)}
+                  </button>
+                )}
+                {vendor && !spot && (
+                  <button onClick={() => world.open(vendor)}>
+                    <kbd hidden={nearest != null}>E</kbd> See what’s for sale
+                  </button>
+                )}
+                {catching?.state === "wait" && (
+                  <span>
+                    {catching.lost
+                      ? "It slipped away. Another will come."
+                      : "Watch the float. It dips when something bites."}
+                  </span>
+                )}
+                {onLake && !canLand && (
+                  <span>
+                    {matchMedia("(pointer: coarse)").matches
+                      ? "Push the stick to paddle and steer."
+                      : "W to paddle, A and D to steer, S to slow. Drag to look around."}{" "}
+                    Come in close to land.
+                  </span>
+                )}
+                {!door &&
+                  !move &&
+                  !seat &&
+                  !resting &&
+                  !adrift &&
+                  nearest == null &&
+                  !vendor &&
+                  !trail.length && (
+                    <span>
+                      Move with W A S D, look by dragging, or click where you
+                      want to go
+                    </span>
+                  )}
+              </>
+            )
+          ) : room ? (
+            <button
+              className="way"
+              onClick={() => {
+                world.street();
+                world.goto(spots[room]);
+                refresh();
+              }}
+            >
+              Leave {place(room)}
+            </button>
+          ) : (
+            !trail.length && (
+              <span>
+                Drag to look, W A S D to fly, scroll to get closer. Click anyone
+                to meet them.
+              </span>
+            )
+          )}
+        </div>
+      )}
+      <div className={"corner" + (mapOpen ? "" : " shut")}>
+        {mapOpen && (
+          <div className="map">
+            <MapInset s={s} world={world} />
+          </div>
+        )}
+        <Icon
+          icon={MapIcon}
+          label={mapOpen ? "Hide map" : "Show map"}
+          active={mapOpen}
+          click={() => showMap(!mapOpen)}
+        />
+      </div>
+      <div className="view">
+        {inside && (
+          <button
+            className="eye"
+            onClick={() => (world.toggleEye(), refresh())}
+            title="Switch view (V)"
+          >
+            {world.eye ? "Third person" : "First person"}
+          </button>
+        )}
+        <Icon
+          label="Face north"
+          icon={() => (
+            <Compass
+              size={20}
+              style={{
+                transform: `rotate(${world.heading()}rad) rotate(-45deg)`,
+              }}
+            />
+          )}
+          click={() =>
+            world.rotate(
+              -Math.atan2(Math.sin(world.heading()), Math.cos(world.heading())),
+            )
+          }
+        />
+        <Icon
+          label={sound.on ? "Turn sound off" : "Turn sound on"}
+          icon={sound.on ? Volume2 : VolumeX}
+          click={() => (setSound(!sound.on), refresh())}
+        />
+        <Icon label="Closer" icon={Plus} click={() => world.zoom(1.35)} />
+        <Icon label="Farther" icon={Minus} click={() => world.zoom(0.74)} />
+      </div>
+      {inside &&
+        chat == null &&
+        !trail.length &&
+        !resting &&
+        matchMedia("(pointer: coarse)").matches && <Stick />}
       {(notice || !connected) && (
-        <div className="panel toast" role="status">
-          {!connected ? "Reconnecting to Agentara…" : notice}
+        <div className="toast" role="status">
+          {!connected ? "Lost the town server. Reconnecting…" : notice}
         </div>
       )}
     </>
   );
 }
-try {
-  start(world);
-  app.render(<App />);
-} catch (e) {
-  console.error(e);
-  document.querySelector(".loading").textContent =
-    "Could not start 3D. Enable WebGL 2 and reload.";
-}
+window.agentara = world;
+start(world, (p, text) => {
+  splash.querySelector("i").style.transform = `scaleX(${p})`;
+  if (text) splash.querySelector("span").textContent = text;
+})
+  .then(() => {
+    createRoot(document.getElementById("ui")).render(<App />);
+    const ready = setInterval(() => {
+      if (!world.state) return;
+      clearInterval(ready);
+      splash.classList.add("done");
+      setTimeout(() => splash.remove(), 900);
+    }, 60);
+  })
+  .catch((e) => {
+    console.error(e);
+    splash.querySelector("span").textContent =
+      "The 3D view could not start. Check that WebGL 2 is enabled, then reload.";
+  });

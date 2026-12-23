@@ -5,14 +5,13 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
 import { products } from "../src/town.js";
 import { counter } from "../src/rooms.js";
-import { visitorId } from "../src/map.js";
+import { folk, visitorId } from "../src/map.js";
 
 export async function openStore(path, locate) {
   const db = new PGlite(path);
   await db.exec(`
  CREATE TABLE IF NOT EXISTS town(id int PRIMARY KEY, data jsonb NOT NULL);
  CREATE TABLE IF NOT EXISTS wallets(id int PRIMARY KEY, cents int NOT NULL CHECK(cents>=0));
- INSERT INTO wallets VALUES(0,8450),(1,6350),(2,12700),(3,3000) ON CONFLICT DO NOTHING;
  CREATE TABLE IF NOT EXISTS cafe(id int PRIMARY KEY, milk int CHECK(milk>=0), beans int CHECK(beans>=0), revenue int);
  INSERT INTO cafe VALUES(1,16,20,0) ON CONFLICT DO NOTHING;
  CREATE TABLE IF NOT EXISTS sales(id text PRIMARY KEY,buyer int REFERENCES wallets, price int, at_minute int);
@@ -22,12 +21,18 @@ export async function openStore(path, locate) {
  CREATE TABLE IF NOT EXISTS wages(resident int REFERENCES wallets,day int,cents int,PRIMARY KEY(resident,day));
  CREATE TABLE IF NOT EXISTS chats(id serial PRIMARY KEY, resident int, message text, reply text, at_minute int);
  `);
-  // Wallet 3 belongs to the original visitor, including all historical receipts.
-  const walletId = (i) => (i === visitorId ? 3 : i >= 3 ? i + 1 : i);
-  await db.query(
-    "INSERT INTO wallets SELECT i, 4200+(i*739)%8200 FROM generate_series(4,$1::integer) AS i ON CONFLICT DO NOTHING",
-    [visitorId],
-  );
+  // Wallet 0 is the visitor's, so it stays put if the population changes.
+  const walletId = (i) => (i === visitorId ? 0 : i + 1);
+  await db.query("INSERT INTO wallets VALUES(0,3000) ON CONFLICT DO NOTHING");
+  for (const [i, who] of folk.entries()) {
+    if (!who) continue;
+    const { child, minor } = who;
+
+    await db.query("INSERT INTO wallets VALUES($1,$2) ON CONFLICT DO NOTHING", [
+      walletId(i),
+      child ? 300 + ((i * 97) % 500) : minor ? 1800 : 4200 + ((i * 739) % 8200),
+    ]);
+  }
   for (const [place, { stock }] of Object.entries(products))
     await db.query(
       "INSERT INTO vendors(place,remaining) VALUES($1,$2) ON CONFLICT DO NOTHING",
@@ -37,32 +42,37 @@ export async function openStore(path, locate) {
     const {
       rows: [cafe],
     } = await tx.query("SELECT * FROM cafe");
-    const { rows } = await tx.query("SELECT cents FROM wallets ORDER BY id");
+    const { rows } = await tx.query("SELECT id,cents FROM wallets");
+    const purse = new Map(rows.map((r) => [r.id, r.cents]));
     const vendors = Object.fromEntries(
       (await tx.query("SELECT * FROM vendors")).rows.map((r) => [r.place, r]),
     );
     const passes = (
       await tx.query(
-        "SELECT place,MAX(expires) as expires FROM purchases WHERE buyer=3 AND expires IS NOT NULL GROUP BY place",
+        "SELECT place,MAX(expires) as expires FROM purchases WHERE buyer=0 AND expires IS NOT NULL GROUP BY place",
       )
     ).rows;
     for (const { place, expires } of passes) vendors[place].expires = expires;
     return {
       cafe,
       vendors,
-      wallets: rows.map((_, i) => rows[walletId(i)].cents),
+      wallets: folk.map((_, i) => purse.get(walletId(i))),
     };
   }
-  const mcp = new McpServer({ name: "cove-coffee", version: "1.0.0" });
+  const mcp = new McpServer({ name: "agentara-town", version: "1.0.0" });
   const result = (value) => ({
     content: [{ type: "text", text: JSON.stringify(value) }],
   });
   mcp.registerTool(
     "buy_latte",
     {
-      description: "Order at the Cove Coffee counter",
+      description: "Order at the Lakeside Café counter",
       inputSchema: {
-        buyer: z.number().int().min(0).max(visitorId),
+        buyer: z
+          .number()
+          .int()
+          .min(0)
+          .max(folk.length - 1),
         order: z.string().uuid(),
       },
     },
@@ -78,7 +88,7 @@ export async function openStore(path, locate) {
               : { error: "Order already taken" };
           const { pos, time, room } = locate(buyer);
           if (!counter({ pos, room }, "coffee"))
-            return { error: "Walk closer to Cove Coffee" };
+            return { error: "Walk closer to the Lakeside Café" };
           const { cafe, wallets } = await balances(tx);
           if (!cafe.beans || !cafe.milk)
             return { error: "Out of lattes until tomorrow" };
@@ -106,7 +116,11 @@ export async function openStore(path, locate) {
       description:
         "Purchase at a town business or check in using an active pass.",
       inputSchema: {
-        buyer: z.number().int().min(0).max(visitorId),
+        buyer: z
+          .number()
+          .int()
+          .min(0)
+          .max(folk.length - 1),
         order: z.string().uuid(),
         place: z.enum(Object.keys(products)),
       },

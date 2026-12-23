@@ -1,651 +1,1355 @@
-import { interior } from "./interiors.js";
-import { doors, line, outsideAngle } from "./rooms.js";
-import { spots, distance } from "./map.js";
 import * as T from "three";
-import { makeTown } from "./art.js";
-import { person } from "./people.js";
-import { districts, coast } from "./town.js";
-import { profiles, visitorId } from "./map.js";
-const clamp = T.MathUtils.clamp;
-export function start(world) {
-  const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(34, 1, 0.25, 650);
-  scene.background = new T.Color(0xffecd3);
-  scene.fog = new T.FogExp2(0xffedda, 0.001);
+import { visitorId, folk, spots, footing, distance, underfoot } from "./map.js";
+import { makeFerry } from "./ferry.js";
+import { makeCraft } from "./craft.js";
+import { listen, cue, hearFrom, played } from "./sound.js";
+import { makeStir } from "./stir.js";
+import { makeAngling } from "./angling.js";
+import { makeCampfire, blaze } from "./campfire.js";
+import { makeWildlife } from "./wildlife.js";
+import { deck, toWorld, toDeck } from "./crossing.js";
+import { makeMountain } from "./mountain.js";
+import { blocks, bounds, hut } from "./town.js";
+import { fleet } from "./water.js";
+import { height } from "./terrain.js";
+import { rooms, line, doors, indoors } from "./rooms.js";
+import { steer } from "../server/movement.mjs";
+import { settled, anisotropy } from "./assets.js";
+import { makeSky } from "./sky.js";
+import { makeLandscape, feet } from "./landscape.js";
+import { makeMaterials, makeBuildings } from "./buildings.js";
+import { makeProps } from "./props.js";
+import { loadPeople, portraits } from "./people.js";
+import { makeRoom } from "./interiors.js";
+const PI = Math.PI,
+  clamp = T.MathUtils.clamp,
+  damp = T.MathUtils.damp;
+const turn = (from, to) =>
+  ((((to - from + PI) % (2 * PI)) + 2 * PI) % (2 * PI)) - PI;
+// Eave and ridge heights, close enough for keeping the camera out of walls.
+const roofs = {
+  home: 9.4,
+  shop: 9.3,
+  inn: 13.5,
+  hall: 11,
+  church: 13,
+  cinema: 9.4,
+  barn: 8,
+  cabin: 6.5,
+  hut: 5.2,
+  civic: 9.3,
+  school: 9.5,
+};
+// Everything with walls and a roof, as far as cameras and clicks care.
+const solid = [
+  ...blocks,
+  { ...hut, key: "hut", kind: "hut", y: height(hut.x, hut.z) },
+];
+const landmarks = doors.filter((k) => !k.startsWith("house"));
+
+export async function start(world, progress) {
+  const canvas = document.getElementById("scene"),
+    layer = document.getElementById("labels");
   const renderer = new T.WebGLRenderer({
+    canvas,
     antialias: true,
     powerPreference: "high-performance",
   });
-  const canvas = renderer.domElement;
-  document.getElementById("world").append(canvas);
-  renderer.shadowMap.enabled = false;
-  renderer.shadowMap.type = T.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = false;
-  const sky = new T.HemisphereLight(0xfff7ef, 0xffdbbd, 1.58);
-  const sun = new T.DirectionalLight(0xffecd3, 2.37);
-  sun.position.set(-71, 102, 38);
-  sun.target.position.set(-12, 0, -12);
-  scene.add(sun.target);
-  sun.castShadow = true;
-  Object.assign(sun.shadow.camera, {
-    left: -86,
-    right: 86,
-    top: 86,
-    bottom: -86,
-    near: 0.1,
-    far: 240,
-  });
-  sun.shadow.mapSize.set(4096, 4096);
-  sun.shadow.normalBias = 0.027;
-  sun.shadow.bias = -0.0002;
-  sun.shadow.radius = 2.4;
-  scene.add(sun, sky);
-
-  const models = Array.from({ length: visitorId + 1 }, (_, i) => person(i));
-  // Render matching portraits using the same rigs and lighting.
-  renderer.setSize(180, 180);
-  const portraitCamera = new T.PerspectiveCamera(29, 1, 0.1, 12);
-  world.avatars = models.map(({ root }, i) => {
-    scene.add(root);
-    scene.background = new T.Color(
-      [0xf3ba71, 0xa6d4e9, 0xffbca4, 0x7adebb][i % 4],
-    );
-    portraitCamera.position.set(0.86, 1.7, 2.72);
-    portraitCamera.lookAt(0, i === 1 ? 1.45 : 1.36, 0);
-    renderer.render(scene, portraitCamera);
-    scene.remove(root);
-    return canvas.toDataURL();
-  });
-  scene.background = new T.Color(0xfce7ca);
-  const animate = makeTown(scene);
+  const touch = matchMedia("(pointer: coarse)").matches;
+  let ratio = Math.min(devicePixelRatio, touch ? 1.5 : 2);
+  renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.needsUpdate = true;
-  world.anchors = models.map(() => new T.Vector3());
-  const marks = models.map(({ root }, i) => {
-    scene.add(root);
-    const circle = new T.Mesh(
-      new T.RingGeometry(0.515, 0.58, 52),
-      new T.MeshBasicMaterial({
-        color: i === visitorId ? 0xffffff : 0x55ffbf,
-        side: T.DoubleSide,
-      }),
-    );
-    circle.rotation.x = -Math.PI / 2;
-    circle.position.y = 0.04;
-    root.add(circle);
-    const el = document.createElement(i < visitorId ? "button" : "span");
-    el.className = "name";
-    el.textContent = profiles[i]?.name || "You";
-    el.onclick = () => {
-      if (i < visitorId) world.pick(i);
-    };
-    document.getElementById("world").append(el);
-    return { circle, el, screen: new T.Vector3() };
-  });
-  const ray = new T.Raycaster(),
-    floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
-  function point(e) {
-    ray.setFromCamera(
-      {
-        x: (e.clientX / innerWidth) * 2 - 1,
-        y: 1 - (e.clientY / innerHeight) * 2,
-      },
-      camera,
-    );
-    return ray.ray.intersectPlane(floor, new T.Vector3());
-  }
-  const areaLabels = districts.map(([name, k, x, z]) => {
-    const el = document.createElement("button");
-    el.className = "area";
-    el.hidden = true;
-    el.textContent = name;
-    el.onclick = () => world.district(k);
-    document.getElementById("world").append(el);
-    return { el, anchor: new T.Vector3(x, 3, z) };
-  });
-  const skyDome = new T.Mesh(
-    new T.SphereGeometry(490, 40, 18),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      vertexShader:
-        "varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `varying vec3 v;void main(){
-    float y=normalize(v).y;
-    gl_FragColor=vec4(mix(vec3(1.,.9,.74),vec3(.14,.58,.94),smoothstep(-.06,.62,y)),1.);
-    #include <colorspace_fragment>
-    }`,
-    }),
+  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1;
+  anisotropy.value = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+  const camera = new T.PerspectiveCamera(48, 1, 0.12, 2600);
+  camera.layers.enable(1);
+  const scene = new T.Scene();
+  const breathe = () => new Promise((ok) => setTimeout(ok, 0));
+  progress(0.05, "Raising the mountains");
+  await breathe();
+  const sky = makeSky(scene, renderer);
+  const land = makeLandscape(scene, renderer);
+  progress(0.3, "Building the town");
+  await breathe();
+  const stir = makeStir(renderer, scene);
+  const materials = makeMaterials(),
+    town = makeBuildings(scene, materials),
+    props = makeProps(scene, materials, land.waves),
+    mountain = makeMountain(scene, materials),
+    ferry = makeFerry(scene, materials),
+    craft = makeCraft(scene, materials, stir),
+    hearth = makeCampfire(scene, materials),
+    wildlife = makeWildlife(scene, materials, stir),
+    angling = makeAngling(scene, stir);
+  progress(0.5, "Waking the residents");
+  await breathe();
+  const people = await loadPeople((p) =>
+    progress(0.5 + p * 0.4, "Waking the residents"),
   );
-  scene.add(skyDome);
-  const portals = doors.map((k) => {
-    const el = document.createElement("button");
-    el.hidden = true;
-    el.className = "doorPin";
-    el.onclick = () => world.visitDoor(k);
-    document.getElementById("world").append(el);
-    const [x, z] = spots[k];
-    return { k, el, anchor: new T.Vector3(x, 2.49, z) };
-  });
-  camera.near = 0.055;
-  const center = new T.Vector3(),
-    target = new T.Vector3();
-  const pi = Math.PI,
-    turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
-  const keys = new Set();
-  const previousEye = new T.Vector3(),
-    nextEye = new T.Vector3();
-  let eyeSample = 0,
-    eyeDuration = 100;
-  let range = 0,
-    dist = 0,
-    yaw = 0,
-    pitch = 0.77,
-    walkPitch = -0.1,
-    heading = 0,
-    fov = 70,
-    last = 0,
-    t = 0,
-    hover = -1,
-    drag = null,
-    room = null,
-    preview = null,
-    firstFrame = true,
-    clock = 0,
-    lookTime = 0,
-    oldChat = null,
-    stride = 0,
-    panRoom = null;
-  const pointers = new Map();
-  const overview = () =>
-    camera.aspect < 0.9
-      ? Math.min(580, 221 / camera.aspect)
-      : Math.max(176, 285 / camera.aspect);
-  function resize() {
-    camera.aspect = innerWidth / innerHeight;
-    renderer.setPixelRatio(
-      Math.min(
-        2,
-        devicePixelRatio,
-        Math.sqrt(2600000 / (innerWidth * innerHeight)),
-      ),
+  await props.ready;
+  await settled();
+  land.woods.photograph();
+  sky.update(600, 0, new T.Vector3(), 80);
+  progress(0.95, "Opening the shutters");
+  await breathe();
+  world.avatars = portraits(renderer, people, sky.state.env);
+  people.forEach((p) => scene.add(p.root));
+
+  // ------------------------------------------------------------ view state
+  world.state = null;
+  world.people = people;
+  world.anchors = people.map(() => new T.Vector3());
+  world.eye = false;
+  world.follow = null;
+  world.displayRoom = null;
+  world.camera = [0, 0];
+  const free_ = { x: 0, z: -46, lift: 50, yaw: 3.42, pitch: -0.25, dist: 142 },
+    goal = { ...free_ },
+    opening = { ...free_ };
+  const chase = { yaw: 0, pitch: -0.16, dist: 6.5, want: 6.5 };
+  const roomView = { yaw: 0.5, pitch: -0.72, dist: 17, x: 0, z: 0 };
+  let roomScene = null,
+    roomKey = null;
+  const roomCache = new Map();
+  const cam = new T.Vector3(),
+    dir = new T.Vector3(),
+    focus = new T.Vector3(),
+    vec = new T.Vector3();
+  const facing = (yaw, pitch, out = dir) =>
+    out.set(
+      -Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch),
     );
-    renderer.setSize(innerWidth, innerHeight);
-    if (range === 0) resetMap();
-    else if (room && !world.eye) range = roomRange();
+  const down = new Set();
+  let driving = 0,
+    sent = 0,
+    zoomed = 0;
+  const me = () => world.state?.people[visitorId];
+  const walking = () => world.state?.inside;
+  // Free roaming covers the valley, the lake and the lower peaks.
+  function bound() {
+    goal.x = clamp(goal.x, -420, 420);
+    goal.z = clamp(goal.z, -560, 360);
+    goal.lift = clamp(goal.lift, 1.2, 420);
+    goal.dist = clamp(goal.dist, 2.5, 620);
+    goal.pitch = clamp(goal.pitch, -1.5, 0.75);
   }
-  function resetMap() {
-    preview = null;
-    world.eye = false;
-    world.follow = null;
-    range = 0;
-    target.set(camera.aspect < 0.9 ? -26 : -16, 1, -7);
-    yaw = camera.aspect < 0.9 ? -0.54 : 0.49;
-    pitch = camera.aspect < 0.9 ? 1.2 : 0.77;
-  }
-  world.home = resetMap;
-  world.focus = (i) => {
-    preview = null;
-    world.follow = i;
-    if (i !== visitorId) world.eye = false;
-    range = i === visitorId ? 13 : 16;
-    pitch = 0.68;
+  const showRoom = (key) => {
+    key ||= null;
+    if (roomKey === key) return;
+    roomKey = world.displayRoom = key;
+    if (key) {
+      if (!roomCache.has(key)) {
+        roomCache.set(key, makeRoom(key, materials, sky.state.env));
+        // Keep only a handful of furnished rooms in memory.
+        if (roomCache.size > 8) {
+          const [old, r] = roomCache.entries().next().value;
+          r.scene.traverse((n) => n.geometry?.dispose());
+          roomCache.delete(old);
+        }
+      }
+      roomScene = roomCache.get(key);
+      Object.assign(roomView, {
+        x: 0,
+        z: 0,
+        yaw: 0.45,
+        pitch: -0.78,
+        dist:
+          Math.max(rooms[key].w, rooms[key].d) * (innerWidth < 700 ? 2 : 1.18),
+      });
+    } else roomScene = null;
+    world.changed?.();
   };
-  world.first = () => {
-    world.focus(visitorId);
-    world.eye = true;
-    fov = 70;
-    walkPitch = -0.105;
-    lookTime = 0;
-    const p = world.state.people[visitorId];
-    heading = p.room ? 0 : Math.atan2(p.pos[0] + 1, p.pos[1] - 0.3);
-  };
-  world.toggleEye = () => {
-    if (world.eye) {
-      world.eye = false;
-      yaw = heading;
+  Object.assign(world, {
+    first() {
+      world.follow = visitorId;
+      world.overview = false;
+      showRoom(indoors(me()));
+      const p = me();
+      if (p) chase.yaw = p.angle + PI;
+      chase.pitch = -0.12;
+    },
+    toggleEye(on = !world.eye) {
+      world.eye = on;
+      chase.pitch = on ? 0 : -0.16;
+      if (on && me()) chase.yaw = me().angle + PI;
+    },
+    focus(i) {
+      const p = world.state?.people[i];
+      if (p?.room === "away") return;
+      world.follow = i;
+      world.overview = false;
+      showRoom(indoors(p));
+      if (i !== visitorId && p) {
+        goal.dist = Math.min(goal.dist, 9);
+        goal.lift = 1.4;
+        goal.pitch = Math.max(goal.pitch, -0.35);
+        goal.x = people[i].root.position.x;
+        goal.z = people[i].root.position.z;
+      }
+    },
+    home() {
+      showRoom(null);
+      world.follow = null;
+      world.overview = true;
+      const yaw = goal.yaw + turn(goal.yaw, opening.yaw);
+      Object.assign(goal, opening, { yaw });
+    },
+    // Fly to a place without entering it.
+    goto(pos, dist = 34) {
+      showRoom(null);
+      world.follow = null;
+      world.overview = false;
+      Object.assign(goal, {
+        x: pos[0],
+        z: pos[1],
+        lift: 3,
+        dist,
+        pitch: clamp(goal.pitch, -0.62, -0.42),
+      });
+      const b = blocks.find((q) => spots[q.key] === pos);
+      if (b) goal.yaw += turn(goal.yaw, b.a);
+      bound();
+    },
+    peek(key) {
+      world.follow = null;
+      world.overview = false;
+      showRoom(key);
+    },
+    street: () => showRoom(null),
+    roomCenter: ([x, z]) => Object.assign(roomView, { x, z }),
+    heading: () =>
+      roomKey && !walking()
+        ? roomView.yaw
+        : world.follow === visitorId
+          ? chase.yaw
+          : free_.yaw,
+    zoom(f) {
+      if (
+        world.follow === visitorId &&
+        walking() &&
+        !(roomKey && !world.eye && roomKey !== me().room)
+      ) {
+        if (world.eye && f < 1) {
+          world.toggleEye(false);
+          chase.want = 2.4;
+        } else chase.want = clamp(chase.want / f, 1.4, 16);
+        if (f > 1 && chase.want < 1.5 && !world.eye) world.toggleEye(true);
+      } else if (roomKey) roomView.dist = clamp(roomView.dist / f, 4, 40);
+      else {
+        goal.dist /= f;
+        bound();
+      }
+      world.changed?.();
+    },
+    // Settle the view after sitting down or casting off.
+    settle() {
+      const p = me();
+      if (!p) return;
       world.focus(visitorId);
-    } else world.first();
-  };
-  world.goto = ([x, z]) => {
-    preview = null;
-    world.follow = null;
-    world.eye = false;
-    target.set(clamp(x, -69, 49), 1, clamp(z, -62, 46));
-    range = 31;
-    yaw = 0;
-    pitch = 0.64;
-  };
-  function roomRange() {
-    return Math.max(23, 26 / camera.aspect);
+      chase.yaw = p.angle + PI + (p.room === "ferry" ? ferry.now.a : 0);
+      chase.pitch = p.pose === "sleep" ? -0.5 : -0.1;
+      if (!world.eye)
+        chase.want = p.room === "lake" ? 6 : Math.min(4.2, chase.want);
+    },
+    rotate(yaw, pitch = 0) {
+      if (world.follow === visitorId && walking()) {
+        glanced = performance.now();
+        chase.yaw += yaw;
+        chase.pitch = clamp(
+          chase.pitch + pitch,
+          world.eye ? -1.4 : -1.35,
+          world.eye ? 1.4 : 0.7,
+        );
+      } else if (roomKey) {
+        roomView.yaw += yaw;
+        roomView.pitch = clamp(roomView.pitch + pitch, -1.5, -0.12);
+      } else {
+        goal.yaw += yaw;
+        goal.pitch += pitch;
+        bound();
+      }
+    },
+    keys: down,
+    // Server state arrives here. The visitor is simulated locally while moving.
+    sync(data) {
+      const old = world.state;
+      if (data.step) {
+        if (!old) return;
+        data.step.forEach(([x, z, angle, moving, room, pose, at], i) => {
+          const p = old.people[i];
+          if (
+            i === visitorId &&
+            performance.now() - driving < 500 &&
+            (room || null) === (p.room || null)
+          )
+            return;
+          p.pos = [x, z];
+          p.angle = angle;
+          p.moving = !!moving;
+          p.room = room || null;
+          p.pose = pose || null;
+          p.at = at || null;
+        });
+        const { time, chat, walkingTo, companion, trip, path } = data,
+          { fishing, passenger } = data;
+        Object.assign(old, { time, chat, walkingTo, companion });
+        Object.assign(old, { fishing, passenger });
+        Object.assign(old.people[visitorId], { trip, path });
+      } else {
+        const p = old?.people[visitorId];
+        if (
+          p &&
+          performance.now() - driving < 500 &&
+          (data.people[visitorId].room || null) === (p.room || null)
+        )
+          Object.assign(data.people[visitorId], { pos: p.pos, angle: p.angle });
+        world.state = data;
+      }
+    },
+  });
+  // A moving camera is nudged by keys whether flying or walking.
+  function vector() {
+    const has = (...k) => k.some((x) => down.has(x));
+    const x =
+        has("d", "arrowright") -
+        has("a", "arrowleft") +
+        (world.stick?.[0] || 0),
+      z = has("s", "arrowdown") - has("w", "arrowup") + (world.stick?.[1] || 0);
+    const l = Math.hypot(x, z);
+    return l < 0.08 ? null : [x / Math.max(1, l), z / Math.max(1, l)];
   }
-  world.roomCenter = ([x, z]) => {
-    if (room) {
-      untrack();
-      target.set(x, 1, z);
-      range = 10;
+  const spin = ([x, z], yaw) => [
+    x * Math.cos(yaw) + z * Math.sin(yaw),
+    z * Math.cos(yaw) - x * Math.sin(yaw),
+  ];
+  let helm = 0;
+  function paddle(p, v, dt, fast) {
+    const kind = fleet[p.craft]?.kind;
+    if (!kind) return;
+    if (v && world.follow !== visitorId) world.centerVisitor?.();
+    const going = craft.drive(
+      p,
+      kind,
+      v,
+      dt,
+      fast,
+      ferry.now,
+      world.state.craft.filter((_, i) => i !== p.craft),
+    );
+    // The view settles in behind the bow unless you are looking around.
+    if (!pointers.size && performance.now() - glanced > 2500)
+      chase.yaw +=
+        turn(chase.yaw, p.angle + PI) *
+        (1 - Math.exp(-dt * (going ? 1.5 : 0.25)));
+    if (!going) return;
+    driving = performance.now();
+    if (driving - sent > 90) {
+      sent = driving;
+      world.send?.("paddle", { pos: p.pos, angle: p.angle });
     }
-  };
-  world.peek = (k) => {
-    preview = k;
-    world.eye = false;
-    world.follow = null;
-    target.set(0, 1, 0);
-    range = roomRange();
-    yaw = 0;
-    pitch = 0.89;
-  };
-  world.relative = ([x, z]) => {
-    const a = world.eye ? heading : yaw;
-    return [
-      Math.cos(a) * x + Math.sin(a) * z,
-      -Math.sin(a) * x + Math.cos(a) * z,
-    ];
-  };
-  world.zoom = (factor, mouse) => {
-    if (world.eye) {
-      fov = clamp(fov / factor, 39, 90);
+  }
+  let glanced = 0;
+  function drive(dt) {
+    let v = vector();
+    const fast = down.has("shift");
+    if (walking()) {
+      const p = me();
+      if (p.room === "lake") return paddle(p, v, dt, fast);
+      const turned = turn(helm, ferry.now.a);
+      helm = ferry.now.a;
+      if (p.room === "ferry") {
+        // On deck, the view turns with the boat and steps follow the deck.
+        chase.yaw += turned;
+        if (v) v = spin(v, -ferry.now.a);
+      }
+      if (!v || world.state.chat != null) {
+        if (driving && !v && sent !== -1) {
+          // One last report so the server agrees where the walk ended.
+          world.send?.("move", {
+            pos: p.pos,
+            angle: p.angle,
+            room: p.room || null,
+          });
+          sent = -1;
+          p.moving = false;
+        }
+        return;
+      }
+      if (world.follow !== visitorId) world.centerVisitor?.();
+      const s = world.state;
+      p.trip = null;
+      p.path = [];
+      s.walkingTo = null;
+      steer(s, p, spin(v, chase.yaw), dt, fast);
+      p.moving = true;
+      p.pose = p.at = null;
+      driving = performance.now();
+      if (driving - sent > 90) {
+        sent = driving;
+        world.send?.("move", {
+          pos: p.pos,
+          angle: p.angle,
+          room: p.room || null,
+        });
+      }
       return;
     }
-    const old = range || overview();
-    range = clamp(
-      old / factor,
-      room ? 4.6 : 3.5,
-      room ? roomRange() * 1.5 : overview(),
-    );
-    if (!room && mouse && world.follow == null) {
-      const hit = point(mouse);
-      if (hit && hit.distanceTo(camera.position) < dist * 2) {
-        const k = 1 - range / old;
-        target.x = clamp(target.x + (hit.x - target.x) * k, -69, 49);
-        target.z = clamp(target.z + (hit.z - target.z) * k, -62, 46);
-      }
+    const lift = down.has("e") - down.has("q");
+    if (!v && !lift) return;
+    if (roomKey) {
+      if (!v) return;
+      const [x, z] = spin(v, roomView.yaw),
+        r = rooms[roomKey];
+      roomView.x = clamp(roomView.x + x * dt * 6, -r.w / 2, r.w / 2);
+      roomView.z = clamp(roomView.z + z * dt * 6, -r.d / 2, r.d / 2);
+      return;
     }
-  };
-  function rotate(dx, dy) {
-    if (world.eye) {
-      heading -= dx;
-      walkPitch = clamp(walkPitch - dy, -1.36, 1.31);
-      lookTime = performance.now();
-    } else {
-      yaw -= dx;
-      pitch = clamp(pitch + dy, 0.11, 1.535);
-      if (!range) range = overview();
-    }
-  }
-  world.rotate = rotate;
-  world.heading = () => (world.eye ? heading : yaw);
-  const untrack = () => {
-    panRoom = room?.key || null;
-    preview = panRoom;
+    if (world.follow != null) world.unfollow?.();
     world.follow = null;
-    world.unfollow?.();
-  };
-  function pan(dx, dy) {
-    if (world.eye) return;
-    if (world.follow != null) untrack();
-    const [u, v] = world.relative([dx, dy / Math.max(0.32, Math.sin(pitch))]);
-    const scale = (0.61 * dist) / innerHeight;
-    target.x = clamp(target.x - u * scale, room ? -5 : -69, room ? 5 : 48);
-    target.z = clamp(target.z - v * scale, room ? -4 : -62, room ? 4 : 46);
-  }
-  resize();
-  window.addEventListener("resize", resize);
-  window.addEventListener("keydown", (e) => {
-    if (e.target.matches("input,textarea") || e.ctrlKey || e.metaKey) return;
-    const k = e.key.toLowerCase();
-    if (
-      [
-        "q",
-        "r",
-        "arrowleft",
-        "arrowright",
-        "arrowup",
-        "arrowdown",
-        "+",
-        "=",
-        "-",
-        "w",
-        "s",
-        "a",
-        "d",
-      ].includes(k)
-    ) {
-      keys.add(k);
-      e.preventDefault();
+    world.overview = false;
+    const speed = clamp(goal.dist * 0.85, 7, 170) * (fast ? 2.4 : 1) * dt;
+    if (v) {
+      const [x, z] = spin(v, goal.yaw);
+      goal.x += x * speed;
+      goal.z += z * speed;
     }
-  });
-  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
-  window.addEventListener("blur", () => keys.clear());
-  canvas.oncontextmenu = (e) => e.preventDefault();
-  canvas.onwheel = (e) => {
-    e.preventDefault();
-    if (e.shiftKey) rotate((e.deltaX || e.deltaY) * 0.003, 0);
-    else
-      world.zoom(
-        Math.exp(-clamp(e.deltaY, -220, 220) * (e.ctrlKey ? 0.012 : 0.0027)),
-        e,
-      );
-  };
-  function hit(e) {
-    let selected = -1,
-      best = Infinity;
-    marks.slice(0, visitorId).forEach(({ screen }, i) => {
-      const v = Math.hypot((screen.x - e.clientX) * 1.68, screen.y - e.clientY);
-      if (v < screen.z && v < best) {
-        best = v;
-        selected = i;
+    goal.lift += lift * speed * 0.6;
+    bound();
+  }
+
+  // ------------------------------------------------------------ pointer
+  const pointers = new Map();
+  let lifted = 0,
+    pulled = 1;
+  let moved = 0,
+    hover = null,
+    pinch = null;
+  const ray = new T.Raycaster();
+  ray.layers.enable(1);
+  const ndc = new T.Vector2();
+  function hit(x, y, fn) {
+    ndc.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2);
+    ray.setFromCamera(ndc, camera);
+    return fn(ray.ray);
+  }
+  function personAt(x, y) {
+    let best = null,
+      near = 1e9;
+    people.forEach((p, i) => {
+      if (i === visitorId || !p.root.visible || !marks[i].on) return;
+      const { sx, sy, size } = marks[i];
+      const dx = Math.abs(x - sx),
+        dy = y - sy;
+      if (
+        dx < Math.max(11, size * 0.32) &&
+        Math.abs(dy) < Math.max(14, size * 0.98) &&
+        marks[i].d < near
+      ) {
+        near = marks[i].d;
+        best = i;
       }
     });
-    return selected;
+    return best;
   }
-  canvas.onpointerdown = (e) => {
+  // March to the ground, checking each building's box on the way.
+  function groundAt(x, y) {
+    return hit(x, y, ({ origin, direction }) => {
+      if (roomKey) {
+        const t = -origin.y / direction.y;
+        return t > 0
+          ? { pos: [origin.x + direction.x * t, origin.z + direction.z * t] }
+          : null;
+      }
+      let t = 0.5;
+      for (let i = 0; i < 700 && t < 1500; i++) {
+        const px = origin.x + direction.x * t,
+          py = origin.y + direction.y * t,
+          pz = origin.z + direction.z * t;
+        const b = insideBlock(px, py, pz, 0);
+        if (b) return { block: b.key, pos: [px, pz] };
+        const g = Math.max(
+          -0.02,
+          Math.abs(px) < 150 && pz < 82 ? footing(px, pz) : height(px, pz),
+        );
+        if (py < g) return { pos: [px, pz] };
+        t += Math.max(0.12, Math.min(8, (py - g) * 0.4));
+      }
+      return null;
+    });
+  }
+  function insideBlock(x, y, z, m = 0.25) {
+    for (const b of solid) {
+      if (
+        Math.abs(b.x - x) > 16 ||
+        Math.abs(b.z - z) > 16 ||
+        y > b.y + (roofs[b.kind] || 9)
+      )
+        continue;
+      const c = Math.cos(b.a),
+        s = Math.sin(b.a),
+        u = Math.abs((x - b.x) * c - (z - b.z) * s) - b.w / 2,
+        v = Math.abs((x - b.x) * s + (z - b.z) * c) - b.d / 2;
+      // Roofs taper toward the ridge.
+      const eave = b.y + (roofs[b.kind] || 9) * 0.62,
+        slope = Math.max(0, y - eave) * 0.9;
+      if (Math.max(u, v) < m - slope) return b;
+    }
+    return null;
+  }
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointerdown", (e) => {
+    document.activeElement?.blur?.();
     canvas.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, e);
-    drag = {
+    pointers.set(e.pointerId, {
       x: e.clientX,
       y: e.clientY,
-      moved: pointers.size > 1,
-      rotate: e.shiftKey || e.button === 2 || world.eye,
-    };
-  };
-  canvas.onpointermove = (e) => {
-    if (!drag) {
-      hover = hit(e);
-      canvas.style.cursor =
-        hover >= 0 ? "pointer" : world.eye ? "crosshair" : "grab";
+      button: e.button,
+      shift: e.shiftKey,
+    });
+    moved = pointers.size > 1 ? 99 : 0;
+    pinch = null;
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const p = pointers.get(e.pointerId);
+    if (!p) {
+      if (e.pointerType === "mouse") {
+        const i = personAt(e.clientX, e.clientY);
+        if (i !== hover) {
+          hover = i;
+          canvas.style.cursor = i != null ? "pointer" : "";
+        }
+      }
       return;
     }
-    const prev = pointers.get(e.pointerId);
-    if (!prev) return;
-    pointers.set(e.pointerId, e);
-    if (pointers.size >= 2) {
-      const other = [...pointers.values()].find(
-        (p) => p.pointerId !== e.pointerId,
+    const dx = e.clientX - p.x,
+      dy = e.clientY - p.y;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()],
+        now = {
+          d: Math.hypot(a.x - b.x, a.y - b.y),
+          a: Math.atan2(b.y - a.y, b.x - a.x),
+          x: (a.x + b.x) / 2,
+          y: (a.y + b.y) / 2,
+        };
+      if (pinch) {
+        world.zoom(now.d / pinch.d);
+        world.rotate(turn(pinch.a, now.a), 0);
+        pan(now.x - pinch.x, now.y - pinch.y);
+      }
+      pinch = now;
+      return;
+    }
+    if (moved < 5) return;
+    const k = 0.0042;
+    if (p.button === 2 || p.button === 1 || p.shift) pan(dx, dy);
+    else
+      world.rotate(
+        -dx * k * (world.eye ? 0.8 : 1.1),
+        -dy * k * (world.eye ? 0.8 : 0.9),
       );
-      const a = prev.clientX - other.clientX,
-        b = prev.clientY - other.clientY,
-        c = e.clientX - other.clientX,
-        d = e.clientY - other.clientY;
-      world.zoom(Math.hypot(c, d) / Math.max(1, Math.hypot(a, b)));
-      rotate(
-        turn(Math.atan2(b, a), Math.atan2(d, c)),
-        (e.clientY - prev.clientY) * 0.003,
-      );
-      drag.moved = true;
-      return;
+    canvas.style.cursor = "grabbing";
+  });
+  // The ground under the pointer stays under the pointer.
+  function pan(dx, dy) {
+    if (walking() && world.follow === visitorId)
+      return world.rotate(-dx * 0.0045, -dy * 0.0038);
+    const view = roomKey ? roomView : goal,
+      k = (2 * Math.tan((camera.fov * PI) / 360) * view.dist) / innerHeight;
+    const [x, z] = spin(
+      [-dx * k, (-dy * k) / Math.max(0.35, Math.sin(-view.pitch))],
+      view.yaw,
+    );
+    view.x += x;
+    view.z += z;
+    if (!roomKey) {
+      if (world.follow != null) world.unfollow?.();
+      world.follow = null;
+      world.overview = false;
+      bound();
     }
-    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4)
-      return;
-    drag.moved = true;
-    hover = -1;
-    const dx = e.clientX - prev.clientX,
-      dy = e.clientY - prev.clientY;
-    if (drag.rotate) rotate(dx * 0.005, dy * 0.004);
-    else pan(dx, dy);
-  };
-  canvas.onpointercancel = () => {
-    pointers.clear();
-    drag = null;
-  };
-  canvas.onpointerup = (e) => {
-    pointers.delete(e.pointerId);
-    if (pointers.size) return;
-    const click = drag && !drag.moved && e.button === 0;
-    drag = null;
-    if (!click) return;
-    const i = hit(e);
-    if (i >= 0) return world.pick(i);
-    const p = point(e);
-    if (!p || p.distanceTo(camera.position) > dist * 4 + 50) return;
-    const pos = [p.x, p.z];
-    const v = world.state.people[visitorId];
-    if (world.eye && !line(v.room, v.pos, pos)) return;
-    if (!room && world.overview && !world.state.inside) {
-      world.goto(pos);
-      world.unfollow();
-      return;
-    }
-    world.ground(pos, !room);
-  };
-  const vec = new T.Vector3();
-  function place(el, anchor) {
-    vec.copy(anchor).project(camera);
-    el.hidden =
-      vec.z > 1 || vec.z < -1 || Math.abs(vec.x) > 1 || Math.abs(vec.y) > 1;
-    if (!el.hidden)
-      el.style.transform =
-        "translate(" +
-        ((vec.x + 1) * innerWidth) / 2 +
-        "px," +
-        ((1 - vec.y) * innerHeight) / 2 +
-        "px) translate(-50%,-100%)";
   }
+  let tapped = 0;
+  const release = (e) => {
+    const p = pointers.get(e.pointerId);
+    pointers.delete(e.pointerId);
+    pinch = null;
+    canvas.style.cursor = "";
+    if (!p || moved > 6 || e.type === "pointercancel") return;
+    const i = personAt(e.clientX, e.clientY);
+    if (i != null) return world.pick?.(i);
+    const g = groundAt(e.clientX, e.clientY),
+      twice = performance.now() - tapped < 330;
+    tapped = performance.now();
+    if (!g) return;
+    if (g.block) world.visitDoor?.(g.block);
+    else if (walking()) world.ground?.(g.pos);
+    else if (twice && !roomKey)
+      world.goto(g.pos, Math.max(14, goal.dist * 0.5));
+    else world.blank?.();
+  };
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const f = Math.exp(
+        -clamp(e.deltaY, -90, 90) * (e.ctrlKey ? 0.012 : 0.0026),
+      );
+      // Zoom toward whatever is under the pointer.
+      if (!walking() && !roomKey && world.follow == null && f > 1) {
+        const g = groundAt(e.clientX, e.clientY);
+        if (
+          g &&
+          Math.hypot(g.pos[0] - goal.x, g.pos[1] - goal.z) < goal.dist * 2
+        ) {
+          const t = 1 - 1 / f;
+          goal.x += (g.pos[0] - goal.x) * t;
+          goal.z += (g.pos[1] - goal.z) * t;
+          goal.lift += (1.8 - goal.lift) * t * 0.6;
+          world.overview = false;
+        }
+      }
+      world.zoom(f);
+      zoomed = performance.now();
+    },
+    { passive: false },
+  );
+
+  // ------------------------------------------------------------ labels
+  const el = (cls, text) => {
+    const n = document.createElement("div");
+    n.className = cls;
+    n.textContent = text;
+    n.hidden = true;
+    layer.append(n);
+    return n;
+  };
+  const marks = people.map((_, i) => ({
+    el: el("name", i === visitorId ? "You" : folk[i].name.split(" ")[0]),
+    on: false,
+  }));
+  const posts = [
+    ...landmarks,
+    "pier",
+    "beach",
+    "park",
+    "pitch",
+    "farm",
+    "overlook",
+    "jetty",
+    "campfire",
+    "cove",
+    "orchard",
+    "trailhead",
+    "lookout",
+    "falls",
+    "eagle",
+    "summit",
+  ]
+    .filter((k) => spots[k])
+    .map((k) => {
+      const b = blocks.find((q) => q.key === k),
+        n = document.createElement("button");
+      n.className = "post";
+      n.textContent = (b?.name || spots[k][2])
+        .replace(/^the /, "")
+        .replace(/^\w/, (c) => c.toUpperCase());
+      n.hidden = true;
+      n.tabIndex = -1;
+      n.onclick = () => world.visitDoor?.(k);
+      layer.append(n);
+      const x = b?.x ?? spots[k][0],
+        z = b?.z ?? spots[k][1];
+      return {
+        k,
+        el: n,
+        x,
+        z,
+        y: b
+          ? b.y + (roofs[b.kind] || 9) + (k === "church" ? 13 : 0.6)
+          : footing(x, z) + 5,
+        wide: n.textContent.length * 7 + 26,
+      };
+    });
+  const place = (n, x, y) =>
+    (n.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`);
+  const ringMaterial = new T.MeshBasicMaterial({
+      color: 0xffd23c,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    }),
+    ring = new T.Mesh(
+      new T.RingGeometry(0.42, 0.5, 40).rotateX(-PI / 2),
+      ringMaterial,
+    );
+  scene.add(ring);
+  const spotRing = ring.clone();
+  spotRing.scale.setScalar(0.7);
+  scene.add(spotRing);
+  // Footpath ahead when walking somewhere automatically.
+  const crumbs = new T.InstancedMesh(
+    new T.CircleGeometry(0.09, 12).rotateX(-PI / 2),
+    ringMaterial,
+    240,
+  );
+  crumbs.frustumCulled = false;
+  scene.add(crumbs);
+  const mat4 = new T.Matrix4();
+
+  function resize() {
+    renderer.setSize(innerWidth, innerHeight, false);
+    camera.aspect = innerWidth / innerHeight;
+    camera.fov = innerWidth < innerHeight ? 62 : 48;
+    camera.updateProjectionMatrix();
+  }
+  addEventListener("resize", resize);
+  resize();
+  // Pull the camera forward when a wall or hillside is in the way.
+  function clearance(from, d, want, hills = false) {
+    for (let t = 0.35; t < want; t += 0.22) {
+      const x = from.x + d.x * t,
+        y = from.y + d.y * t,
+        z = from.z + d.z * t;
+      if (
+        y < Math.max(0, height(x, z)) + 0.22 ||
+        (!hills && insideBlock(x, y, z, 0.35))
+      )
+        return Math.max(0.5, t - 0.4);
+    }
+    return want;
+  }
+  const clockwork = { last: performance.now(), slow: 0, frames: 0, t: 0 };
+  let looked = -1,
+    heard = -1;
+  const hidden = new Set(),
+    probe = new T.Vector3();
+  function screened(to, own) {
+    probe.set(to.x, to.y, to.z).sub(cam);
+    const l = probe.length();
+    probe.divideScalar(l);
+    for (let q = 1; q < l - 0.6; q += 0.9) {
+      const b = insideBlock(
+        cam.x + probe.x * q,
+        cam.y + probe.y * q,
+        cam.z + probe.z * q,
+        0,
+      );
+      if (b && b.key !== own) return true;
+    }
+    return false;
+  }
+  const targetPos = new T.Vector3(),
+    smooth = people.map(() => ({
+      x: 0,
+      z: 0,
+      y: 0,
+      fresh: true,
+      speed: 0,
+      room: undefined,
+    }));
+  const shift = new T.Vector2(),
+    lately = { inside: false, room: null, seated: false, leg: null };
   function frame(now) {
     requestAnimationFrame(frame);
+    if (document.hidden) return;
+    step(Math.min(0.1, (now - clockwork.last) / 1000), now);
+    clockwork.last = now;
+  }
+  function step(dt, now) {
     const s = world.state;
     if (!s) return;
-    const dt = Math.min((now - last) / 1000, 0.09);
-    last = now;
-    clock += dt;
-    t += dt * s.speed;
-    const v = s.people[visitorId];
-    const tracking = world.follow != null ? s.people[world.follow] : null;
-    const key = world.eye ? v.room : tracking ? tracking.room : preview;
-    const changed = (room?.key || null) !== (key || null);
-    if (changed) {
-      room?.dispose();
-      room = key ? { ...interior(key), key } : null;
-      for (const { root } of models) (room?.scene || scene).add(root);
-      renderer.shadowMap.needsUpdate = true;
-      if (world.eye) {
-        heading = key ? 0 : outsideAngle(world.displayRoom) + pi;
-        walkPitch = -0.13;
-        lookTime = 0;
-      }
-      if (room) {
-        yaw = 0;
-        pitch = 0.89;
-        range = roomRange();
-        target.set(0, 1, 0);
-      } else if (tracking) range = 15;
+    const t = (clockwork.t += dt);
+    drive(dt);
+    const self = s.people[visitorId];
+    if (walking() && world.follow === visitorId) showRoom(indoors(self));
+    else if (world.follow != null) {
+      if (s.people[world.follow].room === "away") {
+        world.follow = null;
+        world.changed?.();
+      } else showRoom(indoors(s.people[world.follow]));
     }
-    world.displayRoom = key || null;
-    const down = (k) => Number(keys.has(k));
-    if (!document.activeElement?.matches("input,textarea")) {
-      const horizontal =
-        down("r") - down("q") + down("arrowright") - down("arrowleft");
-      const vertical = down("arrowdown") - down("arrowup");
-      if (horizontal || vertical)
-        rotate(horizontal * dt * 1.88, vertical * dt * 1.3);
-      const zoom = down("+") + down("=") - down("-");
-      if (zoom) world.zoom(Math.exp(dt * 1.8 * zoom));
-      if (!s.inside && ["a", "s", "w", "d"].some((k) => keys.has(k)))
-        pan(
-          (down("a") - down("d")) * dt * 520,
-          (down("w") - down("s")) * dt * 520,
+    ferry.update(s.time, dt, t);
+    const boat = craft.update(s, dt, t, ferry.now);
+    stir.hull("ferry", ferry.now.x, ferry.now.z, ferry.now.a, 17, 4.4, 0.1);
+    // Doors, chairs and the ferry's horn.
+    const was = lately.room;
+    if (s.inside && lately.inside) {
+      const outdoors = (r) => !r || r === "ferry" || r === "lake";
+      if (self.room !== was && !(outdoors(self.room) && outdoors(was)))
+        cue("door", focus.x, focus.z);
+      if (!!self.at !== lately.seated && self.room === was)
+        cue("sit", focus.x, focus.z);
+    }
+    if (
+      lately.leg &&
+      ferry.now.leg !== lately.leg &&
+      (ferry.now.leg === "out" || ferry.now.leg === "here")
+    )
+      cue("horn", ferry.now.x, ferry.now.z);
+    Object.assign(lately, {
+      inside: s.inside,
+      room: self.room || null,
+      seated: !!self.at,
+      leg: ferry.now.leg,
+    });
+    const treading = [];
+    const night = sky.state.night;
+    const active = roomScene?.scene || scene;
+    angling.begin();
+
+    // Residents ease between server updates.
+    people.forEach((q, i) => {
+      const p = s.people[i],
+        m = smooth[i];
+      const show =
+        (i !== visitorId || s.inside) &&
+        !["inn", "away"].includes(p.room) &&
+        indoors(p) === roomKey;
+      const afloat = p.room === "ferry";
+      // Stepping between deck and pier happens in place.
+      if (
+        m.room !== p.room &&
+        !m.fresh &&
+        (afloat || m.room === "ferry") &&
+        !(p.room && !afloat) &&
+        m.room !== "away"
+      ) {
+        [m.x, m.z] = (afloat ? toDeck : toWorld)(ferry.now, [m.x, m.z]);
+        m.room = p.room;
+      }
+      const at = p.at;
+      const tx = at ? at[0] : p.pos[0],
+        tz = at ? at[1] : p.pos[1];
+      if (m.room !== p.room || m.fresh || Math.hypot(tx - m.x, tz - m.z) > 4) {
+        m.x = tx;
+        m.z = tz;
+        m.room = p.room;
+        m.fresh = false;
+        m.speed = 0;
+        q.root.rotation.y = p.angle + (p.room === "ferry" ? ferry.now.a : 0);
+        m.y = null;
+      }
+      const px = m.x,
+        pz = m.z,
+        ease =
+          1 - Math.exp(-dt * (i === visitorId && now - driving < 400 ? 26 : 9));
+      m.x += (tx - m.x) * ease;
+      m.z += (tz - m.z) * ease;
+      const v = dt > 0 ? Math.hypot(m.x - px, m.z - pz) / dt : 0;
+      m.speed = damp(m.speed, p.moving || v > 0.35 ? v : 0, 9, dt);
+      q.root.visible = show;
+      if (!show) {
+        marks[i].on = false;
+        return;
+      }
+      if (q.root.parent !== active) active.add(q.root);
+      const [wx, wz] = afloat ? toWorld(ferry.now, [m.x, m.z]) : [m.x, m.z];
+      const y =
+        at?.[2] && p.pose !== "sleep"
+          ? at[2] + (afloat ? ferry.now.y : 0)
+          : afloat
+            ? deck + ferry.now.y
+            : p.room
+              ? 0
+              : footing(m.x, m.z);
+      m.y = m.y == null ? y : damp(m.y, y, 16, dt);
+      q.root.position.set(wx, m.y, wz);
+      if (p.pose === "sleep") q.root.position.y = at?.[2] || 0.6;
+      const near =
+        s.chat === i ||
+        (s.inside &&
+          !p.moving &&
+          (p.room || null) === (self.room || null) &&
+          distance(p.pos, self.pos) < 2.4);
+      let face = p.angle + (afloat ? ferry.now.a : 0);
+      if (s.chat === i && !at)
+        face = Math.atan2(self.pos[0] - m.x, self.pos[1] - m.z);
+      q.root.rotation.y +=
+        turn(q.root.rotation.y, face) * (1 - Math.exp(-dt * 9));
+      const guest = boat && i === s.passenger && p.room === "lake",
+        paddling = guest || (i === visitorId && boat);
+      if (paddling) {
+        const { y, z, turn: around } = craft.seat(boat);
+        boat.root.updateMatrixWorld(true);
+        boat.tilt.localToWorld(q.root.position.set(0, y, guest ? -1.22 : z));
+        q.root.rotation.y = boat.a + (guest ? 0 : around);
+      }
+      const d = camera.position.distanceTo(q.root.position);
+      const others =
+        near && i !== visitorId ? people[visitorId].root.position : null;
+      q.animate(dt, {
+        speed: paddling ? 0 : m.speed,
+        pose: paddling ? "sit" : p.moving ? null : p.pose,
+        seated: paddling || (!!at && p.pose !== "run"),
+        talking: s.chat === i && world.speaking,
+        listening:
+          (s.chat === i && !world.speaking) ||
+          (i === visitorId && s.chat != null),
+        gaze: others
+          ? targetPos.set(others.x, others.y + 1.6, others.z)
+          : i === visitorId && s.chat != null
+            ? targetPos
+                .copy(people[s.chat].root.position)
+                .setY(
+                  people[s.chat].root.position.y + people[s.chat].tall * 0.93,
+                )
+            : null,
+        detail:
+          s.speed === 0 && i !== visitorId
+            ? 1e9
+            : d < 28
+              ? 0
+              : d < 80
+                ? 0.055
+                : 0.14,
+        warp: 1,
+      });
+      // Footsteps, for anyone near enough to hear.
+      const away = Math.hypot(wx - focus.x, wz - focus.z);
+      if (m.speed > 0.3 && !paddling && !at && away < 15) {
+        if (!p.room) treading.push([away, wx, wz]);
+        if (q.footfall())
+          cue(
+            p.room ? "wood" : underfoot(wx, wz),
+            wx,
+            wz,
+            (i === visitorId ? 0.8 : 0.55) * (m.speed > 2.7 ? 1.4 : 1),
+          );
+      } else if (i === visitorId && !p.room) treading.push([0, wx, wz]);
+      if (paddling && !guest) q.lean(...craft.back(boat));
+      if (paddling) q.brace(guest ? craft.guest(boat) : craft.grip(boat));
+      // Anyone fishing holds a rod, sitting or standing.
+      const f = i === visitorId ? s.fishing : null;
+      if (!p.moving && !roomKey && d < 120 && (f || p.pose === "fish")) {
+        const a = p.angle;
+        const grip = angling.hold(
+          i,
+          {
+            root: q.root,
+            tall: q.tall,
+            seated: !!at,
+            state: f?.state || "wait",
+            to: f?.at || [
+              p.pos[0] + Math.sin(a) * 5.4,
+              p.pos[1] + Math.cos(a) * 5.4,
+            ],
+            fish: f?.fish,
+          },
+          dt,
+          t,
         );
-    }
-    const blend = firstFrame || changed ? 1 : 1 - Math.exp(-dt * 8);
-    firstFrame = false;
-    if (tracking) {
-      const [x, z] = tracking.pos;
-      if (room && !world.eye && range >= 16) target.set(0, 1, 0);
-      else target.set(x, 1, z);
-    }
-    if (world.eye) {
-      if (s.chat != null && oldChat !== s.chat) {
-        const q = s.people[s.chat];
-        const pos = world.anchors[s.chat];
-        heading = Math.atan2(v.pos[0] - pos.x, v.pos[1] - pos.z);
-        walkPitch =
-          q.pose === "sleep"
-            ? -0.36
-            : !q.pose || ["run", "serve", "lift"].includes(q.pose)
-              ? -0.08
-              : -0.19;
-      } else if (v.trip && v.moving && now - lookTime > 1500) {
-        heading += turn(heading, v.angle + pi) * (1 - Math.exp(-dt * 6));
+        if (d < 40) q.brace(grip);
       }
-      stride += ((v.moving ? 1 : 0) - stride) * blend;
-      const bounce = matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? 0
-        : Math.sin(clock * 11) * stride * 0.026;
-      // Interpolate the server's discrete position samples for a smooth eye-level walk.
-      if (changed || dist > 0 || center.distanceTo(target) > 1) {
-        previousEye.copy(target);
-        nextEye.copy(target);
-        eyeSample = now;
-      } else if (!target.equals(nextEye)) {
-        previousEye.copy(center);
-        nextEye.copy(target);
-        eyeDuration = clamp(now - eyeSample, 45, 105);
-        eyeSample = now;
+      marks[i].d = d;
+    });
+
+    angling.end();
+    treading.sort((a, b) => a[0] - b[0]);
+    feet.value.forEach((f, i) =>
+      treading[i] ? f.set(treading[i][1], treading[i][2]) : f.set(1e5, 0),
+    );
+
+    // ---------------------------------------------------------- camera
+    const mine = world.follow === visitorId && s.inside;
+    let close = true,
+      reach = 40;
+    if (mine) {
+      const p = people[visitorId].root.position,
+        head = boat
+          ? boat.kind === "kayak"
+            ? 1.2
+            : 1.26
+          : !self.at
+            ? 1.62
+            : self.pose === "sleep"
+              ? 0.4
+              : 1.24;
+      const inRoom = !!roomKey;
+      // Come around behind the visitor when they walk on their own.
+      if (self.trip && self.moving && !pointers.size)
+        chase.yaw +=
+          turn(chase.yaw, self.angle + PI) * (1 - Math.exp(-dt * 1.6));
+      let look = null;
+      if (s.chat != null) {
+        const o = people[s.chat].root.position;
+        look = Math.atan2(o.x - p.x, o.z - p.z) + PI;
+        if (!pointers.size)
+          chase.yaw +=
+            turn(chase.yaw, look + (world.eye ? 0 : 0.5)) *
+            (1 - Math.exp(-dt * 4));
       }
-      center.lerpVectors(
-        previousEye,
-        nextEye,
-        Math.min(1, (now - eyeSample) / eyeDuration),
-      );
-      camera.position.set(center.x, 1.61 + bounce, center.z);
-      camera.rotation.set(walkPitch, heading, 0, "YXZ");
-      camera.fov = fov;
-      dist = 0;
+      facing(chase.yaw, chase.pitch);
+      focus.set(p.x, p.y + head - 0.1, p.z);
+      if (world.eye) {
+        people[visitorId].root.visible = false;
+        cam.set(p.x, p.y + head, p.z);
+        // Sitting back to front in a rowboat, lean out of your own way.
+        if (boat) cam.y += 0.05;
+        chase.dist = 0;
+      } else {
+        const side = s.chat != null ? 0.15 : 0.42;
+        vec.set(Math.cos(chase.yaw) * side, 0.12, -Math.sin(chase.yaw) * side);
+        focus.add(vec);
+        let want = s.chat != null ? Math.min(chase.want, 2.9) : chase.want;
+        const back = dir.clone().multiplyScalar(-1);
+        if (inRoom) {
+          const r = rooms[roomKey],
+            h = roomScene.h - 0.25;
+          for (let q = 0.3; q < want; q += 0.1)
+            if (
+              Math.abs(focus.x + back.x * q) > r.w / 2 - 0.25 ||
+              Math.abs(focus.z + back.z * q) > r.d / 2 - 0.25 ||
+              focus.y + back.y * q > h ||
+              focus.y + back.y * q < 0.25
+            ) {
+              want = Math.max(0.5, q - 0.1);
+              break;
+            }
+        } else {
+          want = clearance(focus, back, want);
+          // Stay out of the ferry's cabin, and from the pier keep well clear.
+          const pad = self.room === "ferry" ? 0 : 0.5;
+          if (distance([p.x, p.z], [ferry.now.x, ferry.now.z]) < 30)
+            for (let q = 0.4; q < want; q += 0.12) {
+              const [u, w] = toDeck(ferry.now, [
+                focus.x + back.x * q,
+                focus.z + back.z * q,
+              ]);
+              if (
+                Math.abs(u) < 2.05 + pad &&
+                w > -6.45 - pad &&
+                w < 2 + pad &&
+                focus.y + back.y * q < 4.3 + pad
+              )
+                want = Math.max(0.8, q - 0.15);
+            }
+        }
+        chase.dist = want < chase.dist ? want : damp(chase.dist, want, 5, dt);
+        if (chase.dist < 0.75) people[visitorId].root.visible = false;
+        cam.copy(focus).addScaledVector(back, chase.dist);
+      }
+      reach = world.eye ? 46 : 40;
+    } else if (roomKey) {
+      const f =
+        world.follow != null ? people[world.follow].root.position : null;
+      if (f) {
+        roomView.x = damp(roomView.x, f.x, 5, dt);
+        roomView.z = damp(roomView.z, f.z, 5, dt);
+      }
+      facing(roomView.yaw, roomView.pitch);
+      focus.set(roomView.x, 0.8, roomView.z);
+      cam.copy(focus).addScaledVector(dir, -roomView.dist);
     } else {
-      dist += ((range || overview()) - dist) * blend;
-      if (dist < 3.4) dist = range || overview();
-      center.lerp(target, blend);
-      camera.position.set(
-        center.x + dist * Math.cos(pitch) * Math.sin(yaw),
-        center.y + dist * Math.sin(pitch),
-        center.z + dist * Math.cos(pitch) * Math.cos(yaw),
+      if (world.follow != null) {
+        const f = people[world.follow].root.position;
+        goal.x = f.x;
+        goal.z = f.z;
+      }
+      const e =
+        1 - Math.exp(-dt * (pointers.size ? 18 : now - zoomed < 400 ? 9 : 4.2));
+      for (const k in goal) free_[k] += (goal[k] - free_[k]) * e;
+      facing(free_.yaw, free_.pitch);
+      focus.set(
+        free_.x,
+        Math.max(0, height(free_.x, free_.z)) +
+          free_.lift +
+          (s.people[world.follow]?.room === "ferry" ? deck : 0),
+        free_.z,
       );
-      camera.lookAt(center);
-      camera.fov = 34;
+      // Up close, stay on this side of any cliff between the camera and its subject.
+      let reachable = free_.dist;
+      if (free_.dist < 90 && focus.y > height(free_.x, free_.z) + 1)
+        reachable = Math.max(
+          6,
+          clearance(focus, vec.copy(dir).multiplyScalar(-1), free_.dist, true),
+        );
+      pulled =
+        reachable < free_.dist
+          ? damp(pulled, reachable / free_.dist, 8, dt)
+          : damp(pulled, 1, 4, dt);
+      cam.copy(focus).addScaledVector(dir, -free_.dist * pulled);
+      // Skim over hills and water instead of dipping below them.
+      cam.y = Math.max(cam.y, Math.max(0, height(cam.x, cam.z)) + 1.1);
+      // Rise over a roof rather than ending up in somebody's attic.
+      const wall = insideBlock(cam.x, cam.y, cam.z, 0.9),
+        over = wall ? wall.y + (roofs[wall.kind] || 9) + 1.4 - cam.y : 0;
+      lifted = damp(lifted, over, over > lifted ? 9 : 2.5, dt);
+      cam.y += lifted;
+      if (lifted > 0.05) dir.copy(focus).sub(cam).normalize();
+      close = free_.dist < 60;
+      reach = clamp(free_.dist * 1.05, 26, 175);
     }
-    oldChat = s.chat;
+    camera.position.copy(cam);
+
+    camera.lookAt(vec.copy(cam).add(dir));
+    camera.near = world.eye || chase.dist < 2 ? 0.08 : 0.2;
+    // Keep the subject centered in the part of the view a card leaves free.
+    const [ix, iy] = world.inset || [0, 0];
+    shift.x = damp(shift.x, ix, 6, dt);
+    shift.y = damp(shift.y, iy, 6, dt);
+    if (Math.abs(shift.x) + Math.abs(shift.y) > 0.5)
+      camera.setViewOffset(
+        innerWidth,
+        innerHeight,
+        shift.x,
+        shift.y,
+        innerWidth,
+        innerHeight,
+      );
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    scene.fog.density = world.eye ? 0.006 : 0.13 / Math.max(14, dist);
-    world.overview = !world.eye && !room && dist > 78;
-    world.camera = [center.x, center.z];
-    document.body.classList.toggle("overlooking", world.overview);
-    document.body.classList.toggle("eyes", world.eye);
-    for (const { el, anchor } of areaLabels) {
-      el.hidden = !world.overview || s.chat != null;
-      if (!el.hidden) place(el, anchor);
+    world.camera = roomKey
+      ? [spots[roomKey][0], spots[roomKey][1]]
+      : [focus.x, focus.z];
+    // The shadow window sits ahead of the viewer, where they are looking.
+    const ahead = vec.copy(focus);
+    if (mine && !roomKey) ahead.addScaledVector(dir, 22).setY(focus.y);
+    hearFrom(focus.x, focus.z, world.heading(), roomKey);
+    const minutes = s.time;
+    sky.update(minutes, t, ahead, reach);
+    if (t - heard > 0.12) {
+      heard = t;
+      listen({
+        x: roomKey ? spots[roomKey][0] : focus.x,
+        z: roomKey ? spots[roomKey][1] : focus.z,
+        up: mine ? Math.max(0, height(focus.x, focus.z)) + 2 : cam.y,
+        room: roomKey,
+        minute: minutes % 1440,
+
+        heading: world.heading(),
+        blaze: blaze(minutes % 1440),
+        hull: boat ? craft.way.speed : 0,
+        ferry: ferry.now,
+
+        beast: [wildlife.beasts[0].x, wildlife.beasts[0].z],
+      });
     }
-    for (const { el, anchor, k } of portals) {
-      const delta = distance(world.camera, spots[k]);
-      el.hidden =
-        !!room ||
-        s.chat != null ||
-        dist > 58 ||
-        delta > (world.eye ? 8 : dist * 0.53) ||
-        (world.eye && (!line(null, v.pos, spots[k]) || delta < 1.4));
-      if (!el.hidden) {
-        const count = s.people
-          .slice(0, visitorId)
-          .filter((p) => p.room === k).length;
-        const text = spots[k][2] + (count ? " · " + count : "");
-        if (el.textContent !== text) el.textContent = text;
-        place(el, anchor);
-      }
-    }
-    const focus = world.follow ?? world.selected;
-    if (focus != null && !room && !world.eye && dist < 60) {
-      const [x, z] = s.people[focus].pos;
-      scene.userData.cutaway
-        .set(x, 1, z)
-        .applyMatrix4(camera.matrixWorldInverse)
-        .multiplyScalar(-1);
-    } else scene.userData.cutaway.set(0, 0, -900);
-    const labels = [];
-    models.forEach(({ root, body, animate }, i) => {
-      const p = s.people[i],
-        mark = marks[i];
-      mark.el.hidden = true;
-      mark.screen.z = 0;
-      root.visible =
-        (i !== visitorId || (s.inside && !world.eye)) &&
-        p.room === world.displayRoom;
-      if (!root.visible) {
-        mark.skip = true;
-        return;
-      }
-      vec.set(p.pos[0], 0, p.pos[1]);
-      root.position.lerp(
-        vec,
-        mark.skip || root.position.distanceTo(vec) > 1
-          ? 1
-          : 1 - Math.exp(-dt * 19),
-      );
-      if (mark.skip || p.pose) root.rotation.y = p.angle;
-      mark.skip = false;
-      root.rotation.y +=
-        turn(root.rotation.y, p.angle) * (1 - Math.exp(-dt * 12));
-      animate(
-        dt * (i === visitorId ? 1 : s.speed),
-        p.moving,
+    renderer.toneMappingExposure = roomKey ? 0.9 : 0.82 + night * 0.75;
+
+    if (roomScene) roomScene.update(world.eye || mine, camera, night);
+    else {
+      land.update(t, camera, mine ? focus : close ? focus : cam, sky, close);
+      town.update(minutes, night);
+      props.update(t, night, focus, camera, {
+        dt,
+        visitor: s.inside ? self.at || self.pos : [1e5, 0],
+        stir,
+      });
+      mountain.update(t, night, camera);
+      hearth.update(t, minutes % 1440, camera);
+      wildlife.update(
         t,
-        s.chat === i && world.speaking,
-        p.pose,
-        p.room,
-        s.chat === i ? v.pos : null,
+        dt,
+        minutes % 1440,
+        night,
+        focus,
+        self.at || self.pos,
+        s.inside && self.room !== "ferry",
       );
-      const show =
-        world.selected === i ||
-        hover === i ||
-        i === visitorId ||
-        world.labels ||
-        s.chat === i ||
-        (room && i !== visitorId);
-      mark.circle.visible = show && !world.eye && !p.pose;
-      body.localToWorld(vec.set(0, 1, 0));
-      world.anchors[i].copy(vec);
+      stir.update(dt, focus, scene.fog.color, renderer.domElement.height);
+    }
+    // ---------------------------------------------------------- markers
+    const chosen = world.selected;
+    ring.visible =
+      chosen != null &&
+      people[chosen]?.root.visible &&
+      s.chat == null &&
+      !s.people[chosen].at;
+    if (ring.visible) {
+      if (ring.parent !== active) active.add(ring);
+      ring.position.copy(people[chosen].root.position);
+      ring.position.y += 0.05;
+      ring.scale.setScalar(1 + 0.05 * Math.sin(t * 3));
+    }
+    const route =
+      s.inside && self.trip && (self.room || null) === roomKey
+        ? [self.pos, ...(self.path || [])]
+        : [];
+    spotRing.visible = route.length > 1;
+    let n = 0;
+    if (route.length > 1) {
+      if (crumbs.parent !== active) active.add(crumbs, spotRing);
+      const y = (x, z) => (roomKey ? 0.04 : footing(x, z) + 0.06);
+      let carry = 0.8;
+      for (let i = 1; i < route.length && n < 240; i++) {
+        const [a, b] = [route[i - 1], route[i]],
+          l = distance(a, b);
+        for (; carry < l && n < 240; carry += 0.8) {
+          const x = a[0] + ((b[0] - a[0]) * carry) / l,
+            z = a[1] + ((b[1] - a[1]) * carry) / l;
+          crumbs.setMatrixAt(n++, mat4.makeTranslation(x, y(x, z), z));
+        }
+        carry -= l;
+      }
+      const [ex, ez] = route.at(-1);
+      spotRing.position.set(ex, y(ex, ez), ez);
+      crumbs.instanceMatrix.needsUpdate = true;
+    }
+    crumbs.count = n;
+    crumbs.visible = n > 0;
+
+    // What walls hide, their labels should not give away. Checked a few times a second.
+    if (t - looked > 0.25) {
+      looked = t;
+      hidden.clear();
+      if (!roomKey) {
+        for (const o of posts)
+          if (o.d < 130 && screened(o, o.k)) hidden.add(o.k);
+        people.forEach(
+          (q, i) =>
+            q.root.visible &&
+            marks[i].d < 60 &&
+            screened(vec.copy(q.root.position).setY(q.root.position.y + 1.5)) &&
+            hidden.add(i),
+        );
+      }
+    }
+    const used = [];
+    const W = innerWidth,
+      H = innerHeight,
+      tan = 2 * Math.tan((camera.fov * PI) / 360);
+    people.forEach((q, i) => {
+      const m = marks[i];
+      m.el.hidden = true;
+      m.on = false;
+      if (!q.root.visible) return;
+      const p = s.people[i],
+        low = p.pose === "sleep",
+        tall = low ? 0.35 : p.at && p.pose !== "run" ? 1.32 : q.tall;
+      world.anchors[i].copy(q.root.position);
+      vec.copy(q.root.position);
+      vec.y += tall / 2;
       vec.project(camera);
+      if (vec.z > 1 || Math.abs(vec.x) > 1.08 || Math.abs(vec.y) > 1.15) return;
+      m.on = true;
+      m.sx = ((vec.x + 1) * W) / 2;
+      m.sy = ((1 - vec.y) * H) / 2;
+      m.size = (H / (m.d * tan)) * (tall / 2);
+      const wanted =
+        chosen === i ||
+        hover === i ||
+        world.labels ||
+        (i !== visitorId &&
+          !world.calm &&
+          (roomKey ? !mine || m.d < 5 : m.d < (mine ? 11 : 24)));
       if (
-        vec.z > 1 ||
-        vec.z < -1 ||
-        Math.abs(vec.x) > 1.1 ||
-        Math.abs(vec.y) > 1.2
+        !wanted ||
+        s.chat === i ||
+        (i === visitorId && !world.labels) ||
+        (hidden.has(i) && chosen !== i)
       )
         return;
-      if (world.eye && !room && !line(p.room, v.pos, p.pos)) return;
-      const size =
-        innerHeight /
-        (Math.max(0.6, root.position.distanceTo(camera.position)) *
-          2 *
-          Math.tan((camera.fov * pi) / 360));
-      mark.screen.set(
-        (vec.x + 1) * innerWidth * 0.5,
-        (1 - vec.y) * innerHeight * 0.5,
-        Math.max(14, size),
-      );
-      if (show) {
-        vec.copy(world.anchors[i]);
-        vec.y += p.pose === "sleep" ? 1.14 : 1.22;
-        vec.project(camera);
-        const x = ((vec.x + 1) * innerWidth) / 2;
-        let y = ((1 - vec.y) * innerHeight) / 2;
-        const height = innerWidth < 580 ? 26 : 32;
-        while (
-          labels.some(
-            ([u, w]) =>
-              Math.abs(x - u) < (innerWidth < 580 ? 70 : 104) &&
-              Math.abs(y - w) < height,
-          )
-        )
-          y -= height;
-        labels.push([x, y]);
-        mark.el.hidden = false;
-        mark.el.style.transform =
-          "translate(" + x + "px," + y + "px) translate(-50%,-100%)";
-      }
+      vec.copy(q.root.position);
+      vec.y += tall + 0.14;
+      vec.project(camera);
+      const x = ((vec.x + 1) * W) / 2;
+      let y = ((1 - vec.y) * H) / 2;
+      for (let k = 0; k < 4; k++)
+        if (used.some(([u, w]) => Math.abs(x - u) < 66 && Math.abs(y - w) < 23))
+          y -= 23;
+      used.push([x, y]);
+      m.el.hidden = false;
+      m.el.classList.toggle("on", chosen === i || hover === i);
+      place(m.el, x, y);
     });
-    if (room) room.update(world.eye, camera, t);
-    else animate(t);
-    renderer.render(room?.scene || scene, camera);
+    // Signposts fade in from a distance and clear off once you are among the houses.
+    const show =
+      !roomKey && world.posts !== false && s.chat == null && !world.calm;
+    const ranked = show
+      ? posts
+          .map(
+            (o) => (
+              (o.d = Math.hypot(o.x - cam.x, o.y - cam.y, o.z - cam.z)),
+              o
+            ),
+          )
+          .sort((a, b) => a.d - b.d)
+      : posts;
+    const boxes = [];
+    for (const o of ranked) {
+      o.el.hidden = true;
+      if (
+        !show ||
+        o.d < (mine ? 22 : 16) ||
+        o.d > (o.k === "summit" ? 700 : mine ? 95 : 330)
+      )
+        continue;
+      vec.set(o.x, o.y, o.z).project(camera);
+      if (
+        vec.z > 1 ||
+        Math.abs(vec.x) > 1 ||
+        vec.y > 0.93 ||
+        vec.y < -0.95 ||
+        hidden.has(o.k)
+      )
+        continue;
+      const x = ((vec.x + 1) * W) / 2,
+        y = ((1 - vec.y) * H) / 2;
+      // Leave the bars, the map and any open card alone.
+      const l = x - o.wide / 2,
+        r = x + o.wide / 2;
+      if (
+        y < 96 ||
+        (l < 275 && y > H - 225 && W > 760) ||
+        r > W - (world.inset?.[0] ? world.inset[0] * 2 + 10 : 0) ||
+        l < 0 ||
+        y > H - (W > 760 ? 70 : 90)
+      )
+        continue;
+      if (
+        boxes.some(
+          ([u, w, l]) =>
+            Math.abs(x - u) < (o.wide + l) / 2 + 6 && Math.abs(y - w) < 32,
+        )
+      )
+        continue;
+      boxes.push([x, y, o.wide]);
+      o.el.hidden = false;
+      place(o.el, x, y);
+    }
+    renderer.render(active, camera);
+    // Trade sharpness for smoothness on slower machines.
+    if (dt < 0.1) {
+      clockwork.slow = clockwork.slow * 0.97 + dt * 0.03;
+      if (++clockwork.frames > 150 && !world.still) {
+        clockwork.frames = 0;
+        if (clockwork.slow > 0.024 && ratio > 1)
+          ratio = Math.max(1, ratio - 0.25);
+        else return;
+        renderer.setPixelRatio(ratio);
+        resize();
+      }
+    }
   }
+  world.debug = {
+    renderer,
+    scene,
+    camera,
+    goal,
+    wildlife,
+    stir,
+    craft,
+    ferry,
+    played,
+    free: free_,
+    chase,
+    step,
+    sky,
+    clockwork,
+    roomView,
+  };
+  renderer.compile(scene, camera);
+  progress(1, "");
   requestAnimationFrame(frame);
 }

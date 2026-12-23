@@ -1,0 +1,534 @@
+// The valley's quiet noises. Birds, dogs, crickets, frogs and the alligator are
+// field recordings (see the credits in the README). Water, wind, fire, footsteps
+// and everything you touch are made on the spot from filtered noise.
+import { lake, shore, campfire, fountain } from "./town.js";
+import { streamAt, height } from "./terrain.js";
+import { spots, distance } from "./map.js";
+const saved = () => {
+  try {
+    return localStorage.getItem("sound") !== "off";
+  } catch {
+    return true;
+  }
+};
+export const sound = { on: saved() };
+let ctx, master, muffle, close, layers, noise, hiss;
+// Where the listener was last heard to be.
+const ear = { x: 0, z: 0, heading: 0, room: null };
+let nextCrackle = 0,
+  level = {};
+function brown(seconds) {
+  const b = ctx.createBuffer(2, seconds * ctx.sampleRate, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c),
+      n = d.length,
+      fade = ctx.sampleRate / 2;
+    let a = 0,
+      p = 0;
+    for (let i = 0; i < n; i++) {
+      const w = Math.random() * 2 - 1;
+      a = (a + 0.03 * w) / 1.03;
+      p = 0.6 * p + 0.4 * w;
+      d[i] = a * 2.4 + p * 0.28;
+    }
+    // Blend the end into the start so the loop has no seam.
+    for (let i = 0; i < fade; i++) {
+      const k = i / fade;
+      d[n - fade + i] = d[n - fade + i] * (1 - k) + d[i] * k;
+    }
+  }
+  return b;
+}
+function layer(type, frequency, q, swell = 0, period = 6) {
+  const src = ctx.createBufferSource(),
+    f = ctx.createBiquadFilter(),
+    g = ctx.createGain(),
+    breath = ctx.createGain();
+  src.buffer = noise;
+  src.loop = true;
+  src.loopStart = 0.5; // where the blended tail left off
+  f.type = type;
+  f.frequency.value = frequency;
+  f.Q.value = q;
+  g.gain.value = 0;
+  src.connect(f).connect(breath).connect(g).connect(muffle);
+  if (swell) {
+    breath.gain.value = 1 - swell;
+    for (const [k, p] of [
+      [0.65, period],
+      [0.35, period * 0.43],
+    ]) {
+      const lfo = ctx.createOscillator(),
+        depth = ctx.createGain();
+      lfo.frequency.value = 1 / p;
+      depth.gain.value = swell * k;
+      lfo.connect(depth).connect(breath.gain);
+      lfo.start();
+    }
+  }
+  src.start(0, Math.random() * 5);
+  return g.gain;
+}
+// Who sings where: town and shore, or the forest and the trails.
+const town = [
+    "robin",
+    "sparrow-1",
+    "sparrow-2",
+    "vireo-1",
+    "vireo-2",
+    "vireo-3",
+  ],
+  forest = ["thrush-1", "thrush-2", "nuthatch", "warbler", "vireo-2"],
+  dogs = ["dog-1", "dog-2", "dog-3", "dog-4", "dog-5"],
+  // The farm dog, and two that live along Larch Lane.
+  kennels = [
+    [118, -21],
+    [-62, -52],
+    [58, -47],
+  ],
+  loops = { chorus: 0, crickets: 0, frogs: 0 },
+  clips = {},
+  due = { bird: 0, answer: null, dog: 0, owl: 0, growl: 0 };
+let hall;
+// Sounds made far off arrive with the echo of the valley.
+function echo() {
+  const n = ctx.sampleRate * 2.6,
+    b = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    let low = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / ctx.sampleRate;
+      low += (Math.random() * 2 - 1 - low) * (0.5 * Math.exp(-t * 1.5) + 0.06);
+      d[i] = t < 0.035 ? 0 : low * Math.exp(-t * 2.4);
+    }
+  }
+  const c = ctx.createConvolver();
+  c.buffer = b;
+  return c;
+}
+async function gather() {
+  const names = [
+    ...new Set([...town, ...forest, ...dogs, "owl", "alligator"]),
+    ...Object.keys(loops),
+  ];
+  await Promise.all(
+    names.map(async (name) => {
+      try {
+        const r = await fetch(`/assets/sounds/${name}.mp3`);
+        clips[name] = await ctx.decodeAudioData(await r.arrayBuffer());
+        if (name in loops) bed(name);
+      } catch {
+        // The valley is a little quieter without it.
+      }
+    }),
+  );
+}
+// Two copies half a length apart, fading across each other, hide the seam.
+function bed(name) {
+  const b = clips[name],
+    g = ctx.createGain(),
+    half = b.duration / 2;
+  g.gain.value = 0;
+  g.connect(muffle);
+  for (const k of [0, 1]) {
+    const src = ctx.createBufferSource(),
+      swell = ctx.createGain(),
+      curve = ctx.createBufferSource(),
+      shape = ctx.createBuffer(1, 1024, ctx.sampleRate),
+      d = shape.getChannelData(0);
+    for (let i = 0; i < 1024; i++) d[i] = Math.sin((i / 1024) * Math.PI);
+    src.buffer = b;
+    src.loop = true;
+    curve.buffer = shape;
+    curve.loop = true;
+    curve.playbackRate.value = 1024 / ctx.sampleRate / b.duration;
+    swell.gain.value = 0;
+    curve.connect(swell.gain);
+    src.connect(swell).connect(g);
+    const at = ctx.currentTime + 0.05;
+    src.start(at, k * half);
+    curve.start(at, (k * half * 1024) / ctx.sampleRate / b.duration);
+  }
+  layers[name] = g.gain;
+}
+// Play a clip as if from `far` meters away: softer, duller, more echo.
+function call(name, volume, pan, far, rate = 1) {
+  if (!clips[name] || volume < 0.002) return;
+  const src = ctx.createBufferSource(),
+    f = ctx.createBiquadFilter(),
+    dry = ctx.createGain(),
+    wet = ctx.createGain(),
+    p = ctx.createStereoPanner(),
+    k = Math.min(1, far / 260);
+  src.buffer = clips[name];
+  src.playbackRate.value = rate;
+  f.type = "lowpass";
+  f.frequency.value = 9500 * (1 - k) ** 2 + 1700;
+  dry.gain.value = volume * (1 - 0.6 * k);
+  wet.gain.value = volume * (0.25 + 1.1 * k);
+  p.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+  src.connect(f).connect(p);
+  p.connect(dry).connect(muffle);
+  p.connect(wet).connect(hall);
+  src.start(ctx.currentTime + 0.03);
+  heard.push(name);
+  if (heard.length > 60) heard.shift();
+}
+// The last few calls, for checking what has been playing.
+export const heard = [];
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+// Browsers allow sound only after a click or a key.
+export function wake() {
+  if (!sound.on) return;
+  if (ctx) return void (ctx.state === "suspended" && ctx.resume());
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  ctx = new Audio();
+  master = ctx.createGain();
+  master.gain.value = 0;
+  muffle = ctx.createBiquadFilter();
+  muffle.type = "lowpass";
+  muffle.frequency.value = 9000;
+  muffle.connect(master).connect(ctx.destination);
+  // Things in the same room as you skip the muffling.
+  close = ctx.createGain();
+  close.connect(master);
+  noise = brown(8);
+  hiss = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  {
+    const d = hiss.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  layers = {
+    lap: layer("lowpass", 520, 0.4, 0.55, 5.2),
+    brook: layer("bandpass", 1150, 0.5, 0.12, 3),
+    wind: layer("lowpass", 300, 0.5, 0.55, 17),
+    leaves: layer("bandpass", 2300, 0.45, 0.8, 11),
+    fire: layer("lowpass", 180, 0.6, 0.25, 2),
+    // Water along a moving hull, the fountain, and the ferry's diesel.
+    rush: layer("bandpass", 640, 0.55, 0.35, 1.7),
+    fountain: layer("bandpass", 1500, 0.35, 0.12, 1.3),
+    engine: layer("lowpass", 105, 1.3, 0.6, 0.17),
+  };
+  hall = echo();
+  hall.connect(muffle);
+  gather();
+  master.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 2.5);
+}
+export function setSound(on) {
+  sound.on = on;
+  try {
+    localStorage.setItem("sound", on ? "on" : "off");
+  } catch {}
+  if (on) wake();
+  if (ctx) {
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, 0.25);
+  }
+}
+const bus = () => (ear.room ? close : muffle);
+function burst(at, frequency, length, volume, pan = 0, q = 0.8, sharp = 0.15) {
+  const src = ctx.createBufferSource(),
+    f = ctx.createBiquadFilter(),
+    g = ctx.createGain(),
+    p = ctx.createStereoPanner();
+  src.buffer = hiss;
+  f.type = "bandpass";
+  f.frequency.setValueAtTime(frequency, at);
+  f.frequency.exponentialRampToValueAtTime(frequency * 0.45, at + length);
+  f.Q.value = q;
+  g.gain.setValueAtTime(0, at);
+  g.gain.linearRampToValueAtTime(volume, at + length * sharp);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  p.pan.value = pan;
+  src.connect(f).connect(g).connect(p).connect(bus());
+  src.start(at, Math.random(), length + 0.05);
+}
+// A short pitched knock. Rising, it is a bubble; falling, a thud.
+function tone(at, from, to, length, volume, pan = 0) {
+  const o = ctx.createOscillator(),
+    g = ctx.createGain(),
+    p = ctx.createStereoPanner();
+  o.frequency.setValueAtTime(from, at);
+  o.frequency.exponentialRampToValueAtTime(to, at + length);
+  g.gain.setValueAtTime(0, at);
+  g.gain.linearRampToValueAtTime(volume, at + Math.min(0.006, length * 0.2));
+  g.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  p.pan.value = pan;
+  o.connect(g).connect(p).connect(bus());
+  o.start(at);
+  o.stop(at + length + 0.02);
+}
+const any = (a, b) => a + Math.random() * (b - a);
+// Most of what we hear as a splash is bubbles ringing, each at its own pitch.
+function bubbles(at, n, spread, low, high, volume, pan) {
+  for (let i = 0; i < n; i++) {
+    const f = any(low, high);
+    tone(
+      at + any(0, spread),
+      f,
+      f * any(1.25, 1.9),
+      any(0.025, 0.075),
+      volume * any(0.3, 1),
+      pan + any(-0.12, 0.12),
+    );
+  }
+}
+export const kinds = {
+  splash(t, v, p) {
+    burst(t, 1100, 0.2 + v * 0.14, 0.1 * v, p, 0.5, 0.06);
+    burst(t + 0.05, 3200, 0.3 + v * 0.2, 0.035 * v, p, 0.4, 0.3);
+    bubbles(t + 0.03, 5 + Math.round(v * 9), 0.35, 380, 1300, 0.05 * v, p);
+  },
+  dip(t, v, p) {
+    burst(t, 800, 0.22, 0.05 * v, p, 0.6, 0.2);
+    burst(t + 0.12, 520, 0.55, 0.045 * v, p, 0.7, 0.4);
+    bubbles(t + 0.05, 5, 0.5, 260, 760, 0.045 * v, p);
+  },
+  lift(t, v, p) {
+    burst(t, 2300, 0.2, 0.022 * v, p, 0.5, 0.2);
+    bubbles(t, 3, 0.16, 700, 1500, 0.028 * v, p);
+  },
+  drip: (t, v, p) => bubbles(t, 1, 0.02, 900, 2100, 0.03 * v, p),
+  plip(t, v, p) {
+    bubbles(t, 2, 0.05, 420, 700, 0.09 * v, p);
+    burst(t, 2600, 0.07, 0.03 * v, p);
+  },
+  bump(t, v, p) {
+    tone(t, 130, 62, 0.24, 0.3 * v, p);
+    burst(t, 420, 0.1, 0.1 * v, p, 1.5, 0.05);
+  },
+  oarlock(t, v, p) {
+    tone(t, 310, 215, 0.05, 0.05 * v, p);
+    burst(t, 700, 0.05, 0.035 * v, p, 3, 0.05);
+  },
+  whoosh: (t, v, p) => burst(t, 2400, 0.42, 0.045 * v, p, 1.1, 0.45),
+  reel(t, v, p) {
+    for (let i = 0; i < 3; i++)
+      burst(t + i * 0.034, 3400, 0.014, 0.05 * v, p, 4, 0.1);
+  },
+  door(t, v, p) {
+    burst(t, 1900, 0.03, 0.07 * v, p, 3, 0.05);
+    tone(t + 0.13, 120, 70, 0.18, 0.18 * v, p);
+    burst(t + 0.13, 360, 0.12, 0.06 * v, p, 1, 0.05);
+  },
+  sit(t, v, p) {
+    burst(t, 520, 0.24, 0.028 * v, p, 0.5, 0.35);
+    tone(t + 0.07, 135, 92, 0.1, 0.06 * v, p);
+  },
+  horn(t, v) {
+    // Two reeds a third apart, coming back off the mountains.
+    for (const f of [155, 196]) {
+      const o = ctx.createOscillator(),
+        cut = ctx.createBiquadFilter(),
+        g = ctx.createGain();
+      o.type = "sawtooth";
+      o.frequency.value = f;
+      cut.type = "lowpass";
+      cut.frequency.value = 520;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.055 * v, t + 0.25);
+      g.gain.setValueAtTime(0.055 * v, t + 1.5);
+      g.gain.linearRampToValueAtTime(0, t + 2);
+      o.connect(cut).connect(g);
+      g.connect(muffle);
+      g.connect(hall);
+      o.start(t);
+      o.stop(t + 2.1);
+    }
+  },
+  wood(t, v, p) {
+    tone(t, any(165, 195), 95, 0.09, 0.11 * v, p);
+    burst(t, any(480, 620), 0.05, 0.05 * v, p, 1.6, 0.06);
+  },
+  cobble(t, v, p) {
+    tone(t, 125, 80, 0.045, 0.05 * v, p);
+    burst(t, any(1500, 2100), 0.035, 0.032 * v, p, 1.2, 0.08);
+    burst(t + 0.05, 1200, 0.05, 0.012 * v, p, 0.8);
+  },
+  gravel(t, v, p) {
+    for (let i = 0; i < 7; i++)
+      burst(
+        t + any(0, 0.13),
+        any(1700, 4200),
+        0.035,
+        any(0.01, 0.034) * v,
+        p,
+        1.4,
+      );
+  },
+  dirt(t, v, p) {
+    tone(t, 110, 70, 0.05, 0.045 * v, p);
+    burst(t, 900, 0.1, 0.02 * v, p, 0.6);
+  },
+  grass(t, v, p) {
+    burst(t, any(2300, 3100), 0.17, 0.013 * v, p, 0.5, 0.4);
+    burst(t, 420, 0.08, 0.018 * v, p, 0.7);
+  },
+};
+kinds.paved = kinds.cobble;
+// How far a sound carries, where that is not the usual 45 meters.
+const carries = { horn: 900, bump: 60, drip: 14, reel: 20, plip: 25 };
+for (const k of ["wood", "cobble", "paved", "gravel", "dirt", "grass"])
+  carries[k] = 16;
+// Called every frame. Indoors, these are the room's own coordinates.
+export const hearFrom = (x, z, heading, room) =>
+  Object.assign(ear, { x, z, heading, room });
+const louder = { dip: 2, lift: 1.8, drip: 1.5 };
+for (const k of ["wood", "cobble", "paved", "gravel", "dirt", "grass"])
+  louder[k] = 1.7;
+export const played = {};
+// Something happened at x, z. Callers share the listener's room.
+export function cue(kind, x, z, volume = 1) {
+  if (!ctx || ctx.state !== "running") return;
+  const dx = x - ear.x,
+    dz = z - ear.z,
+    d = Math.hypot(dx, dz),
+    v =
+      near(Math.max(0, d - 1.5), carries[kind] || 45) *
+      volume *
+      (louder[kind] || 1);
+  if (v < 0.02) return;
+  const pan =
+    ((dx * Math.cos(ear.heading) - dz * Math.sin(ear.heading)) /
+      Math.max(d, 1.5)) *
+    0.7;
+  played[kind] = (played[kind] || 0) + 1;
+  kinds[kind](ctx.currentTime + 0.005, v, pan);
+}
+const near = (d, reach) => Math.max(0, 1 - d / reach) ** 2;
+const hump = (m, a, b, c, d) =>
+  Math.max(0, Math.min(1, (m - a) / (b - a), (d - m) / (d - c)));
+// `at` is where the listener is; `up` is how high above the lake.
+export function listen({
+  x,
+  z,
+  up,
+  room,
+  minute,
+  heading = 0,
+  blaze = 0,
+  beast,
+  hull = 0,
+  ferry,
+}) {
+  if (!ctx || ctx.state !== "running") return;
+  const now = ctx.currentTime,
+    set = (k, v) => {
+      if (!layers[k] || Math.abs((level[k] ?? -1) - v) < 0.002) return;
+      level[k] = v;
+      layers[k].setTargetAtTime(v, now, 0.8);
+    },
+    // Left or right of where the camera looks.
+    side = ([u, w]) => {
+      const dx = u - x,
+        dz = w - z,
+        d = Math.hypot(dx, dz) || 1;
+      return ((dx * Math.cos(heading) - dz * Math.sin(heading)) / d) * 0.8;
+    };
+  const wet = Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz) < 1,
+    high = near(Math.max(0, up - 3), 190),
+    land = Math.min(1, Math.max(0, up - 40) / 220),
+    offshore = wet ? near(z - shore(x), 230) : 1,
+    wooded = Math.min(1, Math.max(0, (-z - 40) / 60)) * (1 - land * 0.6);
+  set("lap", (wet ? 0.42 : near(Math.abs(z - shore(x)), 60) * 0.5) * high);
+  const brook = streamAt(x, z).d;
+  set(
+    "brook",
+    Math.max(
+      brook < 9 ? 0.05 + near(brook, 11) * 0.3 : 0,
+      near(distance([x, z], spots.falls), 75) * 0.75,
+    ) * high,
+  );
+  // A light breeze, more of it on the water and up high.
+  set("wind", 0.1 + land * 0.34 + (wet ? 0.05 : 0));
+  set("leaves", (0.022 + wooded * 0.05) * (1 - land * 0.7) * offshore);
+  const hearth = near(distance([x, z], [campfire.x, campfire.z]), 26) * blaze,
+    fire = room === "hut" ? 1 : room ? 0 : hearth;
+  set("fire", fire * 0.42);
+  set("rush", Math.min(0.5, Math.abs(hull) * 0.16));
+  set("fountain", near(distance([x, z], fountain), 24) * 0.2 * high);
+  if (ferry)
+    set(
+      "engine",
+      near(distance([x, z], [ferry.x, ferry.z]), 190) *
+        (0.1 + 0.5 * (ferry.way || 0)),
+    );
+  muffle.frequency.setTargetAtTime(room ? 650 : 12000, now, 0.35);
+
+  const day = hump(minute, 285, 350, 1150, 1235),
+    dawn = hump(minute, 285, 330, 450, 600),
+    dusk = hump(minute, 1040, 1100, 1150, 1230),
+    dark =
+      minute > 720
+        ? hump(minute, 1150, 1240, 1500, 1501)
+        : hump(-minute, -330, -270, 1, 2),
+    out = room ? 0.35 : 1;
+  set(
+    "chorus",
+    (0.15 * day + 0.42 * dawn + 0.16 * dusk) * offshore * (1 - land * 0.75),
+  );
+  set("crickets", 0.1 * dark * offshore * (1 - land * 0.8));
+  set("frogs", 0.1 * dark * near(Math.abs(z - shore(x)), 90) * high);
+  if (now > due.bird) {
+    if (due.bird && !room && Math.random() < day) {
+      const here = Math.random() < Math.max(wooded, 0.15) ? forest : town,
+        name = pick(here),
+        far = 15 + Math.random() * 110,
+        pan = Math.random() * 1.6 - 0.8,
+        volume = (0.42 * offshore * (1 - land * 0.6)) / (1 + far / 28),
+        rate = 0.96 + Math.random() * 0.08;
+      call(name, volume, pan, far, rate);
+      // Now and then a neighbor answers from farther off.
+      if (Math.random() < 0.4)
+        due.answer = {
+          at: now + 2.6 + Math.random() * 2,
+          run: () => call(name, volume * 0.5, -pan, far + 90, rate * 1.03),
+        };
+    }
+    due.bird = now + 3 + Math.random() * (dawn + dusk > 0.5 ? 5 : 11);
+  }
+  if (due.answer && now > due.answer.at) {
+    due.answer.run();
+    due.answer = null;
+  }
+  // Dogs carry a long way over water, and always from the same houses.
+  if (now > due.dog) {
+    if (due.dog && minute > 390 && minute < 1360) {
+      const home = pick(kennels),
+        d = distance([x, z], home),
+        volume = (0.15 * out) / (1 + d / 130);
+      call(
+        pick(dogs),
+        volume,
+        side(home),
+        120 + d * 0.6,
+        0.94 + Math.random() * 0.1,
+      );
+    }
+    due.dog =
+      now + (due.dog ? 38 + Math.random() * 70 : 9 + Math.random() * 14);
+  }
+  if (now > due.owl) {
+    if (due.owl && dark > 0.6 && !room)
+      call("owl", 0.13 * offshore, Math.random() * 1.6 - 0.8, 130);
+    due.owl = now + 22 + Math.random() * 45;
+  }
+  if (now > due.growl) {
+    const d = beast ? distance([x, z], beast) : 999;
+    if (due.growl && d < 60 && !room)
+      call("alligator", 0.34 * near(d, 75), side(beast), d * 0.8);
+    due.growl = now + 24 + Math.random() * 30;
+  }
+  if (now > nextCrackle) {
+    if (fire > 0.02)
+      burst(
+        now,
+        1800 + Math.random() * 2500,
+        0.03 + Math.random() * 0.05,
+        0.5 * Math.random() * fire,
+      );
+    nextCrackle = now + 0.08 + Math.random() * 0.7;
+  }
+}
