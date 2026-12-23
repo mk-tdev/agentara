@@ -345,3 +345,73 @@ export const blockAt = (x, z, m = 0) => {
 
 // The surface of the hot spring, a hand below its rim.
 export const warmLevel = terraces[flats.length].y - 0.1;
+
+// The ground as it is drawn: one continuous sheet of triangles, dense in town
+// and progressively coarser toward the peaks. Out there a triangle can span a
+// hollow, and so lie well above the true height.
+let drawn = null;
+export function sheet() {
+  if (drawn) return drawn;
+  const lines = (from, to, west, east) => {
+      const out = [];
+      for (let v = from; v <= to; v += 1) out.push(v);
+      for (let v = to, d = 1; v < east;)
+        out.push((v += d = Math.min(26, d * 1.055)));
+      for (let v = from, d = 1; v > west;)
+        out.unshift((v -= d = Math.min(26, d * 1.055)));
+      return out;
+    },
+    xs = lines(-112, 112, -1300, 1300),
+    zs = lines(-352, 128, -1340, 1260),
+    tops = new Float32Array(xs.length * zs.length);
+  zs.forEach((z, j) =>
+    xs.forEach((x, i) => (tops[j * xs.length + i] = height(x, z))),
+  );
+  return (drawn = { xs, zs, tops });
+}
+const cellOf = (list, v) => {
+  let lo = 0,
+    hi = list.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] <= v) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+};
+export function drawnAt(x, z) {
+  const { xs, zs, tops } = sheet(),
+    n = xs.length;
+  if (x < xs[0] || z < zs[0] || x > xs[n - 1] || z > zs.at(-1))
+    return height(x, z);
+  const i = cellOf(xs, x),
+    j = cellOf(zs, z),
+    u = (x - xs[i]) / (xs[i + 1] - xs[i]),
+    v = (z - zs[j]) / (zs[j + 1] - zs[j]),
+    a = tops[j * n + i],
+    b = tops[j * n + i + 1],
+    c = tops[(j + 1) * n + i],
+    d = tops[(j + 1) * n + i + 1];
+  return u + v <= 1
+    ? a + (b - a) * u + (c - a) * v
+    : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
+// The lowest a camera may be here without the hillside or the lake cutting
+// into the picture. Beside a cliff, the cliff counts too.
+export function skim(x, z) {
+  let top = Math.max(0, height(x, z), drawnAt(x, z));
+  for (const r of [0.35, 0.9])
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      top = Math.max(top, drawnAt(x + Math.sin(a) * r, z + Math.cos(a) * r));
+    }
+  return top + 1.1;
+}
+// How much higher a camera must be for its line of sight to clear the slopes
+// just ahead of it, over the first `far` meters.
+export function rise([x, y, z], [dx, dy, dz], far) {
+  let up = 0;
+  for (let t = 3; t <= far; t += 3)
+    up = Math.max(up, drawnAt(x + dx * t, z + dz * t) + 2 - (y + dy * t));
+  return up;
+}

@@ -18,7 +18,7 @@ import {
   pitch,
   local,
 } from "./town.js";
-import { height, streamLevel, fbm, slope, smooth } from "./terrain.js";
+import { height, streamLevel, fbm, slope, smooth, sheet } from "./terrain.js";
 import { trees, boulders, forest, random } from "./nature.js";
 import { color, normal, paint, matte } from "./assets.js";
 import { parting } from "./gap.js";
@@ -145,36 +145,16 @@ float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 float cloud(vec2 p){return vnoise(p)*.55+vnoise(p*2.3+7.)*.3+vnoise(p*5.1-3.)*.15;}`;
 
 function makeTerrain(mask) {
-  // One continuous sheet, dense in town and progressively coarser toward the peaks.
-  const lines = (from, to, west, east) => {
-      const out = [];
-      for (let v = from; v <= to; v += 1) out.push(v);
-      for (let v = to, d = 1; v < east;)
-        out.push((v += d = Math.min(26, d * 1.055)));
-      for (let v = from, d = 1; v > west;)
-        out.unshift((v -= d = Math.min(26, d * 1.055)));
-      return out;
-    },
-    xs = lines(-112, 112, -1300, 1300),
-    zs = lines(-352, 128, -1340, 1260),
-    n = xs.length - 1,
-    rows = zs.length - 1,
-    pos = new Float32Array((n + 1) * (rows + 1) * 3),
+  const { xs, zs, tops } = sheet(),
+    n = xs.length,
+    pos = new Float32Array(tops.length * 3),
     index = [];
-  for (let j = 0; j <= rows; j++)
-    for (let i = 0; i <= n; i++) {
-      const x = xs[i],
-        z = zs[j],
-        k = (j * (n + 1) + i) * 3;
-      pos[k] = x;
-      pos[k + 1] = height(x, z);
-      pos[k + 2] = z;
-      if (i < n && j < rows) {
-        const a = j * (n + 1) + i,
-          b = a + 1,
-          c = a + n + 1;
-        index.push(a, c, b, b, c, c + 1);
-      }
+  for (let j = 0; j < zs.length; j++)
+    for (let i = 0; i < n; i++) {
+      const a = j * n + i;
+      pos.set([xs[i], tops[a], zs[j]], a * 3);
+      if (i < n - 1 && j < zs.length - 1)
+        index.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
     }
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.BufferAttribute(pos, 3));

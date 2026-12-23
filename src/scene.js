@@ -52,7 +52,7 @@ import { looks, freeze, kettle, onPorch } from "./delights.js";
 import { deepAt, hull, hulls, fend, lidAt } from "./water.js";
 import { band } from "./gatherings.js";
 import { fleet } from "./water.js";
-import { height } from "./terrain.js";
+import { height, drawnAt, skim, rise } from "./terrain.js";
 import { rooms, line, doors, indoors } from "./rooms.js";
 import { steer } from "../server/movement.mjs";
 import { settled, anisotropy } from "./assets.js";
@@ -651,6 +651,7 @@ export async function start(world, progress) {
   // ------------------------------------------------------------ pointer
   const pointers = new Map();
   let lifted = 0,
+    risen = 0,
     pulled = 1;
   let moved = 0,
     hover = null,
@@ -952,7 +953,7 @@ export async function start(world, progress) {
         y = from.y + d.y * t,
         z = from.z + d.z * t;
       if (
-        y < Math.max(0, height(x, z)) + 0.22 ||
+        y < Math.max(0, height(x, z), drawnAt(x, z)) + 0.22 ||
         (!hills && insideBlock(x, y, z, 0.35))
       )
         return Math.max(0.5, t - 0.4);
@@ -2009,7 +2010,14 @@ export async function start(world, progress) {
           : damp(pulled, 1, 4, dt);
       cam.copy(focus).addScaledVector(dir, -free_.dist * pulled);
       // Skim over hills and water instead of dipping below them.
-      cam.y = Math.max(cam.y, Math.max(0, height(cam.x, cam.z)) + 1.1);
+      cam.y = Math.max(cam.y, skim(cam.x, cam.z));
+      // From far off, look over a slope rather than straight into it.
+      const ahead_ =
+        free_.dist < 90
+          ? 0
+          : rise(cam.toArray(), dir.toArray(), Math.min(90, free_.dist * 0.5));
+      risen = damp(risen, ahead_, ahead_ > risen ? 6 : 1.6, dt);
+      cam.y += risen;
       // Rise over a roof rather than ending up in somebody's attic.
       const wall = insideBlock(cam.x, cam.y, cam.z, 0.9),
         over = wall ? wall.y + (roofs[wall.kind] || 9) + 1.4 - cam.y : 0;
@@ -2022,7 +2030,7 @@ export async function start(world, progress) {
     if (drifting) {
       const [x, z, up] = drifting.at,
         [u, w, h] = drifting.look;
-      cam.set(x, Math.max(0, height(x, z)) + up, z);
+      cam.set(x, Math.max(0, height(x, z), drawnAt(x, z)) + up, z);
       focus.copy(cam);
       dir
         .set(u, Math.max(0, height(u, w)) + h, w)
