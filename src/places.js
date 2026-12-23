@@ -24,7 +24,7 @@ const about = {
   water: "Cold enough to drink, and everyone does.",
   linden: "Older than the town hall. Everyone has sat under it.",
   pier: "The ferry ties up at the end, three times a day. Hop aboard and ride across.",
-  dock: "Kayaks and a rowboat, free to take out. They find their own way home.",
+  dock: "Kayaks and a rowboat, free to take out. They find their own way home. The sailboat ties up at the swimming pier.",
   sea: "A shingle shore and a long row of benches facing the lake.",
   overlook: "The quiet end of the promenade.",
   park: "Lawns, old trees, and a bandstand by the water.",
@@ -60,6 +60,13 @@ const about = {
   rink: "Freezes hard in deep winter. Skates are by the shore.",
   sledding: "Deep snow, a steep start, and a long slide out.",
   cave: "Behind the water, in the dark, something glows.",
+  spring:
+    "Warm all year, on a ledge off the Falls Path. Best after dark, or in snow.",
+  balloon:
+    "One balloon, and a breeze that always brings it back. Up by day, in dry weather.",
+  cablecar:
+    "Ten cabins, over the woods to the hut in a minute and a half. Step in when one stops.",
+  cabletop: "The upper station, beside the hut. The summit is still a walk.",
   cove: "Two alligators live in the reeds. Read the sign and keep your distance.",
 };
 const title = (k) =>

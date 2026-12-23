@@ -46,6 +46,25 @@ import {
 } from "lucide-react";
 import { Album, Finder, Scope, nameOf } from "./Album.jsx";
 import { album } from "./album.js";
+import { Shelf, Reader, Stars } from "./Quiet.jsx";
+import { constellations } from "./stars.js";
+import {
+  balloonAt,
+  bellNear,
+  bikeNear,
+  byBalloon,
+  cabinHere,
+  camping,
+  canGaze,
+  canPaint,
+  flyable,
+  landable,
+  painting,
+  soaking,
+  starlit,
+  tentNear,
+  tentSpot,
+} from "./wonders.js";
 import {
   dayName,
   describe,
@@ -84,6 +103,8 @@ import {
 import { seatNear } from "./seats.js";
 import { boatNear, landfall, fleet, wade, plunge, deepAt } from "./water.js";
 import { castFrom, lit } from "./gatherings.js";
+import { books } from "./library.js";
+import { height } from "./terrain.js";
 import { sound, setSound, wake, cue } from "./sound.js";
 import { start } from "./scene.js";
 import { Trails, isCheckpoint } from "./Trails.jsx";
@@ -788,6 +809,8 @@ function App() {
     [trail, go] = useState([]),
     [notice, setNotice] = useState(""),
     [connected, online] = useState(true),
+    [pack, setPack] = useState(false),
+    [shelfOpen, setShelf] = useState(false),
     [query, search] = useState(""),
     [token, tokenEdit] = useState(""),
     [mapOpen, showMap] = useState(innerWidth > 760);
@@ -868,8 +891,9 @@ function App() {
           e.preventDefault();
           return world.shoot();
         }
-        if (k === "t" && world.scope) return world.stepBack();
-        if (world.option?.(k)) return;
+        if (k === (world.scope?.sky ? "c" : "t") && world.scope)
+          return world.stepBack();
+        if (world.option?.(k)) return k === " " && e.preventDefault();
         if (k === "v") world.toggleEye();
         if (k === "f") world.useDoor();
         if (k === "c") world.rest();
@@ -899,8 +923,8 @@ function App() {
           (me.at ||
             me.pose === "fish" ||
             me.pose === "float" ||
-            me.room === "lake" ||
-            me.room === "ferry") &&
+            ["lake", "ferry", "balloon", "cable"].includes(me.room) ||
+            s.easel) &&
           // Something on the line is worth waking up for.
           (!s.fishing || s.fishing.state === "wait") &&
           // Nor does a marshmallow look after itself.
@@ -908,6 +932,7 @@ function App() {
           // Nor a loaf, and an instrument wants its keys.
           !s.playing &&
           !s.bake &&
+          !s.reading &&
           !world.breathing &&
           !world.scope &&
           !world.finder &&
@@ -949,7 +974,7 @@ function App() {
     };
   }, []);
   // The open card covers this much of the view.
-  const covered = trail.length || world.state?.chat != null;
+  const covered = trail.length || shelfOpen || world.state?.chat != null;
   world.inset = !covered
     ? [0, 0]
     : innerWidth > 760
@@ -981,9 +1006,14 @@ function App() {
     onLake = vis.room === "lake",
     aboard = vis.room === "ferry",
     swimming = vis.room === "swim",
-    adrift = onLake || aboard || swimming,
+    aloft = vis.room === "balloon",
+    hanging = vis.room === "cable",
+    adrift = onLake || aboard || swimming || aloft || hanging,
     ferry = ferryAt(s.time),
-    seat = inside && !resting && !onLake && !swimming ? seatNear(s, vis) : null,
+    seat =
+      inside && !resting && !onLake && !swimming && !aloft && !hanging
+        ? seatNear(s, vis)
+        : null,
     dry = !vis.room && !resting,
     canBoard =
       inside && dry && ferry.leg === "here" && distance(vis.pos, ashore) < 9,
@@ -993,38 +1023,55 @@ function App() {
     catching = inside && !vis.room ? s.fishing : null,
     canCast = inside && !vis.room && !catching && boat < 0 && !!castFrom(vis),
     canLeave = aboard && ["here", "there"].includes(ferry.leg);
-  const riding = inside && s.riding && !vis.room;
+  const riding = inside && (s.riding || s.biking) && !vis.room;
+  // The basket, the next cabin, the bicycle.
+  const basket = inside && dry && !riding && byBalloon(s, vis),
+    station = inside && dry && !riding ? cabinHere(s, vis) : null,
+    sailing = onLake && fleet[vis.craft]?.kind === "sailboat",
+    below = aloft ? balloonAt(s) : null,
+    canDescend =
+      aloft && s.balloon.state === "fly" && landable([below.x, below.z]);
   const move =
     s.sled || s.playing
       ? null
       : riding
-        ? ["dismount", "Get down"]
-        : inside && horseNear(s, vis)
-          ? ["mount", "Ride the horse"]
-          : catching
-            ? catching.state === "wait"
-              ? ["reel", "Reel in"]
-              : catching.state === "bite"
-                ? ["reel", "Something’s biting. Pull!"]
-                : ["cast", "Let it go and cast again"]
-            : canBoard
-              ? ["board", "Board the ferry"]
-              : canLeave
-                ? [
-                    "disembark",
-                    ferry.leg === "here"
-                      ? "Go ashore"
-                      : "Take the launch back to town",
-                  ]
-                : boat >= 0
-                  ? ["launch", "Take the " + fleet[boat].kind + " out"]
-                  : canLand
-                    ? swimming
-                      ? ["ashore", "Climb out"]
-                      : ["land", "Step ashore"]
-                    : canCast
-                      ? ["cast", "Cast a line"]
-                      : null;
+        ? s.biking
+          ? ["park", "Get off the bicycle"]
+          : ["dismount", "Get down"]
+        : canDescend
+          ? ["descend", "Come down here"]
+          : basket && flyable(s.time, s.sky)
+            ? ["balloon", "Climb into the balloon"]
+            : station?.cabin != null
+              ? ["cable", "Step into the cabin"]
+              : inside && bikeNear(s, vis)
+                ? ["cycle", "Take the bicycle"]
+                : inside && horseNear(s, vis)
+                  ? ["mount", "Ride the horse"]
+                  : catching
+                    ? catching.state === "wait"
+                      ? ["reel", "Reel in"]
+                      : catching.state === "bite"
+                        ? ["reel", "Something’s biting. Pull!"]
+                        : ["cast", "Let it go and cast again"]
+                    : canBoard
+                      ? ["board", "Board the ferry"]
+                      : canLeave
+                        ? [
+                            "disembark",
+                            ferry.leg === "here"
+                              ? "Go ashore"
+                              : "Take the launch back to town",
+                          ]
+                        : boat >= 0
+                          ? ["launch", "Take the " + fleet[boat].kind + " out"]
+                          : canLand
+                            ? swimming
+                              ? ["ashore", "Climb out"]
+                              : ["land", "Step ashore"]
+                            : canCast
+                              ? ["cast", "Cast a line"]
+                              : null;
   // Everything else to do from here, each with a key of its own.
   const lens = inside && (world.finder || world.scope),
     byFire =
@@ -1035,7 +1082,7 @@ function App() {
       !wetOut(s.time, s.sky),
     bed =
       vis.pose === "sleep" &&
-      ["mycabin", "hut"].includes(vis.room) &&
+      (["mycabin", "hut"].includes(vis.room) || camping(vis)) &&
       (s.time % 1440 < 400 || s.time % 1440 >= 1140),
     dogClose = inside && !vis.room && world.dogNear(),
     race = s.race,
@@ -1062,6 +1109,9 @@ function App() {
   // Coming up a beach, or out of the water, ends a dive.
   if (world.goggles && !deepEnough) world.goggles = false;
   const diving = swimming && world.goggles;
+  const pitch = pack && inside && dry && !riding ? tentSpot(s, vis) : null,
+    shelf = vis.room === "library" && !resting && (vis.pos[1] < 0 || !s.book);
+  if (shelfOpen && vis.room !== "library") setShelf(false);
   const options =
     !inside || s.sled || s.playing || world.breathing
       ? []
@@ -1095,6 +1145,43 @@ function App() {
               "Build a snowman",
               () => action("snowman"),
             ],
+          aloft && [
+            " ",
+            s.balloon.heat > 0.85
+              ? "The air is hot enough"
+              : "Light the burner",
+            () => action("burn"),
+          ],
+          s.biking &&
+            riding && [
+              "x",
+              "Ring the bell",
+              () => cue("bikebell", vis.pos[0], vis.pos[1]),
+            ],
+          diving &&
+            bellNear(vis) && ["x", "Ring the old bell", () => action("toll")],
+          inside &&
+            tentNear(s, vis) && [
+              "c",
+              "Lie down in the tent",
+              () => pastime("crawl"),
+            ],
+          inside &&
+            tentNear(s, vis) && [
+              "u",
+              "Pack up the tent",
+              () => action("strike"),
+            ],
+          shelf && [
+            "r",
+            "Borrow a book",
+            () => (close(), setShelf(!shelfOpen)),
+          ],
+          s.easel && [
+            "o",
+            s.easel.t < painting ? "Stop painting" : "Take it home",
+            () => action("pack"),
+          ],
           porch && !s.tea && ["t", "Put the kettle on", () => action("tea")],
           instrument && [
             "m",
@@ -1224,7 +1311,11 @@ function App() {
             "Pour water on the stones",
             () => action("ladle"),
           ],
-          bed && ["t", "Sleep until morning", () => action("sleep")],
+          bed && [
+            "t",
+            "Sleep until morning",
+            () => action("sleep").then(() => camping(vis) && world.toSunrise()),
+          ],
           world.nearScope() && [
             "t",
             "Look through the telescope",
@@ -1253,9 +1344,66 @@ function App() {
               "Take Biscuit along",
               () => action("dog", { with: true }),
             ],
-        ].filter(Boolean);
+          resting &&
+            s.book &&
+            vis.pose !== "table" && [
+              "r",
+              "Read “" + books[s.book].title + "”",
+              () => (close(), action("read")),
+            ],
+          inside &&
+            dry &&
+            !riding &&
+            !catching &&
+            !s.easel &&
+            !s.toast && [
+              "q",
+              pack ? "Close your backpack" : "Open your backpack",
+              () => setPack(!pack),
+            ],
+          ...(pack && inside && dry && !riding && !catching && !s.easel
+            ? [
+                !s.tent &&
+                  pitch && [
+                    "1",
+                    "Pitch the tent",
+                    () => (setPack(false), action("camp")),
+                  ],
+                canPaint(s, vis) && [
+                  "2",
+                  "Set up the easel",
+                  () => {
+                    setPack(false);
+                    close();
+                    // You paint what you are looking at.
+                    action("easel", { angle: world.heading() + Math.PI });
+                  },
+                ],
+                canGaze(s, vis) && [
+                  "3",
+                  "Lie back and look at the stars",
+                  () => {
+                    setPack(false);
+                    close();
+                    action("gaze").then(() =>
+                      setTimeout(() => world.lieBack(), 120),
+                    );
+                  },
+                ],
+              ]
+            : []),
+        ]
+          .filter(Boolean)
+          // One thing to a key: whatever comes first.
+          .filter((o, i, all) => all.findIndex((q) => q[0] === o[0]) === i);
+  const packed =
+    pack && ![pitch, canPaint(s, vis), canGaze(s, vis)].some(Boolean);
   world.option = (k) => {
     if (chat != null || lens) return false;
+    if (s.reading) {
+      if (k === "r" || k === "c") action("shut");
+      return true;
+    }
     if (s.playing && k === "m") return (action("rest"), true);
     if (world.breathing) {
       if (k === "b") world.exhale();
@@ -1275,8 +1423,18 @@ function App() {
     refresh();
   };
   world.stepBack = () => {
+    if (world.scope?.sky) action("stand");
     world.scope = null;
     refresh();
+  };
+  world.traced = (k) => {
+    if (s.traced?.[k] == null) action("trace", { key: k });
+  };
+  world.painted = (id, url) => {
+    if (world.kept === id) return;
+    world.kept = id;
+    album.add({ id, url, seen: [], t: Math.floor(s.time), painting: true });
+    notify("Your watercolor is dry. It will hang in your cabin.");
   };
   world.toggleFinder = () => {
     if (chat != null || world.scope || s.playing || world.breathing) return;
@@ -1311,11 +1469,26 @@ function App() {
     );
   async function pastime(name) {
     close();
+    setPack(false);
+    world.halt();
     if (name === "reel") return action(name);
     await action(name);
     // The next update from the town carries the new pose.
     setTimeout(() => {
-      if (["sit", "launch", "board", "cast", "mount", "sled"].includes(name))
+      if (
+        [
+          "sit",
+          "launch",
+          "board",
+          "cast",
+          "mount",
+          "sled",
+          "balloon",
+          "cable",
+          "cycle",
+          "crawl",
+        ].includes(name)
+      )
         world.settle();
       else if (["float", "wade", "dive", "ashore"].includes(name)) return;
       else world.focus(visitorId);
@@ -1759,6 +1932,12 @@ function App() {
                       ["Grill a fish", "R"],
                       ["Biscuit, along or home", "G"],
                       ["Set a lantern", "L"],
+                      ["Balloon, cable car, bicycle, sailboat", "F"],
+                      ["Balloon burner", "Space"],
+                      ["Bicycle bell, sunken bell", "X"],
+                      ["Backpack: tent, easel, stars", "Q, then 1 to 3"],
+                      ["Lie in the tent, pack it up", "C, U"],
+                      ["Borrow a book, read when resting", "R"],
                       ["Join the race", "R"],
                       ["Camera", "P"],
                       ["Talk", "E"],
@@ -1846,7 +2025,24 @@ function App() {
       {lens && world.finder && (
         <Finder world={world} shoot={world.shoot} put={world.toggleFinder} />
       )}
-      {lens && world.scope && <Scope world={world} done={world.stepBack} />}
+      {lens &&
+        world.scope &&
+        (world.scope.sky ? (
+          <Stars s={s} world={world} done={world.stepBack} />
+        ) : (
+          <Scope world={world} done={world.stepBack} />
+        ))}
+      {inside && shelfOpen && vis.room === "library" && (
+        <Shelf s={s} act={action} done={() => setShelf(false)} />
+      )}
+      {inside && s.reading && s.book && (
+        <Reader
+          key={s.book}
+          id={s.book}
+          world={world}
+          done={() => action("shut")}
+        />
+      )}
       {race?.me && inside && (
         <div className="banner" role="status">
           {race.me.place
@@ -1906,7 +2102,7 @@ function App() {
                 )}
                 {options.map(([k, label, go]) => (
                   <button key={k + label} onClick={go}>
-                    <kbd>{k.toUpperCase()}</kbd> {label}
+                    <kbd>{k === " " ? "Space" : k.toUpperCase()}</kbd> {label}
                   </button>
                 ))}
                 {(seat || resting) && !riding && !s.sled && (
@@ -1924,7 +2120,9 @@ function App() {
                           ? "Sit at the stern"
                           : seat.name.startsWith("the edge")
                             ? "Sit on the edge of the pier"
-                            : "Sit down"}
+                            : seat.place === "spring"
+                              ? "Slip into the water"
+                              : "Sit down"}
                   </button>
                 )}
                 {door && (
@@ -1947,7 +2145,9 @@ function App() {
                   <span>
                     {matchMedia("(pointer: coarse)").matches
                       ? "Push the stick to ride."
-                      : "Ride with W A S D. Hold Shift to canter."}
+                      : s.biking
+                        ? "Ride with W A S D. Hold Shift to pedal harder."
+                        : "Ride with W A S D. Hold Shift to canter."}
                   </span>
                 )}
                 {s.tea && (
@@ -1970,7 +2170,57 @@ function App() {
                       : "Watch the float. It dips when something bites."}
                   </span>
                 )}
-                {onLake && !canLand && (
+                {packed && (
+                  <span>
+                    Nothing in it is any use right here. The tent wants flat
+                    ground off the path, and the stars want a clear night.
+                  </span>
+                )}
+                {basket && !flyable(s.time, s.sky) && (
+                  <span>
+                    The balloon is tied down. It flies by day, in dry weather.
+                  </span>
+                )}
+                {station && station.cabin == null && (
+                  <span>
+                    Next cabin in {Math.max(1, Math.ceil(station.wait))} seconds
+                  </span>
+                )}
+                {aloft && (
+                  <span>
+                    {Math.round(
+                      s.balloon.y - Math.max(0, height(below.x, below.z)),
+                    )}{" "}
+                    m up. The breeze will carry you around and back to the
+                    meadow.
+                  </span>
+                )}
+                {hanging && (
+                  <span>
+                    {s.people[visitorId].pos[1] < -200
+                      ? "Nothing to do but look."
+                      : "Sit back. It is a minute and a half from end to end."}
+                  </span>
+                )}
+                {soaking(vis) && <span>There is no hurry now.</span>}
+                {s.easel && (
+                  <span>
+                    {s.easel.t < painting
+                      ? "Watch it come. Walking away puts the brush down."
+                      : "Finished. It is in your album already."}
+                  </span>
+                )}
+                {sailing && !canLand && (
+                  <span>
+                    {world.sailing().drawing < 0.25
+                      ? "The sail is flapping: you are pointing into the wind. Turn away with A or D."
+                      : matchMedia("(pointer: coarse)").matches
+                        ? "Steer with the stick. Pull back to let the sail out."
+                        : "Steer with A and D. S lets the sail out to slow down."}{" "}
+                    The yellow flag shows where the wind is going.
+                  </span>
+                )}
+                {onLake && !sailing && !canLand && (
                   <span>
                     {matchMedia("(pointer: coarse)").matches
                       ? "Push the stick to paddle and steer."
@@ -1991,10 +2241,12 @@ function App() {
                 )}
                 {!door &&
                   !move &&
-                  !options.length &&
+                  options.every((o) => o[0] === "q") &&
                   !seat &&
                   !resting &&
                   !adrift &&
+                  !station &&
+                  !basket &&
                   nearest == null &&
                   !vendor &&
                   !trail.length && (

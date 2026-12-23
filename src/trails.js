@@ -156,6 +156,14 @@ export const paths = {
     [52.6, -222.7],
     [54, -222],
   ],
+  // A short way round the hillside to the hot spring.
+  spring: [
+    [8.1, -173.9],
+    [13.5, -173.2],
+    [19.5, -174],
+    [25, -176],
+    [29, -177.6],
+  ],
   link: [
     [32, -219.9],
     [20.7, -215.1],

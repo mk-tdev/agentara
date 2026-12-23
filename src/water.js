@@ -27,6 +27,7 @@ export const fleet = [
     color: 0x1d6b69,
   },
   { kind: "rowboat", x: -87.5, z: shore(-84) + 5.6, a: -Math.PI / 2 },
+  { kind: "sailboat", x: -79.2, z: shore(-84) + 10.8, a: 0.12 },
 ];
 export const craft = () => fleet.map(({ x, z, a }) => ({ x, z, a }));
 // Deep enough to float, and clear of piers and moorings.
@@ -93,11 +94,13 @@ export function landfall(pos, ok = free) {
     }
 }
 // A boat within reach of someone standing on the shore or a pier.
-export function boatNear(s, pos, range = 3.4) {
+export function boatNear(s, pos, range = 3.6) {
   let best = -1,
     near = range;
   s.craft?.forEach((c, i) => {
-    const d = distance([c.x, c.z], pos);
+    // The sailboat rides off a longer line, clear of the swimmers.
+    const d =
+      distance([c.x, c.z], pos) - (fleet[i]?.kind === "sailboat" ? 0.9 : 0);
     if (d < near) [near, best] = [d, i];
   });
   return best;

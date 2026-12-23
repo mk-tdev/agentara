@@ -2,6 +2,7 @@
 import * as T from "three";
 import { Kit } from "./kit.js";
 import { fleet, afloat } from "./water.js";
+import { paint } from "./assets.js";
 import { toDeck, toWorld } from "./crossing.js";
 import { visitorId, pierAt } from "./map.js";
 import { cue } from "./sound.js";
@@ -142,6 +143,83 @@ function oar(kit) {
   kit.pole("timber", 0.024, 2.5, 0.55, 0, 0, 0xd2a878, 0, PI / 2);
   kit.box("timber", 0.62, 0.15, 0.022, 1.95, 0, 0, 0xd2a878);
 }
+// A little lugsail dinghy: the rowboat's hull with a deck, a mast and a rudder.
+function dinghy(kit) {
+  rowboat(kit);
+  kit.box("timber", 1.0, 0.03, 0.62, 0, 0.55, 1.42, 0xb98a5e);
+  kit.pole("timber", 0.045, 4.7, 0, 2.7, 0.95, 0xd2a878, 0, 0, 0.026, 12);
+  kit.box("shell", 0.03, 0.62, 0.3, 0, 0.12, -2.2, 0x8a5a36);
+  for (const s of [-1, 1])
+    kit.add(
+      "metal",
+      new T.TubeGeometry(
+        new T.LineCurve3(
+          new T.Vector3(0, 4.5, 0.95),
+          new T.Vector3(s * 0.72, 0.56, 0.72),
+        ),
+        1,
+        0.006,
+        4,
+      ),
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0x8c8c8c,
+    );
+}
+// Mast at the origin, sail streaming aft along -z, bellied by `belly`.
+function sailcloth() {
+  const n = 16,
+    m = 18,
+    g = new T.PlaneGeometry(1, 1, n, m),
+    p = g.attributes.position,
+    rest = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    rest[i * 2] = p.getX(i) + 0.5;
+    rest[i * 2 + 1] = p.getY(i) + 0.5;
+  }
+  return {
+    g,
+    shape(belly, flap, t) {
+      for (let i = 0; i < p.count; i++) {
+        const u = rest[i * 2],
+          v = rest[i * 2 + 1],
+          foot = 2.45,
+          chord = foot * (1 - v * 0.8),
+          full =
+            Math.sin(PI * Math.pow(u, 0.7)) *
+            (0.35 + 0.65 * Math.sin(PI * (0.15 + v * 0.75)));
+        p.setXYZ(
+          i,
+          belly * full * 0.42 +
+            flap * u * Math.sin(t * 17 + u * 7 + v * 4) * 0.16,
+          0.95 + v * 3.35 + u * (1 - v) * 0.12,
+          -u * chord,
+        );
+      }
+      p.needsUpdate = true;
+      g.computeVertexNormals();
+    },
+  };
+}
+const canvas = () =>
+  paint(256, 256, (g) => {
+    g.fillStyle = "#b5553c";
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 256; i += 26) {
+      g.fillStyle = "rgba(60,20,12,.35)";
+      g.fillRect(i, 0, 1.5, 256);
+      g.fillStyle = "rgba(255,220,190,.08)";
+      g.fillRect(i + 2, 0, 12, 256);
+    }
+    for (const y of [60, 100]) {
+      g.fillStyle = "rgba(60,20,12,.4)";
+      g.fillRect(0, y, 256, 2);
+    }
+  });
 export function makeCraft(scene, materials, stir) {
   const mats = {
     ...materials,
@@ -159,14 +237,52 @@ export function makeCraft(scene, materials, stir) {
   const build = (f) => {
     const root = new T.Group(),
       tilt = new T.Group();
-    tilt.add(f.kind === "kayak" ? made(kayak, f.color) : made(rowboat));
+    tilt.add(
+      f.kind === "kayak"
+        ? made(kayak, f.color)
+        : made(f.kind === "sailboat" ? dinghy : rowboat),
+    );
     root.add(tilt);
     const blades = [];
+    let rig = null;
     if (f.kind === "kayak") {
       const p = new T.Group();
       p.add(made(paddle));
       tilt.add(p);
       blades.push(p);
+    } else if (f.kind === "sailboat") {
+      const boom = new T.Group(),
+        cloth = sailcloth(),
+        tiller = new T.Group(),
+        flag = new T.Mesh(
+          new T.PlaneGeometry(0.42, 0.1).translate(0.21, 0, 0).rotateY(PI / 2),
+          new T.MeshBasicMaterial({ color: 0xe0b03a, side: T.DoubleSide }),
+        ),
+        sail = new T.Mesh(
+          cloth.g,
+          new T.MeshStandardMaterial({
+            map: typeof document === "undefined" ? null : canvas(),
+            roughness: 0.9,
+            side: T.DoubleSide,
+            emissive: 0x3a150c,
+          }),
+        ),
+        spar = new Kit(),
+        stick = new Kit();
+      spar.place(0, 0, 0);
+      spar.pole("timber", 0.026, 2.55, 0, 0.93, -1.24, 0xd2a878, PI / 2);
+      stick.place(0, 0, 0);
+      stick.pole("timber", 0.018, 0.95, 0, 0, 0.45, 0xd2a878, PI / 2);
+      sail.castShadow = true;
+      sail.frustumCulled = false;
+      boom.add(spar.build(mats), sail);
+      boom.position.set(0, 0, 0.95);
+      tiller.add(stick.build(mats));
+      tiller.position.set(0, 0.6, -2.16);
+      flag.position.set(0, 5.12, 0.95);
+      tilt.add(boom, tiller, flag);
+      rig = { boom, cloth, tiller, flag };
+      cloth.shape(0.2, 0.2, 0);
     } else
       for (const s of [-1, 1]) {
         const o = new T.Group();
@@ -181,6 +297,7 @@ export function makeCraft(scene, materials, stir) {
       root,
       tilt,
       blades,
+      rig,
       kind: f.kind,
       x: f.x,
       z: f.z,
@@ -201,7 +318,9 @@ export function makeCraft(scene, materials, stir) {
     return c;
   });
   // How the visitor's boat is moving right now.
-  const way = { speed: 0, spin: 0, phase: 0, effort: 0, knock: 0 };
+  const way = { speed: 0, spin: 0, phase: 0, effort: 0, knock: 0, helm: 0 };
+  // Where the wind blows to, and how hard. Set once a frame.
+  const wind = { a: 0, k: 0.5 };
   const hands = [new T.Vector3(), new T.Vector3()],
     feet = [new T.Vector3(), new T.Vector3()],
     elbows = new T.Vector3(),
@@ -276,6 +395,7 @@ export function makeCraft(scene, materials, stir) {
 
   return {
     way,
+    wind,
     list,
     racers,
     // One competitor's boat. `rate` is how hard they are paddling.
@@ -319,29 +439,62 @@ export function makeCraft(scene, materials, stir) {
     drive(p, kind, input, dt, fast, ferry, others = []) {
       const [x, z] = input || [0, 0],
         light = kind === "kayak";
-      // The boat surges on each pull and glides between them.
-      const pulling = light
-          ? Math.abs(Math.sin(way.phase)) * 1.571
-          : Math.max(0, Math.sin(way.phase)) * PI,
-        surge = 1 + (pulling - 1) * 0.7 * way.effort;
-      way.speed +=
-        -z *
-        surge *
-        (light ? 1.5 : 1.05) *
-        (fast ? 1.6 : 1) *
-        dt *
-        (z > 0 ? 0.6 : 1);
-      way.speed *= Math.exp(-dt * (z ? 0.5 : 0.32));
-      way.spin -= x * (light ? 1.5 : 0.95) * dt;
-      way.spin *= Math.exp(-dt * 1.7);
-      way.effort = damp(way.effort, input ? 1 : 0, 4, dt);
-      way.lean = damp(way.lean || 0, -x, 3, dt);
-      way.phase +=
-        dt *
-        way.effort *
-        (light ? 4.2 : 2.7) *
-        (fast ? 1.3 : 1) *
-        (z > 0 ? -1 : 1);
+      if (kind === "sailboat") {
+        // `off` is how far the bow points from straight into the wind.
+        const off = Math.abs(
+            Math.atan2(
+              Math.sin(p.angle - wind.a - PI),
+              Math.cos(p.angle - wind.a - PI),
+            ),
+          ),
+          // Nothing dead ahead, most with the wind on the beam or quarter.
+          pull =
+            T.MathUtils.smoothstep(off, 0.55, 1.05) *
+            (1 - 0.32 * T.MathUtils.smoothstep(off, 2.1, 3.1)),
+          top =
+            (1.5 + wind.k * 3.4) *
+            pull *
+            (fast ? 1.15 : 1) *
+            (z > 0 ? 0.12 : 1);
+        way.drawing = pull;
+        way.eased = z > 0;
+        way.speed = damp(way.speed, top, top > way.speed ? 0.42 : 0.3, dt);
+        // A stroke or two with the paddle gets you out of irons.
+        if (z < 0 && pull < 0.25)
+          way.speed = Math.max(way.speed, damp(way.speed, 0.55, 1.2, dt));
+        way.helm = damp(way.helm, x, 5, dt);
+        way.spin = damp(
+          way.spin,
+          -way.helm * (0.22 + Math.min(0.62, way.speed * 0.3)),
+          2.6,
+          dt,
+        );
+        way.effort = way.lean = 0;
+      } else {
+        // The boat surges on each pull and glides between them.
+        const pulling = light
+            ? Math.abs(Math.sin(way.phase)) * 1.571
+            : Math.max(0, Math.sin(way.phase)) * PI,
+          surge = 1 + (pulling - 1) * 0.7 * way.effort;
+        way.speed +=
+          -z *
+          surge *
+          (light ? 1.5 : 1.05) *
+          (fast ? 1.6 : 1) *
+          dt *
+          (z > 0 ? 0.6 : 1);
+        way.speed *= Math.exp(-dt * (z ? 0.5 : 0.32));
+        way.spin -= x * (light ? 1.5 : 0.95) * dt;
+        way.spin *= Math.exp(-dt * 1.7);
+        way.effort = damp(way.effort, input ? 1 : 0, 4, dt);
+        way.lean = damp(way.lean || 0, -x, 3, dt);
+        way.phase +=
+          dt *
+          way.effort *
+          (light ? 4.2 : 2.7) *
+          (fast ? 1.3 : 1) *
+          (z > 0 ? -1 : 1);
+      }
 
       p.angle += way.spin * dt;
       const next = [
@@ -432,7 +585,41 @@ export function makeCraft(scene, materials, stir) {
             (on ? way.spin * 0.07 + beat * e * 0.02 : 0),
         );
 
-        if (c.kind === "kayak") {
+        if (c.rig) {
+          // The sail swings out away from the wind, fills, and heels the boat.
+          const rel = Math.atan2(
+              Math.sin(wind.a - c.a),
+              Math.cos(wind.a - c.a),
+            ),
+            off = PI - Math.abs(rel),
+            away = Math.sign(Math.sin(rel)) || 1,
+            full =
+              on && !way.eased ? T.MathUtils.smoothstep(off, 0.5, 0.95) : 0,
+            out = on
+              ? away * T.MathUtils.clamp((off - 0.35) * 0.62, 0.08, 1.35)
+              : Math.atan2(Math.sin(rel + PI), Math.cos(rel + PI)) * 0.85;
+          c.swing = damp(c.swing ?? out, out, 1.9, dt);
+          c.belly = damp(c.belly || 0, full * away * (0.5 + wind.k), 3, dt);
+          c.rig.boom.rotation.y = -c.swing;
+          c.rig.cloth.shape(c.belly, (1 - full) * (0.25 + wind.k * 0.7), t);
+          c.rig.tiller.rotation.y = on ? -way.helm * 0.5 : 0.1;
+          c.rig.flag.rotation.y =
+            rel + Math.sin(t * 9 + i) * 0.12 + Math.sin(t * 4.3) * 0.1;
+          c.tilt.rotation.z -= on
+            ? away *
+              full *
+              Math.min(0.2, 0.05 + way.speed * 0.035) *
+              Math.abs(Math.sin(rel))
+            : 0;
+          if (on && full < 0.35 && Math.random() < dt * 5)
+            cue("luff", c.x, c.z, 0.4 + wind.k * 0.6);
+          if (on && c.side && c.side !== away && Math.abs(c.swing) > 0.2) {
+            cue("gybe", c.x, c.z);
+            c.rocking += away * 0.4;
+          }
+          c.side = away;
+          c.sit = damp(c.sit ?? -away, -away, 2.6, dt);
+        } else if (c.kind === "kayak") {
           const p = c.blades[0];
           if (on) {
             // Dip one side, then the other. Turning favors the outer blade.
@@ -477,8 +664,9 @@ export function makeCraft(scene, materials, stir) {
           v = Math.abs(way.speed),
           sin = Math.sin(c.a),
           cos = Math.cos(c.a);
-        for (const j of [0, 1])
-          stroke(c, j, light ? (j ? 1.12 : -1.12) : 1.95, dt);
+        if (!c.rig)
+          for (const j of [0, 1])
+            stroke(c, j, light ? (j ? 1.12 : -1.12) : 1.95, dt);
         stir.hull(
           "mine",
           c.x,
@@ -527,6 +715,17 @@ export function makeCraft(scene, materials, stir) {
     // Where a paddler's hands and feet belong, in world space.
     grip(c) {
       c.root.updateMatrixWorld(true);
+      if (c.rig) {
+        // One hand on the tiller behind you, the other on the sheet.
+        const s = c.sit || 1;
+        c.rig.tiller.localToWorld(hands[s > 0 ? 1 : 0].set(0, 0.02, 0.86));
+        c.tilt.localToWorld(hands[s > 0 ? 0 : 1].set(s * 0.12, 0.92, -0.62));
+        c.tilt.localToWorld(feet[0].set(-s * 0.18, 0.15, -0.9 - 0.13 * s));
+        c.tilt.localToWorld(feet[1].set(-s * 0.18, 0.15, -0.9 + 0.13 * s));
+        elbows.set(0, -1, 0);
+        knees.set(0, 1, 0);
+        return { hands, feet, elbows, knees, toes: null };
+      }
       const light = c.kind === "kayak",
         face = light ? 1 : -1;
       if (light) {
@@ -548,9 +747,11 @@ export function makeCraft(scene, materials, stir) {
     },
     // How a paddler's back moves with the stroke, as [bend, twist].
     back: (c) =>
-      c.kind === "kayak"
-        ? [0.08, Math.cos((c.way || way).phase) * 0.3 * (c.way || way).effort]
-        : [0.1 + Math.cos(way.phase) * 0.3 * way.effort, 0],
+      c.rig
+        ? [0.05, 0]
+        : c.kind === "kayak"
+          ? [0.08, Math.cos((c.way || way).phase) * 0.3 * (c.way || way).effort]
+          : [0.1 + Math.cos(way.phase) * 0.3 * way.effort, 0],
     // The stern bench of the rowboat, for whoever came along.
     guest(c) {
       c.root.updateMatrixWorld(true);
@@ -561,8 +762,16 @@ export function makeCraft(scene, materials, stir) {
     },
     // Height of the figure's origin, and which way it faces.
     seat: (c) =>
-      c.kind === "kayak"
-        ? { y: -0.36, z: -0.12, turn: 0 }
-        : { y: -0.1, z: 0.2, turn: PI },
+      c.rig
+        ? {
+            // Up on the windward side, crossing over when the sail does.
+            x: 0.46 * c.sit,
+            y: 0.06,
+            z: -0.95,
+            turn: (-PI / 2) * (c.sit > 0 ? 1 : -1),
+          }
+        : c.kind === "kayak"
+          ? { y: -0.36, z: -0.12, turn: 0 }
+          : { y: -0.1, z: 0.2, turn: PI },
   };
 }

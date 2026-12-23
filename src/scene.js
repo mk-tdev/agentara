@@ -38,6 +38,12 @@ import { makeHorse } from "./ride.js";
 import { makeUnder } from "./under.js";
 import { makeDiver } from "./diver.js";
 import { makeBears } from "./bear.js";
+import { makeRides } from "./rides.js";
+import { makeCritters } from "./critters.js";
+import { makeHeavens } from "./heavens.js";
+import { makeRetreats } from "./retreats.js";
+import { soaking, cruise } from "./wonders.js";
+import { gap } from "./gap.js";
 import { makeSigns } from "./signs.js";
 import { makeQuiet } from "./quiet.js";
 import { attire } from "./clothes.js";
@@ -58,7 +64,14 @@ import { makeWild } from "./wild.js";
 import { makeExtras, eyepiece } from "./extras.js";
 import { sights } from "./sights.js";
 import { album } from "./album.js";
-import { eventAt, dayOf, paddlers, racer, raceTime } from "./almanac.js";
+import {
+  eventAt,
+  dayOf,
+  paddlers,
+  racer,
+  raceTime,
+  windAt,
+} from "./almanac.js";
 import { makeLandscape, feet } from "./landscape.js";
 import { makeMaterials, makeBuildings } from "./buildings.js";
 import { makeProps } from "./props.js";
@@ -139,13 +152,27 @@ export async function start(world, progress) {
     under = makeUnder(scene, materials),
     diver = makeDiver(scene, materials),
     bears = makeBears(scene),
+    rides = makeRides(scene, materials),
+    critters = makeCritters(scene, stir),
+    heavens = makeHeavens(scene),
+    retreats = makeRetreats(scene, materials),
     quiet = makeQuiet(),
     players = band.map((n) => folk.findIndex((p) => p?.name === n)),
     veil = document.createElement("div");
   veil.id = "veil";
   layer.after(veil);
   const calmly = matchMedia("(prefers-reduced-motion: reduce)");
-  world.debugged = { horse, under, pleasures, diver, bears };
+  world.debugged = {
+    horse,
+    under,
+    pleasures,
+    diver,
+    bears,
+    rides,
+    critters,
+    heavens,
+    retreats,
+  };
   const crew = paddlers.map((n) => folk.findIndex((p) => p?.name === n)),
     player = folk.findIndex((p) => p?.name === "Kwame Mensah");
   progress(0.5, "Waking the residents");
@@ -160,6 +187,7 @@ export async function start(world, progress) {
     wild.ready,
     horse.ready,
     bears.ready,
+    critters.ready,
   ]);
   await settled();
   land.woods.photograph();
@@ -336,14 +364,20 @@ export async function start(world, progress) {
       chase.yaw = p.angle + PI + (p.room === "ferry" ? ferry.now.a : 0);
       chase.pitch = p.pose === "sleep" ? -0.5 : -0.1;
       if (!world.eye)
-        chase.want = p.room === "lake" ? 6 : Math.min(4.2, chase.want);
+        chase.want =
+          { lake: 6.4, balloon: 9, cable: 6.5 }[p.room] ||
+          Math.min(4.2, chase.want);
     },
     rotate(yaw, pitch = 0) {
       if (world.scope) {
         const k = world.scope.fov / 45;
         world.scope.track = null;
         world.scope.yaw += yaw * k;
-        world.scope.pitch = clamp(world.scope.pitch + pitch * k, -0.6, 1.35);
+        world.scope.pitch = clamp(
+          world.scope.pitch + pitch * k,
+          world.scope.sky ? 0.08 : -0.6,
+          world.scope.sky ? 1.5 : 1.35,
+        );
         return;
       }
       if (world.finder)
@@ -388,10 +422,13 @@ export async function start(world, progress) {
         });
         const { time, chat, walkingTo, companion, trip, path } = data,
           { fishing, passenger, toast, warm } = data,
-          { riding, horse, sled, tea, playing, bake } = data;
+          { riding, horse, sled, tea, playing, bake } = data,
+          { biking, bike, balloon, lift, cabin, easel, reading } = data;
         Object.assign(old, { time, chat, walkingTo, companion });
         Object.assign(old, { fishing, passenger, toast, warm });
         Object.assign(old, { riding, horse, sled, tea, playing, bake });
+        Object.assign(old, { biking, bike, balloon, lift, cabin });
+        Object.assign(old, { easel, reading });
         Object.assign(old.people[visitorId], { trip, path });
       } else {
         const p = old?.people[visitorId];
@@ -424,14 +461,18 @@ export async function start(world, progress) {
   const coast = { x: 0, z: 0, k: 0, a: 0 };
   function carried(p, want, dt, fast, riding) {
     if (riding) {
+      // A bicycle answers quickly and rolls on; a horse takes its time.
+      const wheels = riding === "bike";
       coast.a = coast.k < 0.02 ? p.angle : coast.a;
       const off = want ? turn(coast.a, Math.atan2(want[0], want[1])) : 0,
-        rate = 2.3 / (1 + coast.k * 0.9);
+        rate = (wheels ? 3.2 : 2.3) / (1 + coast.k * 0.9);
       coast.a += clamp(off, -rate * dt, rate * dt);
       const goal = want
-        ? (fast ? 2 : 1) * clamp(Math.cos(off), 0.16, 1) * Math.hypot(...want)
+        ? (fast ? (wheels ? 1.55 : 2) : 1) *
+          clamp(Math.cos(off), 0.16, 1) *
+          Math.hypot(...want)
         : 0;
-      coast.k = damp(coast.k, goal, want ? 1.7 : 2.4, dt);
+      coast.k = damp(coast.k, goal, want ? 1.7 : wheels ? 0.8 : 2.4, dt);
       if (coast.k < 0.05 && !want) return ((coast.k = 0), null);
       return [Math.sin(coast.a) * coast.k, Math.cos(coast.a) * coast.k];
     }
@@ -489,9 +530,14 @@ export async function start(world, progress) {
         if (v) v = spin(v, -ferry.now.a);
       }
       const s = world.state,
-        riding = s.riding && !p.room,
+        riding = !p.room && (s.riding || (s.biking && "bike")),
         sliding = !riding && !p.room && !p.at && ice.on && onRink(...p.pos);
       if (s.sled) return;
+      // Carried along: there is nothing to steer.
+      if (p.room === "balloon" || p.room === "cable") {
+        if (v && world.follow !== visitorId) world.centerVisitor?.();
+        return;
+      }
       // Diving, you go where you look: down, up or along.
       if (diver.state.on) {
         const climb = -(v?.[1] || 0) * Math.sin(chase.pitch);
@@ -802,6 +848,9 @@ export async function start(world, progress) {
     "falls",
     "eagle",
     "summit",
+    "spring",
+    "balloon",
+    "cablecar",
   ]
     .filter((k) => spots[k])
     .map((k) => {
@@ -882,6 +931,7 @@ export async function start(world, progress) {
   const look = new T.Vector3();
   function scopeTarget(k) {
     if (k === "moon") return night_.moon;
+    if (heavens.figures[k]) return heavens.where(k);
     if (night_.places[k]) return night_.places[k];
     const from = [eyepiece[0], height(...eyepiece) + 1.46, eyepiece[1]],
       to =
@@ -1026,6 +1076,39 @@ export async function start(world, progress) {
     snow: () =>
       air.snowK.value > 0.6 &&
       blocks.some((b) => sees(b.x, b.y + (roofs[b.kind] || 9) + 0.5, b.z, 90)),
+    squirrel: () =>
+      critters.squirrels.some(
+        (h) => h.root.visible && sees(h.x, h.root.position.y + 0.12, h.z, 13),
+      ),
+    rabbit: () =>
+      critters.rabbits.some(
+        (h) =>
+          h.root.visible &&
+          !(h.hid > 0) &&
+          sees(h.x, h.root.position.y + 0.15, h.z, 17),
+      ),
+    fox: () => {
+      const f = critters.fox;
+      return !!f.b?.root.visible && sees(f.x, height(f.x, f.z) + 0.4, f.z, 32);
+    },
+    owl: () => {
+      const o = critters.owl;
+      return (
+        o.visible && sees(o.position.x, o.position.y + 0.25, o.position.z, 17)
+      );
+    },
+    otter: () =>
+      critters.otters.some(
+        (h) => h.b.root.visible && sees(h.x, h.y + 0.1, h.z, 19),
+      ),
+    aurora: () => {
+      if (heavens.state.aurora < 0.25) return false;
+      const a = Math.atan2(dir.x, -dir.z);
+      return Math.abs(a) < 1.15 && dir.y > -0.12;
+    },
+    cloudsea: () =>
+      heavens.state.sea > 0.4 && cam.y > heavens.level + 45 && dir.y < 0.3,
+    bell: () => diver.state.on && sees(...under.bell, 13),
     fire: () =>
       blaze(world.state.time % 1440) > 0.4 &&
       air.now.rain < 0.3 &&
@@ -1057,6 +1140,69 @@ export async function start(world, progress) {
     c.getContext("2d").drawImage(renderer.domElement, 0, 0, c.width, c.height);
     cue("shutter", focus.x, focus.z);
     return { url: c.toDataURL("image/jpeg", 0.84), seen: world.subjects() };
+  };
+  // What a painter at the easel sees, at the shape of the paper.
+  function view(p, at) {
+    const eye = world.eye,
+      a = at.a - PI,
+      wasPos = camera.position.clone(),
+      wasTurn = camera.quaternion.clone(),
+      root = people[visitorId].root,
+      shown = root.visible;
+    camera.position.set(p.pos[0], footing(...p.pos) + 1.6, p.pos[1]);
+    facing(a + PI, clamp(chase.pitch + (eye ? 0 : 0.14), -0.35, 0.4), vec);
+    camera.lookAt(vec.add(camera.position));
+    camera.clearViewOffset();
+    camera.aspect = 10 / 7;
+    camera.fov = 52;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    root.visible = ring.visible = spotRing.visible = crumbs.visible = false;
+    gap.value.w = 0;
+    // Drawn small, so that the big canvas is only borrowed for a frame.
+    renderer.render(scene, camera);
+    const c = document.createElement("canvas");
+    c.width = 1000;
+    c.height = 700;
+    c.getContext("2d").drawImage(renderer.domElement, 0, 0, 1000, 700);
+    root.visible = shown;
+    camera.position.copy(wasPos);
+    camera.quaternion.copy(wasTurn);
+    resize();
+    return c;
+  }
+  // Flat on your back, looking up.
+  world.lieBack = () => {
+    const p = me();
+    world.scope = {
+      fov: innerWidth < innerHeight ? 78 : 62,
+      yaw: p.angle + PI,
+      pitch: 0.72,
+      track: null,
+      sky: true,
+    };
+    world.focus(visitorId);
+    world.changed?.();
+  };
+  // The first thing you see in the morning is the sun coming up.
+  world.toSunrise = () => {
+    chase.yaw = Math.atan2(-0.84, -0.54);
+    chase.pitch = -0.04;
+  };
+  world.skyward = () => heavens.state.looking;
+  world.figuresUp = () =>
+    Object.keys(heavens.figures).filter((k) => heavens.where(k));
+  world.starAt = (k) => heavens.where(k);
+  world.findFigure = (k) => {
+    if (world.scope?.sky) world.scope.track = k;
+  };
+  world.page = () => (retreats.turn(), retreats.paged());
+  world.sailing = () => craft.way;
+  // Stop where you are, and let the town say what happens next.
+  world.halt = () => {
+    coast.k = coast.x = coast.z = 0;
+    driving = 0;
+    sent = -1;
   };
   world.dogNear = () => dog.near(me());
   world.lookThrough = () => {
@@ -1184,16 +1330,22 @@ export async function start(world, progress) {
       } else showRoom(indoors(s.people[world.follow]));
     }
     ferry.update(s.time, dt, t);
+    Object.assign(craft.wind, windAt(s.time));
     const boat = craft.update(s, dt, t, ferry.now);
+    rides.update(t, dt, s);
+    if (s.easel && retreats.id !== s.easel.id && s.inside && !roomKey)
+      retreats.begin(s.easel.id, view(self, s.easel));
+    const soak = s.inside && soaking(self);
     stir.hull("ferry", ferry.now.x, ferry.now.z, ferry.now.a, 17, 4.4, 0.1);
     // Doors, chairs and the ferry's horn.
     const was = lately.room;
     if (s.inside && lately.inside) {
-      const outdoors = (r) => !r || ["ferry", "lake", "swim"].includes(r);
+      const outdoors = (r) =>
+        !r || ["ferry", "lake", "swim", "balloon", "cable"].includes(r);
       if (self.room !== was && !(outdoors(self.room) && outdoors(was)))
         cue("door", focus.x, focus.z);
       if (!!self.at !== lately.seated && self.room === was)
-        cue("sit", focus.x, focus.z);
+        cue(soak || lately.soak ? "soak" : "sit", focus.x, focus.z);
     }
     if (
       lately.leg &&
@@ -1205,6 +1357,7 @@ export async function start(world, progress) {
       inside: s.inside,
       room: self.room || null,
       seated: !!self.at,
+      soak,
       leg: ferry.now.leg,
     });
     // Race day: the horn, and four kayaks away together.
@@ -1232,7 +1385,9 @@ export async function start(world, progress) {
     const treading = [];
     const onStage = eventAt(s.time, "concert");
     let tailored = 0;
-    if (self.room === "swim") wetFor = 90;
+    if ((s.tolls || 0) > (lately.tolls ?? 1e9)) under.ring();
+    lately.tolls = s.tolls || 0;
+    if (self.room === "swim" || soak) wetFor = soak ? 25 : 90;
     else if (self.room && self.room !== "ferry") wetFor = 0;
     else wetFor = Math.max(0, wetFor - dt);
 
@@ -1303,15 +1458,21 @@ export async function start(world, progress) {
       const v = dt > 0 ? Math.hypot(m.x - px, m.z - pz) / dt : 0;
       m.speed = damp(m.speed, p.moving || v > 0.35 ? v : 0, 9, dt);
       const visitor = i === visitorId,
-        rides = visitor && s.riding && !p.room;
+        cycles = visitor && s.biking && !p.room,
+        mounted = visitor && s.riding && !p.room,
+        rides_ = mounted || cycles,
+        flies = visitor && p.room === "balloon",
+        hangs = visitor && p.room === "cable" && s.cabin != null;
       if (visitor && !roomKey)
         horse.update(
           dt,
           t,
           s,
-          rides && { x: m.x, z: m.z, a: p.angle },
+          mounted && { x: m.x, z: m.z, a: p.angle },
           m.speed,
         );
+      if (visitor && !roomKey)
+        rides.wheelOut(dt, s, cycles && { x: m.x, z: m.z }, m.speed, p.angle);
       q.root.visible = show;
       if (!show) {
         marks[i].on = false;
@@ -1345,7 +1506,7 @@ export async function start(world, progress) {
           .applyAxisAngle(sideways, q.root.rotation.x)
           .add(extras.sling.position);
       const gliding =
-        !p.room && !at && !rides && ice.on && !p.trip && onRink(m.x, m.z);
+        !p.room && !at && !rides_ && ice.on && !p.trip && onRink(m.x, m.z);
       // Something suitable to wear, fitted for one person at a time.
       const info = folk[i],
         warmly = !p.room || ["ferry", "lake", "race"].includes(p.room),
@@ -1390,33 +1551,54 @@ export async function start(world, progress) {
         hull = rival || boat,
         paddling = guest || rival || (i === visitorId && boat);
       if (paddling) {
-        const { y, z, turn: around } = craft.seat(hull);
+        const { x = 0, y, z, turn: around } = craft.seat(hull);
         hull.root.updateMatrixWorld(true);
-        hull.tilt.localToWorld(q.root.position.set(0, y, guest ? -1.22 : z));
+        hull.tilt.localToWorld(
+          q.root.position.set(guest ? 0 : x, y, guest ? -1.22 : z),
+        );
         q.root.rotation.y = hull.a + (guest ? 0 : around);
       }
       let saddle = null;
-      if (rides) saddle = horse.carry(q);
+      if (mounted) saddle = horse.carry(q);
+      if (cycles) saddle = rides.carry(q);
+      if (flies) {
+        // Leaning on the rim, looking wherever you look.
+        rides.basket(q.root.position);
+        const a = chase.yaw + PI;
+        q.root.position.x += Math.sin(a) * 0.3 + 0.12;
+        q.root.position.z += Math.cos(a) * 0.22;
+        q.root.rotation.y += turn(q.root.rotation.y, a) * 0.12;
+      }
+      if (hangs) {
+        rides.cabin(s.cabin, q.root.position);
+        q.root.rotation.y = rides.cabinYaw + PI;
+      }
       const d = camera.position.distanceTo(q.root.position);
       const others =
         near && i !== visitorId ? people[visitorId].root.position : null;
       q.animate(dt, {
         speed:
           paddling ||
-          rides ||
+          rides_ ||
+          flies ||
+          hangs ||
           gliding ||
           p.pose === "sled" ||
           (swims && !swimmer.state.wading)
             ? 0
             : m.speed,
         pose:
-          paddling || rides || p.pose === "sled"
+          paddling || rides_ || hangs || p.pose === "sled"
             ? "sit"
             : p.moving
               ? null
               : p.pose,
         seated:
-          paddling || rides || p.pose === "sled" || (!!at && p.pose !== "run"),
+          paddling ||
+          rides_ ||
+          hangs ||
+          p.pose === "sled" ||
+          (!!at && p.pose !== "run"),
         talking: s.chat === i && world.speaking,
         listening:
           (s.chat === i && !world.speaking) ||
@@ -1495,9 +1677,16 @@ export async function start(world, progress) {
             1,
           ),
         );
+      if (visitor && s.easel && !p.moving) {
+        const hold = retreats.draw(q, s, t);
+        if (hold) q.brace(hold);
+      }
+      if (visitor && s.reading && at) q.brace(retreats.read(q, s));
       // Footsteps, for anyone near enough to hear.
       const away = Math.hypot(wx - focus.x, wz - focus.z);
-      if (rides || gliding || (s.sled && visitor))
+      if (flies || hangs) {
+        // Nothing underfoot.
+      } else if (rides_ || gliding || (s.sled && visitor))
         treading.push([visitor ? 0 : away, wx, wz]);
       else if (m.speed > 0.3 && !paddling && !at && away < 15) {
         if (!p.room) treading.push([away, wx, wz]);
@@ -1537,7 +1726,10 @@ export async function start(world, progress) {
         p.pose !== "fish" &&
         !paddling &&
         !swims &&
-        !rides &&
+        !rides_ &&
+        !flies &&
+        !hangs &&
+        !soak &&
         !gliding &&
         !["sled", "dance"].includes(p.pose) &&
         part < 0 &&
@@ -1546,6 +1738,8 @@ export async function start(world, progress) {
           (s.fishing ||
             s.toast ||
             s.playing ||
+            s.easel ||
+            s.reading ||
             onPorch(p) ||
             s.outfit === "rain")
         ) &&
@@ -1607,9 +1801,9 @@ export async function start(world, progress) {
           ? boat.kind === "kayak"
             ? 1.2
             : 1.26
-          : s.riding || s.sled
+          : (s.riding || s.sled || s.biking) && !self.room
             ? 1.24
-            : !self.at
+            : !self.at && self.room !== "cable"
               ? 1.62
               : self.pose === "sleep"
                 ? 0.4
@@ -1789,7 +1983,17 @@ export async function start(world, progress) {
     const lens = world.scope || world.finder;
     if (world.scope) {
       const o = world.scope;
-      cam.set(eyepiece[0], height(...eyepiece) + 1.46, eyepiece[1]);
+      if (!o.sky) cam.set(eyepiece[0], height(...eyepiece) + 1.46, eyepiece[1]);
+      if (o.sky) {
+        // On your back in the grass, with the whole sky to look at.
+        people[visitorId].bones.Head.getWorldPosition(cam);
+        cam.y = Math.max(cam.y, height(cam.x, cam.z)) + 0.22;
+        if (self.at) o.lain = true;
+        else if (o.lain) {
+          world.scope = null;
+          world.changed?.();
+        }
+      }
       if (o.track) {
         const to = scopeTarget(o.track);
         if (to) {
@@ -1900,7 +2104,11 @@ export async function start(world, progress) {
       listen({
         x: roomKey ? spots[roomKey][0] : focus.x,
         z: roomKey ? spots[roomKey][1] : focus.z,
-        up: mine ? Math.max(0, height(focus.x, focus.z)) + 2 : cam.y,
+        up: mine
+          ? ["balloon", "cable"].includes(self.room)
+            ? cam.y
+            : Math.max(0, height(focus.x, focus.z)) + 2
+          : cam.y,
         room: roomKey,
         minute: minutes % 1440,
         tune,
@@ -1909,6 +2117,22 @@ export async function start(world, progress) {
         sled: s.sled ? smooth[visitorId].speed : 0,
         boil: s.tea && s.tea.t < kettle ? s.tea.t / kettle : 0,
         breath: world.breathing,
+        cows: props.herd
+          .filter((h) => h.neck)
+          .map((h) => [h.o.position.x, h.o.position.z]),
+        spring: Math.max(
+          0,
+          1 - distance([focus.x, focus.z], spots.spring) / 18,
+        ),
+        sail:
+          boat?.kind === "sailboat"
+            ? craft.wind.k * (0.5 + Math.min(1, craft.way.speed * 0.25))
+            : 0,
+        rope: self.room === "cable" ? 1 : 0,
+        aloft:
+          self.room === "balloon" || self.room === "cable"
+            ? cam.y - Math.max(0, height(cam.x, cam.z))
+            : 0,
         heading,
         blaze: blaze(minutes % 1440) * (1 - Math.min(1, air.now.rain * 1.4)),
         rain: air.now.rain * (1 - air.now.snowing),
@@ -1921,6 +2145,25 @@ export async function start(world, progress) {
         beast: [wildlife.beasts[0].x, wildlife.beasts[0].z],
       });
     }
+    // Branches between you and the camera thin out until you can see yourself.
+    vec
+      .copy(people[visitorId].root.position)
+      .setY(
+        people[visitorId].root.position.y +
+          (self.at && self.pose === "sleep" ? 0.3 : 1.05),
+      )
+      .applyMatrix4(camera.matrixWorldInverse);
+    gap.value.set(
+      vec.x,
+      vec.y,
+      vec.z,
+      damp(
+        gap.value.w,
+        mine && !world.eye && !roomKey && !diving && !lens ? 1 : 0,
+        5,
+        dt,
+      ),
+    );
     renderer.toneMappingExposure = roomKey ? 0.9 : 0.82 + night * 0.75;
 
     if (roomScene)
@@ -1976,6 +2219,45 @@ export async function start(world, progress) {
         visitor: s.inside && !self.room ? self.at || self.pos : null,
         winter: air.season.winter,
       });
+      critters.update(t, dt, {
+        minute: minutes % 1440,
+        focus,
+        visitor: s.inside && !self.room ? self.at || self.pos : null,
+        dog: s.dog?.with ? [dog.state.x, dog.state.z] : null,
+        diver: diving ? diver.mouth : null,
+        rain: air.now.rain,
+        winter: air.season.winter,
+        summer: air.season.summer + air.season.spring,
+      });
+      const done = heavens.update(t, dt, {
+        time: minutes,
+        over: s.sky,
+        night,
+        camera,
+        sun: sky.state.light,
+        tall: renderer.domElement.height,
+        gazing: !!world.scope?.sky,
+        dir,
+        light: sky.sun,
+        fog: scene.fog.color,
+      });
+      if (done.done) world.traced?.(done.done);
+      retreats.update(t, dt, {
+        s,
+        camera,
+        night,
+        sun: sky.state.light,
+        light: sky.sun,
+        fog: scene.fog.color,
+        winter: air.season.winter,
+        me: people[visitorId].root.position,
+        speed: smooth[visitorId].speed,
+        diving,
+        torch: vec.copy(diver.mouth).addScaledVector(dir, 1.9),
+        soak,
+      });
+      if (retreats.canvasDone)
+        world.painted?.(retreats.id, retreats.canvasDone);
       stir.update(dt, focus, scene.fog.color, renderer.domElement.height);
       sounds = pleasures.update(t, dt, {
         s,

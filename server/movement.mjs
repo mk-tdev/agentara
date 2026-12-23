@@ -8,6 +8,7 @@ import {
 } from "../src/map.js";
 import { bounds } from "../src/town.js";
 import { deepAt } from "../src/water.js";
+import { roadAt } from "../src/terrain.js";
 import {
   rooms,
   pathIn,
@@ -140,11 +141,13 @@ export function steer(s, p, keys, dt, run = false) {
         : 1.25
       : p.room
         ? 2.4
-        : s.riding && p === s.people[visitorId]
-          ? 4
-          : ice.on && onRink(...p.pos)
-            ? 4.6
-            : 3.2;
+        : p === s.people[visitorId] && s.biking
+          ? 5.2 * terrainPace(p.pos)
+          : s.riding && p === s.people[visitorId]
+            ? 4
+            : ice.on && onRink(...p.pos)
+              ? 4.6
+              : 3.2;
   const travel = pace * (run ? (p.room === "swim" ? 1.6 : 2) : 1) * dt,
     n = Math.ceil(travel / 0.06);
   for (let j = 0; j < n; j++) {
@@ -156,6 +159,10 @@ export function steer(s, p, keys, dt, run = false) {
       else if (allowedStep(s, p, [next[0], z])) p.pos = [next[0], z];
     }
   }
+}
+// Wheels like a made road. Grass is harder work.
+function terrainPace([x, z]) {
+  return roadAt(x, z).d < 0.4 ? 1 : 0.62;
 }
 function avoid(s, p) {
   const crowd = others(s, p, p.room).filter(

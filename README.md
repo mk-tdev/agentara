@@ -76,6 +76,19 @@ Walking around, a prompt appears whenever there is something restful to do.
 - **Warning signs.** `warnings` in `src/town.js` lists them, and `src/signs.js` paints them.
 - **Cooking.** K keeps a fish instead of throwing it back, and R grills it at the campfire. B bakes with Karim while he is at the bakery.
 - **You.** Settings has eight characters to choose from and says what coat to wear. Everyone changes for the lake, the sauna, the rain and the snow.
+- **Cable car (F).** From behind the church to Heron Hut in a minute and a half. Step in when a cabin stops. The trail is still there for walkers.
+- **Hot spring (C).** A side path leaves the Falls trail at a yellow board. Time slows while you sit in it. Best after dark, or in snow.
+- **Balloon (F).** From the meadow in the east, by day and in dry weather. Space lights the burner. The breeze carries you over the lake and back, and F comes down where the ground allows it.
+- **Bicycle (F).** In the rack by the promenade. Shift pedals harder, X rings the bell. It stays where you leave it.
+- **Sailing (F).** The boat with the red sail, at the swimming pier. The yellow flag shows the wind. You cannot sail straight into it, so zigzag.
+- **Your backpack (Q).** 1 pitches the tent on flat ground, 2 sets up the easel, 3 lies down under the stars.
+  - **The tent.** C lies down, T sleeps until sunrise, U packs up.
+  - **The easel.** The view in front of you becomes a watercolor in about forty seconds. It hangs in your cabin.
+  - **The stars.** Rest your eyes on a pattern and it draws itself. There are nine, at their real places in the sky.
+- **Books (R).** Borrow one of six at the library. Press R wherever you sit or lie down.
+- **Night dives.** The torch comes on by itself in the dark. Somewhere in the west bay lies an old bell. X rings it.
+- **Smaller animals.** Squirrels, rabbits, butterflies, a fox at dusk, an owl near the trail, and four otters by the swimming pier, who come along when you dive.
+- **Big skies.** Northern lights on some clear winter nights, and on misty mornings the summit stands above the clouds.
 - **Quiet.** After six seconds of rest or paddling the controls and labels fade. Move the mouse to bring them back.
 - **Sound.** Birds, crickets, frogs, an owl, distant dogs and the alligators are field recordings. Wind, water, splashes, footsteps, doors, the ferry and fire are generated in the browser. `src/sound.js` mixes them by place and time of day. The speaker button turns them off.
 
@@ -98,6 +111,8 @@ A season lasts a week and blends into the next. Weather changes by itself. Setti
 `src/almanac.js` holds the calendar and works from the town clock, so the server and every browser agree. `src/weather.js` draws it. `src/swim.js`, `src/dog.js`, `src/wild.js`, `src/night.js` and `src/extras.js` draw the rest, `src/diver.js`, `src/depths.js` and `src/under.js` are the dive, `src/bear.js` models the bears, and `src/sights.js` lists what the camera can find.
 
 `src/delights.js` holds the rules for the horse, foraging, ice, sled, tea, music and baking. `src/pleasures.js`, `src/ride.js`, `src/plants.js`, `src/under.js`, `src/cave.js` and `src/film.js` draw them, `src/clothes.js` dresses people, `src/tunes.js` plays the music, and `src/quiet.js` lists the drifting views.
+
+`src/wonders.js` holds the rules for the balloon, cable car, bicycle, tent, easel and hot spring. `src/rides.js` and `src/retreats.js` draw them. `src/critters.js` is the smaller animals, `src/heavens.js` and `src/stars.js` the night sky, `src/library.js` the books, `src/watercolor.js` the paintings, and `src/gap.js` clears branches between you and the camera.
 
 ## Conversation
 

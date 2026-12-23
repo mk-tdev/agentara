@@ -10,7 +10,9 @@ import {
   hammock,
   isle,
   porch,
+  pool,
 } from "./town.js";
+import { warmLevel } from "./terrain.js";
 import { distance, footing } from "./map.js";
 import { gatherings } from "./gatherings.js";
 import { rooms } from "./rooms.js";
@@ -59,6 +61,14 @@ const edge = (x, z, a) => add([x, z, 0.56], a, "the edge of the pier");
   for (const u of [0.2, 1.5, 2.9]) edge(jetty.x + u, jetty.to - 0.08, 0);
 }
 add(porch.bench.slice(0, 2), 0, "your porch", { y: 0 });
+// Up to the shoulders in warm water, looking out over the valley.
+for (const a of [-1.9, -1.1, -0.3, 0.5, 1.3, 2.1, 2.9])
+  add(
+    [pool.x + Math.sin(a) * 2.35, pool.z + Math.cos(a) * 2.35],
+    a + PI,
+    "the hot spring",
+    { y: warmLevel - 0.86, place: "spring", reach: 2.9 },
+  );
 gatherings.supper.stations.forEach(({ at, angle }, station) =>
   add(at, angle, "the long table", { pose: "table", place: "supper", station }),
 );
@@ -137,9 +147,11 @@ export function seatNear(s, me, range = 1.75) {
     .filter(
       ([d, seat]) =>
         (me.room === "ferry" ||
-          d < range ||
+          d < (seat.reach || range) ||
           (byFire && seat.place === "campfire")) &&
-        (me.room || Math.abs(footing(...me.pos) - footing(...seat.at)) < 1) &&
+        (me.room ||
+          seat.reach ||
+          Math.abs(footing(...me.pos) - footing(...seat.at)) < 1) &&
         (!seat.during || eventAt(s.time, seat.during)) &&
         !taken(s, me, seat),
     )

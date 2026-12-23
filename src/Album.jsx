@@ -69,7 +69,13 @@ function Photo({ p, close }) {
       <img src={p.url} alt={p.seen.length ? list(p.seen) : "The valley"} />
       <figcaption>
         <span>
-          <b>{p.seen.length ? list(p.seen) : "The valley"}</b>
+          <b>
+            {p.painting
+              ? "Watercolor"
+              : p.seen.length
+                ? list(p.seen)
+                : "The valley"}
+          </b>
           <small>
             {dayName(p.t)}, day {1 + Math.floor(p.t / 1440)}, {clock(p.t)}
           </small>

@@ -21,6 +21,7 @@ import {
 import { height, streamLevel, fbm, slope, smooth } from "./terrain.js";
 import { trees, boulders, forest, random } from "./nature.js";
 import { color, normal, paint, matte } from "./assets.js";
+import { parting } from "./gap.js";
 import { air, weathered } from "./weather.js";
 
 const area = { x: -160, z: -380, w: 320, h: 512 };
@@ -556,11 +557,14 @@ function growTree({ preset, size, tint, seed, slim = 1, leaf: foliage }) {
     tint: new T.Color(tint)
       .lerp(new T.Color(0xb0a890), 0.3)
       .multiplyScalar(o.type === "evergreen" ? 1.75 : 1.35),
-    bark: new T.MeshStandardMaterial({
-      map: bark.map,
-      normalMap: bark.normalMap,
-      roughness: 1,
-    }),
+    bark: Object.assign(
+      new T.MeshStandardMaterial({
+        map: bark.map,
+        normalMap: bark.normalMap,
+        roughness: 1,
+      }),
+      { onBeforeCompile: parting },
+    ),
     leaves: leaves.map,
     cut: 0.35,
   };
@@ -812,6 +816,7 @@ function makeTrees(renderer, scene) {
       s.thin = thin;
       s.dye = dye;
       sway(s);
+      parting(s);
     };
     const wood = new T.InstancedMesh(tree.wood, tree.bark, near),
       leaf = new T.InstancedMesh(tree.leaf, leafMat, near);

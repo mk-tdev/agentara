@@ -9,6 +9,9 @@ import {
   pitch,
   bandstand,
   flats,
+  ledge,
+  platforms,
+  pool,
   cabins,
   isle,
 } from "./town.js";
@@ -133,7 +136,7 @@ const box = (b, x, z, m) => {
     : Math.max(u, v);
 };
 export const plazaLevel = natural(plaza.x, plaza.z);
-const terraces = flats.map((f) => ({
+const terraces = [...flats, ledge, ...platforms].map((f) => ({
   ...f,
   y: natural(f.x, f.z) + f.lift,
   m: 0,
@@ -143,7 +146,7 @@ const terraces = flats.map((f) => ({
 // lengthwise so that no stretch is steeper than people can walk.
 const treads = new Map(),
   tread = { core: 1.35, fade: 4.2 };
-for (const key of ["trail", "falls", "link"]) {
+for (const key of ["trail", "falls", "link", "spring"]) {
   const line = roads[key].line,
     fixed = [];
   let y = line.map(([x, z], i) => {
@@ -277,6 +280,10 @@ export function height(x, z) {
     if (total) h += (sum / total - h) * most;
   }
   h = treadAt(x, z, h);
+  // The basin of the hot spring.
+  const wet = Math.hypot(x - pool.x, z - pool.z);
+  if (wet < pool.r + 0.9)
+    h = Math.min(h, h - 1.05 * (1 - smooth(pool.r - 0.7, pool.r + 0.7, wet)));
   if (x > 25 && x < 100) {
     const { d, i } = streamAt(x, z);
     if (i >= 0 && d < 6) {
@@ -301,12 +308,17 @@ export function slope(x, z) {
 // Distance to the nearest lane, for paint, planting and route costs.
 const ways = new Map(),
   size = 6;
-for (const [key, r] of Object.entries(roads))
+const survey = (key, r) =>
   r.line.forEach(([x, z]) => {
     const k = Math.floor(x / size) * 4096 + Math.floor(z / size);
     if (!ways.has(k)) ways.set(k, []);
     ways.get(k).push([x, z, r.width / 2, r.kind, key]);
   });
+for (const [key, r] of Object.entries(roads)) if (!r.later) survey(key, r);
+// Called once everything is planted, so newer paths never move a tree.
+export const openLater = () => {
+  for (const [key, r] of Object.entries(roads)) if (r.later) survey(key, r);
+};
 export function roadAt(x, z) {
   let best = 6,
     kind = null,
@@ -330,3 +342,6 @@ export const blockAt = (x, z, m = 0) => {
       best = Math.min(best, box(b, x, z, m));
   return best;
 };
+
+// The surface of the hot spring, a hand below its rim.
+export const warmLevel = terraces[flats.length].y - 0.1;

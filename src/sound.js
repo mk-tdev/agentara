@@ -219,6 +219,10 @@ export function wake() {
     runner: layer("bandpass", 900, 0.6, 0.2, 0.7),
     deep: layer("lowpass", 160, 0.7, 0.3, 6),
     stew: layer("lowpass", 700, 1.4, 0.4, 0.23),
+    // Wind finding its way between the summit rocks, and a rope overhead.
+    keen: layer("bandpass", 610, 7, 0.85, 9),
+    hum: layer("lowpass", 120, 3, 0.2, 2.3),
+    gust: layer("bandpass", 520, 0.6, 0.6, 4.7),
   };
   voices = makeVoices(ctx, string);
   stage = { gain: ctx.createGain(), pan: ctx.createStereoPanner() };
@@ -239,7 +243,38 @@ export function setSound(on) {
     master.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, 0.25);
   }
 }
-const bus = () => (ear.room ? close : muffle);
+const bus = () => (ear.room === "cave" ? cavern() : ear.room ? close : muffle);
+// Everything in the cave comes back off the walls, longer than it went out.
+let hollow = null;
+function cavern() {
+  if (hollow) return hollow;
+  const n = Math.floor(ctx.sampleRate * 3.4),
+    b = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    let low = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / ctx.sampleRate;
+      low += (Math.random() * 2 - 1 - low) * (0.55 * Math.exp(-t * 0.9) + 0.05);
+      d[i] = t < 0.02 ? 0 : low * Math.exp(-t * 1.75);
+    }
+    // A few plain echoes ahead of the wash.
+    for (const [at, k] of [
+      [0.047 + c * 0.012, 0.9],
+      [0.121 + c * 0.009, 0.6],
+      [0.236 - c * 0.014, 0.4],
+    ])
+      d[Math.floor(at * ctx.sampleRate)] += k;
+  }
+  const v = ctx.createConvolver(),
+    wet = ctx.createGain();
+  v.buffer = b;
+  wet.gain.value = 0.75;
+  hollow = ctx.createGain();
+  hollow.connect(close);
+  hollow.connect(v).connect(wet).connect(close);
+  return hollow;
+}
 function burst(at, frequency, length, volume, pan = 0, q = 0.8, sharp = 0.15) {
   const src = ctx.createBufferSource(),
     f = ctx.createBiquadFilter(),
@@ -610,9 +645,194 @@ export const kinds = {
     burst(t, 420, 0.08, 0.018 * v, p, 0.7);
   },
 };
+// A bell is several notes at once, each dying away at its own pace.
+const partials = [
+  [0.5, 0.5, 1],
+  [1, 1, 0.62],
+  [1.19, 0.7, 0.5],
+  [1.5, 0.35, 0.4],
+  [2, 0.75, 0.36],
+  [2.52, 0.3, 0.22],
+  [3.01, 0.24, 0.16],
+  [4.17, 0.16, 0.09],
+];
+function ring(t, f, length, volume, pan, out, wet = 0) {
+  const p = ctx.createStereoPanner(),
+    all = ctx.createGain();
+  p.pan.value = pan;
+  all.connect(p).connect(out);
+  if (wet) {
+    const w = ctx.createGain();
+    w.gain.value = wet;
+    p.connect(w).connect(hall);
+  }
+  for (const [k, v, l] of partials) {
+    // Two nearly equal notes beat against each other, as in any real bell.
+    for (const off of [1, 1.0018]) {
+      const o = ctx.createOscillator(),
+        g = ctx.createGain();
+      o.frequency.value = f * k * off;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(volume * v * 0.5, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + length * l);
+      o.connect(g).connect(all);
+      o.start(t);
+      o.stop(t + length * l + 0.05);
+    }
+  }
+}
+// A long breath of filtered noise that swells and falls.
+function breathe(t, low, high, length, volume, pan, q = 0.5, attack = 0.2) {
+  const src = ctx.createBufferSource(),
+    f = ctx.createBiquadFilter(),
+    g = ctx.createGain(),
+    p = ctx.createStereoPanner();
+  src.buffer = noise;
+  src.loop = true;
+  f.type = "bandpass";
+  f.Q.value = q;
+  f.frequency.setValueAtTime(low, t);
+  f.frequency.linearRampToValueAtTime(high, t + length * attack);
+  f.frequency.linearRampToValueAtTime(low, t + length);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(volume, t + length * attack);
+  g.gain.setValueAtTime(volume, t + length * 0.65);
+  g.gain.linearRampToValueAtTime(0, t + length);
+  p.pan.value = pan;
+  src.connect(f).connect(g).connect(p).connect(bus());
+  src.start(t, any(0, 4), length + 0.1);
+}
+Object.assign(kinds, {
+  // St. Anne's, over the roofs and back off the mountain.
+  toll: (t, v, p) => ring(t, 233, 7.5, 0.13 * v, p, muffle, 0.9),
+  cowbell(t, v, p) {
+    const f = any(395, 560);
+    for (let i = 0, at = t; i < 1 + Math.random() * 3; i++) {
+      tone(at, f, f * 0.995, 0.5, 0.026 * v, p);
+      tone(at, f * 1.51, f * 1.5, 0.32, 0.022 * v, p);
+      tone(at, f * 2.63, f * 2.62, 0.13, 0.012 * v, p);
+      at += any(0.16, 0.5);
+    }
+  },
+  // Struck under water, it is mostly felt. It skips the muffling of the lake.
+  sunken(t, v, p) {
+    ring(t, 98, 9, 0.3 * v, p, close);
+    burst(t, 300, 0.12, 0.05 * v, p, 1.2, 0.05);
+  },
+  burner(t, v, p) {
+    breathe(t, 210, 520, 1.75, 0.55 * v, p, 0.45, 0.07);
+    breathe(t, 1500, 2600, 1.6, 0.09 * v, p, 0.4, 0.05);
+  },
+  wicker(t, v, p) {
+    for (let i = 0; i < 7; i++)
+      burst(
+        t + i * any(0.05, 0.09),
+        any(700, 1300),
+        0.035,
+        0.02 * v,
+        p,
+        4,
+        0.2,
+      );
+  },
+  clack(t, v, p) {
+    for (let i = 0; i < 6; i++) {
+      tone(t + i * 0.17, 150, 82, 0.09, 0.11 * v, p);
+      burst(t + i * 0.17, 1500, 0.03, 0.04 * v, p, 3, 0.05);
+    }
+  },
+  chain(t, v, p) {
+    burst(t, any(3400, 4200), 0.012, 0.018 * v, p, 5, 0.1);
+    burst(t + 0.05, 2500, 0.012, 0.01 * v, p, 5, 0.1);
+  },
+  bikebell(t, v, p) {
+    for (const d of [0, 0.13, 0.52, 0.65]) {
+      tone(t + d, 2093, 2090, 0.55, 0.035 * v, p);
+      tone(t + d, 2794, 2790, 0.34, 0.017 * v, p);
+      tone(t + d, 5230, 5220, 0.12, 0.007 * v, p);
+    }
+  },
+  luff(t, v, p) {
+    for (let i = 0; i < 4; i++) {
+      burst(
+        t + i * any(0.05, 0.08),
+        any(300, 620),
+        0.07,
+        0.085 * v,
+        p,
+        0.8,
+        0.12,
+      );
+      burst(t + i * 0.065, 1900, 0.03, 0.013 * v, p, 0.8, 0.1);
+    }
+  },
+  gybe(t, v, p) {
+    burst(t, 900, 0.5, 0.05 * v, p, 0.7, 0.6);
+    tone(t + 0.42, 140, 66, 0.2, 0.2 * v, p);
+    burst(t + 0.42, 420, 0.16, 0.1 * v, p, 0.9, 0.05);
+  },
+  brush(t, v, p) {
+    burst(t, any(1700, 2600), any(0.18, 0.4), 0.02 * v, p, 0.8, 0.45);
+  },
+  page(t, v, p) {
+    burst(t, 2600, 0.24, 0.036 * v, p, 0.7, 0.6);
+    burst(t + 0.2, 1500, 0.1, 0.03 * v, p, 0.8, 0.1);
+  },
+  pitch(t, v, p) {
+    for (let i = 0; i < 4; i++)
+      burst(t + i * 0.22, any(700, 1300), 0.26, 0.05 * v, p, 0.6, 0.45);
+    for (const d of [1.05, 1.32, 1.6]) {
+      tone(t + d, 420, 330, 0.05, 0.06 * v, p);
+      burst(t + d, 1500, 0.03, 0.04 * v, p, 2, 0.05);
+    }
+  },
+  simmer: (t, v, p) => bubbles(t, 5, 0.7, 170, 480, 0.026 * v, p),
+  soak(t, v, p) {
+    burst(t, 620, 0.9, 0.05 * v, p, 0.5, 0.4);
+    bubbles(t + 0.15, 9, 0.8, 260, 900, 0.035 * v, p);
+  },
+  // Otters talk all the time, in small high whistles.
+  chirp(t, v, p) {
+    for (let i = 0, at = t; i < 2 + Math.random() * 3; i++) {
+      const f = any(2100, 2900);
+      tone(at, f, f * 1.28, 0.09, 0.022 * v, p);
+      at += any(0.13, 0.24);
+    }
+  },
+  scold(t, v, p) {
+    for (let i = 0; i < 7; i++)
+      burst(t + i * 0.085, 2300 - i * 60, 0.045, 0.05 * v, p, 3.5, 0.12);
+  },
+  scratch(t, v, p) {
+    for (let i = 0; i < 9; i++)
+      burst(t + i * 0.07, any(2200, 3800), 0.03, 0.026 * v, p, 2, 0.1);
+  },
+  thump: (t, v, p) => tone(t, 115, 62, 0.09, 0.12 * v, p),
+  cork(t, v, p) {
+    burst(t, 1700, 0.1, 0.03 * v, p, 1, 0.3);
+    tone(t + 0.05, 520, 380, 0.05, 0.03 * v, p);
+  },
+});
 kinds.paved = kinds.cobble;
 // How far a sound carries, where that is not the usual 45 meters.
 const carries = {
+  toll: 1000,
+  cowbell: 190,
+  sunken: 70,
+  burner: 260,
+  wicker: 12,
+  clack: 45,
+  chain: 16,
+  bikebell: 70,
+  brush: 9,
+  page: 9,
+  pitch: 35,
+  simmer: 26,
+  soak: 30,
+  chirp: 55,
+  scold: 30,
+  scratch: 24,
+  thump: 26,
   skate: 40,
   hoof: 60,
   clop: 40,
@@ -797,6 +1017,13 @@ export function listen({
   sled = 0,
   boil = 0,
   breath = null,
+  // Cows with bells, water warm enough to steam, wind in a sail, a rope
+  // overhead, and how far above the ground you are.
+  cows = null,
+  spring = 0,
+  sail = 0,
+  rope = 0,
+  aloft = 0,
 }) {
   if (!ctx || ctx.state !== "running") return;
   const now = ctx.currentTime,
@@ -819,7 +1046,10 @@ export function listen({
     wooded = Math.min(1, Math.max(0, (-z - 40) / 60)) * (1 - land * 0.6);
   set("deep", under * 0.9);
   set("runner", Math.min(0.5, sled * 0.055));
-  set("stew", boil * 0.3);
+  set("stew", Math.max(boil * 0.3, spring * 0.13));
+  set("hum", rope * 0.4);
+  set("gust", sail * 0.34);
+  set("keen", room || under ? 0 : (land ** 2 * 0.4 + storm * 0.1) * 0.5);
   set(
     "lap",
     (breath ? 0.25 : 1) *
@@ -835,7 +1065,14 @@ export function listen({
     ) * high,
   );
   // A light breeze, more of it on the water and up high.
-  set("wind", 0.1 + land * 0.34 + (wet ? 0.05 : 0) + storm * 0.16);
+  set(
+    "wind",
+    0.1 +
+      land * 0.34 +
+      (wet ? 0.05 : 0) +
+      storm * 0.16 +
+      Math.min(0.2, aloft * 0.004),
+  );
   set("rain", room ? 0 : rain * 0.3 * (1 - land * 0.5));
   set("roof", room ? rain * 1.1 : rain * 0.12);
   set("leaves", (0.022 + wooded * 0.05) * (1 - land * 0.7) * offshore);
@@ -932,6 +1169,38 @@ export function listen({
     if (due.owl && dark > 0.6 && !room)
       call("owl", 0.13 * offshore, Math.random() * 1.6 - 0.8, 130);
     due.owl = now + 22 + Math.random() * 45;
+  }
+  // The hour, from the church, except when it would wake people.
+  const hour = Math.floor(minute / 60);
+  if (due.hour == null || (hour !== due.hour && minute % 60 > 3))
+    due.hour = hour;
+  if (hour !== due.hour) {
+    due.hour = hour;
+    if (hour >= 7 && hour <= 22) {
+      const n = hour % 12 || 12,
+        d = distance([x, z], spots.church),
+        v =
+          near(Math.max(0, d - 12), carries.toll) *
+          (room ? 0.4 : 1) *
+          (under ? 0.15 : 1);
+      if (v > 0.015) {
+        for (let i = 0; i < n; i++)
+          kinds.toll(now + 0.1 + i * 2.35, v, room ? 0 : side(spots.church));
+        played.toll = (played.toll || 0) + n;
+      }
+    }
+  }
+  if (now > (due.cow || 0)) {
+    if (
+      due.cow &&
+      cows?.length &&
+      !room &&
+      !under &&
+      minute > 330 &&
+      minute < 1290
+    )
+      cue("cowbell", ...pick(cows));
+    due.cow = now + 1.6 + Math.random() * 5;
   }
   if (now > due.growl) {
     const d = beast ? distance([x, z], beast) : 999;

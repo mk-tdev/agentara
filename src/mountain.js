@@ -1,7 +1,7 @@
 // Everything built above the forest: the hut, the summit, signs and railings.
 import * as T from "three";
 import { Kit, prism } from "./kit.js";
-import { roads, hut, hutTable, summitCross, stream } from "./town.js";
+import { roads, hut, hutTable, summitCross, stream, boards } from "./town.js";
 import { height, streamLevel } from "./terrain.js";
 import { spots } from "./map.js";
 import { checkpoints, elevation } from "./hikes.js";
@@ -85,12 +85,19 @@ export function makeMountain(scene, materials) {
       a,
     });
   }
+  for (const [title, note, x, z, a] of boards) {
+    on(x, z, a);
+    kit.pole("beam", 0.065, 2.4, 0, 1.0, -0.09, wood);
+    kit.box("trim", 1.31, 0.47, 0.05, 0, 1.9, 0, yellow);
+    signs.push({ title, note, x, y: height(x, z) + 1.9, z, a });
+  }
   lettering(scene, signs);
   // Painted stakes to follow in fog and snow.
   for (const [key, gap] of [
     ["trail", 46],
     ["falls", 44],
     ["link", 28],
+    ["spring", 16],
   ]) {
     const { line, width } = roads[key];
     for (let i = 14; i < line.length - 8; i += gap) {

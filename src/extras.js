@@ -654,7 +654,11 @@ export function makeExtras(scene, materials) {
           s.scale.setScalar(0.5 + k * 2.4);
           s.material.opacity = (0.08 + burst * 0.36) * Math.sin(k * PI);
         }
-      if (room?.wall) room.wall(catches, photos);
+      if (room?.wall)
+        room.wall(catches, [
+          ...photos.filter((p) => p.painting),
+          ...photos.filter((p) => !p.painting),
+        ]);
       room?.dough?.(bake, dt);
     },
   };

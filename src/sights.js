@@ -25,6 +25,11 @@ export const sights = [
   ["dog", "Biscuit", "The Hubers’ beagle."],
   ["cow", "Cows at pasture", "East of town, chewing."],
   ["leap", "A leaping trout", "Patience, at sunset."],
+  ["squirrel", "Red squirrel", "In the park. It keeps a tree between you."],
+  ["rabbit", "Rabbits", "In the long grass, early and late."],
+  ["fox", "A fox", "After dark, along the edge of town. Stand still."],
+  ["owl", "Tawny owl", "On a dead tree beside the summit trail."],
+  ["otter", "The otters", "Off the swimming pier, or beside you as you dive."],
 ]
   .map(([key, name, hint]) => ({ key, name, hint, kind: "animal" }))
   .concat(
@@ -63,6 +68,13 @@ export const sights = [
       ["lights", "Winter lights", "The linden, after dark in the cold months."],
       ["snowman", "A snowman", "Somebody has to build it first."],
       ["concert", "The band", "Friday evening at the bandstand."],
+      ["aurora", "Northern lights", "Clear winter nights. Face the peak."],
+      [
+        "cloudsea",
+        "A sea of clouds",
+        "Be near the summit before breakfast, some mornings.",
+      ],
+      ["bell", "The sunken bell", "On the lake bed, beyond the swimming pier."],
     ].map(([key, name, hint]) => ({ key, name, hint, kind: "moment" })),
   );
 export const sightKeys = new Set(sights.map((q) => q.key));

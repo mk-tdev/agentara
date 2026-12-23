@@ -27,6 +27,10 @@ import {
   spur,
   hammock,
   warnings,
+  boards,
+  pool,
+  cable,
+  bikeRack,
   telescope,
   isle,
   trestles,
@@ -93,6 +97,12 @@ rect(...porch.bench.slice(0, 2), 1.7, 0.5, 0, 0.15);
 rect(...porch.stove, 0.6, 0.6, 0, 0.15);
 rect(...rail, 3.4, 0.2, 0, 0.2);
 disc(bonfire.x, bonfire.z, bonfire.r);
+disc(pool.x, pool.z, pool.r + 0.35);
+const uphill = Math.atan2(
+  cable.to[0] - cable.from[0],
+  cable.to[1] - cable.from[1],
+);
+for (const [x, z] of [cable.from, cable.to]) rect(x, z, 6.8, 5, uphill, 0.2);
 rect(longTable.x, longTable.z, longTable.w, 2, 0, 0.1);
 rect(...isle.bench.slice(0, 2), 1.7, 0.55, isle.bench[2], 0.2);
 for (const [kind, x, z, s] of trees)
@@ -108,6 +118,7 @@ for (const [x, z, a] of logs) rect(x, z, 1.5, 0.42, a, 0.2);
 // The warning sign, and a rope from it down to the water.
 disc(...cove.sign, 0.3);
 for (const [, x, z] of warnings) disc(x, z, 0.3);
+for (const [, , x, z] of boards) disc(x, z, 0.25);
 rect(cove.sign[0], cove.sign[1] + 2.2, 0.1, 4.4);
 rect(hut.x, hut.z, hut.w, hut.d, hut.a);
 rect(...hutTable, 2.7, 1.9);
@@ -405,7 +416,7 @@ const afoot = navigation(ground_, 1, undefined, surface);
 
 // Trails climb by switchbacks, so a grid search would wander all over the
 // mountain before finding the way up. Hikers follow the trails themselves.
-const paths = ["trail", "falls", "link"].map((k) => roads[k].line),
+const paths = ["trail", "falls", "link", "spring"].map((k) => roads[k].line),
   posts = paths.flatMap((line) =>
     line.map((p, i) => ({ p, next: [], end: i === 0 })),
   );

@@ -3,7 +3,7 @@
 import * as T from "three";
 import { Kit } from "./kit.js";
 import { loft } from "./craft.js";
-import { wreck, shore } from "./town.js";
+import { wreck, shore, sunkenBell } from "./town.js";
 import { height } from "./terrain.js";
 import { random } from "./nature.js";
 import { paint } from "./assets.js";
@@ -102,6 +102,76 @@ void main(){
   old.position.set(wx, height(wx, wz) - 0.06, wz);
   old.rotation.set(0.07, wa, 0.2, "YXZ");
   all.add(old);
+  // ------------------------------------------------------ the second bell
+  const [bx, bz] = sunkenBell,
+    bronze = new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.55,
+      metalness: 0.45,
+      side: T.DoubleSide,
+    }),
+    cup = new T.LatheGeometry(
+      [
+        [0.02, 0.78],
+        [0.2, 0.77],
+        [0.29, 0.7],
+        [0.32, 0.56],
+        [0.345, 0.38],
+        [0.4, 0.2],
+        [0.5, 0.05],
+        [0.545, 0],
+        [0.5, -0.005],
+        [0.43, 0.1],
+        [0.33, 0.3],
+        [0.28, 0.6],
+        [0.02, 0.7],
+      ].map((p) => new T.Vector2(...p)),
+      56,
+    ),
+    green = [],
+    bell = new T.Group(),
+    yoke = new Kit();
+  for (let i = 0; i < cup.attributes.position.count; i++) {
+    const x = cup.attributes.position.getX(i),
+      y = cup.attributes.position.getY(i),
+      z = cup.attributes.position.getZ(i),
+      n =
+        Math.sin(x * 13 + y * 7) * Math.sin(z * 11 - y * 9) +
+        Math.sin(y * 31 + x * 5) * 0.4,
+      band = Math.abs(y - 0.16) < 0.014 || Math.abs(y - 0.6) < 0.012;
+    c.setRGB(0.2, 0.14, 0.05).lerp(
+      new T.Color(0.09, 0.25, 0.19),
+      T.MathUtils.clamp(0.62 + n * 0.5, 0, 1),
+    );
+    if (band) c.multiplyScalar(1.7);
+    green.push(c.r, c.g, c.b);
+  }
+  cup.setAttribute("color", new T.Float32BufferAttribute(green, 3));
+  bell.add(new T.Mesh(cup, bronze));
+  yoke.place(0, 0, 0);
+  yoke.box("beam", 0.92, 0.15, 0.17, 0, 0.9, 0, 0x5c5a40);
+  yoke.box("metal", 0.05, 0.24, 0.2, 0.13, 0.85, 0, 0x3b4238);
+  yoke.box("metal", 0.05, 0.24, 0.2, -0.13, 0.85, 0, 0x3b4238);
+  bell.add(yoke.build(materials, false));
+  bell.scale.setScalar(1.25);
+  bell.position.set(bx, height(bx, bz) - 0.1, bz);
+  bell.rotation.set(0.32, 0.7, 0.42, "YXZ");
+  all.add(bell);
+  // When it is rung, a ring of silt lifts away from it.
+  const wave = new T.Mesh(
+    new T.RingGeometry(0.75, 1, 48, 1).rotateX(-PI / 2),
+    new T.MeshBasicMaterial({
+      color: 0x9ec4b8,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: T.DoubleSide,
+      fog: true,
+    }),
+  );
+  wave.position.set(bx, height(bx, bz) + 0.2, bz);
+  all.add(wave);
+  let rung = 9;
   // ------------------------------------------------------------ stones
   const stones = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 2),
@@ -186,6 +256,11 @@ void main(){
     out = 0;
   return {
     life,
+    bell: [bx, height(bx, bz) + 0.5, bz],
+    ring() {
+      rung = 0;
+      cue("sunken", bx, bz);
+    },
     wreck: [wx, height(wx, wz) + 0.4, wz],
     get on() {
       return all.visible;
@@ -210,6 +285,12 @@ void main(){
       lid.position.set(camera.position.x, 0.02, camera.position.z);
       const e = camera.position;
       life.update(t, dt, swimmer);
+      rung += dt;
+      const swing = Math.exp(-rung * 0.5) * Math.sin(rung * 3.6) * 0.075;
+      bell.rotation.z = 0.42 + swing;
+      wave.visible = rung < 5;
+      wave.scale.setScalar(1 + rung * 2.1);
+      wave.material.opacity = 0.3 * Math.max(0, 1 - rung / 5) ** 2;
       for (const m of shafts) {
         const u = m.userData,
           wrap = (a, b) => b + ((((a - b + 10) % 20) + 20) % 20) - 10;

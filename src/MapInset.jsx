@@ -12,6 +12,8 @@ import {
   plaza,
   hut,
   cabins,
+  cable,
+  pool,
   footpath,
   spur,
 } from "./town.js";
@@ -128,6 +130,23 @@ const Plan = memo(() => (
         strokeWidth={p.w}
       />
     ))}
+    <path
+      d={path([cable.from, cable.to])}
+      stroke="#1d2a30"
+      strokeWidth="1"
+      opacity=".65"
+    />
+    {[cable.from, cable.to].map(([x, z]) => (
+      <rect key={z} x={x - 3} y={z - 3} width="6" height="6" fill="#1d2a30" />
+    ))}
+    <circle
+      cx={pool.x}
+      cy={pool.z}
+      r="4"
+      fill="#7fb3c2"
+      stroke="#1d2a30"
+      strokeWidth="1"
+    />
     {checkpoints.map((k) => (
       <path
         key={k}

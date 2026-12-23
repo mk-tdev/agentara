@@ -31,7 +31,7 @@ Added together, from the list of ideas after the campfire and the boats:
 - **Hammock and sauna:** warm up, then jump in the cold lake
 - **Your own cabin:** a bed, your best catch and your latest photos on the wall
 - **Wildlife:** deer in the forest clearings, a heron in the shallows, an eagle over the summit
-- **Camera and album:** 30 sights to find
+- **Camera and album:** 38 sights to find
 - **The island:** only reachable over the water
 - **Weekly events:** Saturday market, Sunday boat race, Wednesday lantern night
 - **Seasons:** spring, summer, autumn and winter, a week each, with snow and a frozen lake edge
@@ -52,12 +52,27 @@ Added after that, from the second list of ideas:
 - **Clothes for the occasion:** coats in winter, rain jackets, wetsuits for the lake, robes in the sauna
 - **Your own character:** eight to choose from, and a say in what you wear
 
-Added most recently:
+Added next:
 
 - **Scuba diving:** a tank, fins and bubbles, and a lake bed with water plants, mossy rocks, sunken logs, crayfish, a wreck and seven kinds of fish
 - **Bears and more deer:** three brown bears in the forest, which sleep through the winter, and two herds of deer that graze by day. Bears notice you, huff, and walk away. Nobody gets hurt
 - **Warning signs:** bears, deer, falling rocks, steep drops, deep water and thin ice, along the trail and by the lake
 - **A better hammock:** the cloth sags around you, and you rock together
+
+Added most recently:
+
+- **A living soundscape:** church bells on the hour, cowbells, echoes in the cave, wind that rises as you climb
+- **Hot spring:** a steaming pool on a ledge in the woods, where time slows down
+- **Camping:** pitch a tent, fall asleep to crickets, wake to the sunrise
+- **Hot air balloon:** over the lake and back to its meadow
+- **Painting:** an easel you can set up anywhere, and watercolors for the cabin wall
+- **Stargazing:** nine real constellations to trace, lying on your back
+- **Reading:** six short books from the library
+- **Smaller life:** squirrels, rabbits, butterflies, a fox, an owl, and a family of otters that swims with you
+- **Bigger skies:** northern lights in winter, and a sea of clouds below the summit
+- **Deeper diving:** night dives with a torch, and a sunken bell
+- **Getting around:** a cable car to the hut, a bicycle, and a sailboat that follows the real wind
+- **A clearer trail:** branches fade when they come between you and the camera
 
 ### Ideas
 

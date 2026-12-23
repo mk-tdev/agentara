@@ -72,26 +72,6 @@ void main()`,
   };
   sky.layers.enable(1);
   scene.add(sky);
-  const stars = new T.Points(
-    new T.BufferGeometry(),
-    new T.PointsMaterial({
-      size: 1.7,
-      sizeAttenuation: false,
-      transparent: true,
-      fog: false,
-      depthWrite: false,
-      color: 0xdfe8ff,
-    }),
-  );
-  const pos = [];
-  for (let i = 0; i < 1500; i++) {
-    const a = i * 2.39996,
-      y = 0.05 + 0.95 * ((i * 0.618034) % 1),
-      r = Math.sqrt(1 - y * y);
-    pos.push(1800 * r * Math.cos(a), 1800 * y, 1800 * r * Math.sin(a));
-  }
-  stars.geometry.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-  scene.add(stars);
   const sun = new T.DirectionalLight(0xffffff, 3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
@@ -161,9 +141,6 @@ void main()`,
       }
       u.time.value = clock * 0.5;
       dusk.value = state.night;
-      const open = 1 - smooth(0.45, 0.9, air.now.cloud);
-      stars.material.opacity = state.night ** 2 * open;
-      stars.visible = state.night * open > 0.02;
       const j = keys.findIndex((k) => k[0] > m),
         p = keys[j - 1],
         q = keys[j],
@@ -171,6 +148,8 @@ void main()`,
       blend(scene.fog.color, p[1], q[1], t);
       blend(fill.color, p[2], q[2], t);
       blend(fill.groundColor, p[3], q[3], t);
+      // Between moonlight and sunlight the whole sky glows.
+      const glow = Math.exp(-(((up - 0.07) / 0.11) ** 2));
       const w = air.now,
         gloom = smooth(0.5, 1, w.cloud),
         fog = scene.fog.color,
@@ -195,7 +174,8 @@ void main()`,
       fill.intensity =
         (p[4] + (q[4] - p[4]) * t) *
           (0.4 + 0.7 * state.night) *
-          (1 + 1.5 * gloom * (1 - state.night)) +
+          (1 + 1.5 * gloom * (1 - state.night)) *
+          (1 + 1.5 * glow) +
         air.flash * 1.1;
       // After dark the same light becomes the moon.
       if (up > 0.02) {
@@ -249,7 +229,7 @@ void main()`,
         state.env = env.texture;
         scene.environment = env.texture;
       }
-      scene.environmentIntensity = 0.3 * (1 - 0.3 * gloom);
+      scene.environmentIntensity = 0.3 * (1 - 0.3 * gloom) * (1 + 1.3 * glow);
     },
   };
 }

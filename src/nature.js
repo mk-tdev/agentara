@@ -36,6 +36,10 @@ import {
   rail,
   porch,
   rows,
+  pool,
+  field,
+  cable,
+  bikeRack,
 } from "./town.js";
 import {
   height,
@@ -45,6 +49,7 @@ import {
   streamAt,
   fbm,
   smooth,
+  openLater,
 } from "./terrain.js";
 // The mountain is planted separately, so the town below never changes.
 const north = foothill;
@@ -260,6 +265,19 @@ const sites = [
   [porch.bench[0], porch.bench[1], 2.4],
   [rows.x - 2.5, rows.z + 2, 4],
   [rows.x + 2.5, rows.z + 2, 4],
+  [pool.x, pool.z, 8],
+  [pool.x + 5, pool.z + 7, 6],
+  ...roads.spring.line.map(([x, z]) => [x, z, 2]),
+  [field.x, field.z, 11],
+  [bikeRack[0], bikeRack[1], 2],
+  [...cable.from, 7],
+  [...cable.to, 6],
+  // The cabins need a lane through the lower woods.
+  ...Array.from({ length: 34 }, (_, i) => [
+    cable.from[0] + ((cable.to[0] - cable.from[0]) * i) / 100,
+    cable.from[1] + ((cable.to[1] - cable.from[1]) * i) / 100,
+    i < 12 ? 5.2 : 3.6,
+  ]),
 ];
 for (const list of [trees, boulders])
   for (let i = list.length - 1; i >= 0; i--) {
@@ -274,6 +292,7 @@ for (const list of [trees, boulders])
     )
       list.splice(i, 1);
   }
+openLater();
 // The island has one old oak and a few birches.
 for (const [kind, u, v, s] of [
   ["oak", 1.8, -1.6, 1.15],

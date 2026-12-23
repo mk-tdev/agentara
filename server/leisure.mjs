@@ -45,6 +45,30 @@ import {
   shapes,
   looks,
 } from "../src/delights.js";
+import {
+  balloonAt,
+  bellNear,
+  bikeNear,
+  byBalloon,
+  cabinAt,
+  cabinHere,
+  canGaze,
+  canPaint,
+  cruise,
+  driftLength,
+  flyable,
+  gazing,
+  grounded,
+  landable,
+  painting,
+  rack,
+  soaking,
+  tentNear,
+  tentSpot,
+} from "../src/wonders.js";
+import { titles } from "../src/library.js";
+import { constellations } from "../src/stars.js";
+import { height } from "../src/terrain.js";
 import { rink } from "../src/town.js";
 import { onRink } from "../src/map.js";
 import {
@@ -67,8 +91,19 @@ export function leisure(s, stop, log) {
   s.race = null;
   s.warm = 0;
   s.tea = s.sled = s.playing = s.bake = null;
-  s.riding = false;
+  s.riding = s.biking = false;
   s.horse ??= { ...stable };
+  s.bike ??= { ...rack };
+  s.balloon = { ...grounded };
+  s.lift ??= 0;
+  s.cabin = s.easel = null;
+  s.reading = false;
+  if (["balloon", "cable"].includes(me.room))
+    Object.assign(me, {
+      room: null,
+      pos: spots[me.room === "cable" ? "cablecar" : "balloon"].slice(0, 2),
+      pose: null,
+    });
   s.picked ??= {};
   s.pressed ??= {};
   s.snowmen ??= [];
@@ -134,6 +169,32 @@ export function leisure(s, stop, log) {
       }
     }
   }
+  function park() {
+    if (!s.biking) return;
+    s.biking = false;
+    s.bike = { x: me.pos[0], z: me.pos[1], a: me.angle, idle: s.time };
+    for (const t of [1, -1, 2, 0]) {
+      const a = me.angle + (t * Math.PI) / 2,
+        c = [me.pos[0] + Math.sin(a) * 0.85, me.pos[1] + Math.cos(a) * 0.85];
+      if (dry(c)) {
+        me.pos = c;
+        break;
+      }
+    }
+  }
+  // Out of the basket or the cabin, onto the nearest clear ground.
+  function alight(near) {
+    let spot = null;
+    for (let r = 1.6; r < 9 && !spot; r += 0.5)
+      for (let i = 0; i < 16 && !spot; i++) {
+        const c = [
+          near[0] + Math.sin(i * 0.393) * r,
+          near[1] + Math.cos(i * 0.393) * r,
+        ];
+        if (dry(c)) spot = c;
+      }
+    step(null, spot || near);
+  }
   const byFire = () => me.target === "campfire" && !!me.at && !me.room;
   // Paddlers count from the bell, on the town clock.
   const raceClock = () => (s.time % 1440) - 900;
@@ -165,6 +226,118 @@ export function leisure(s, stop, log) {
       s.rode = dayOf(s.time);
     },
     dismount,
+    cycle() {
+      if (!bikeNear(s, me)) return;
+      const { x, z, a } = s.bike;
+      stop();
+      s.biking = true;
+      me.pos = [x, z];
+      me.angle = a;
+    },
+    park,
+    balloon() {
+      if (!byBalloon(s, me) || me.at || !flyable(s.time, s.sky)) return;
+      const { x, z, d } = balloonAt(s);
+      step("balloon", [x, z]);
+      s.balloon = {
+        d: d > driftLength - 4 ? 0 : d,
+        y: height(x, z),
+        heat: 0.3,
+        state: "fly",
+      };
+      log(s, visitorId, "Went up in the balloon");
+    },
+    burn() {
+      if (me.room !== "balloon") return;
+      s.balloon.heat = Math.min(1, s.balloon.heat + 0.16);
+      if (s.balloon.state === "land") s.balloon.state = "fly";
+    },
+    descend() {
+      const b = balloonAt(s);
+      if (me.room === "balloon" && landable([b.x, b.z]))
+        s.balloon.state = "land";
+    },
+    cable() {
+      const c = cabinHere(s, me);
+      if (!c || c.cabin == null || me.at) return;
+      const { x, z } = cabinAt(s.lift, c.cabin);
+      step("cable", [x, z]);
+      me.pose = "sit";
+      s.cabin = c.cabin;
+    },
+    camp() {
+      const at = tentSpot(s, me);
+      if (!at) return;
+      s.tent = { x: at[0], z: at[1], a: at[2] };
+      log(s, visitorId, "Pitched the tent");
+    },
+    strike() {
+      if (tentNear(s, me)) s.tent = null;
+    },
+    crawl() {
+      if (!tentNear(s, me)) return;
+      const { x, z, a } = s.tent;
+      stop();
+      Object.assign(me, {
+        at: [x, z, height(x, z) + 0.12],
+        pose: "sleep",
+        angle: a,
+        target: "tent",
+      });
+    },
+    gaze() {
+      if (!canGaze(s, me)) return;
+      const at = me.pos.slice(),
+        angle = me.angle;
+      stop();
+      Object.assign(me, {
+        at: [...at, height(...at) + 0.05],
+        pose: "sleep",
+        angle,
+        target: "stars",
+      });
+      if (s.gazed !== dayOf(s.time)) log(s, visitorId, "Lay under the stars");
+      s.gazed = dayOf(s.time);
+    },
+    easel({ angle }) {
+      if (Number.isFinite(angle)) me.angle = angle;
+      if (!canPaint(s, me)) return;
+      stop();
+      s.easel = {
+        x: me.pos[0] + Math.sin(me.angle) * 0.86,
+        z: me.pos[1] + Math.cos(me.angle) * 0.86,
+        a: me.angle + Math.PI,
+        from: me.pos.slice(),
+        t: 0,
+        id: Date.now(),
+      };
+    },
+    pack() {
+      s.easel = null;
+    },
+    borrow({ book }) {
+      if (me.room !== "library" || !(book === null || book in titles)) return;
+      if (book && s.book !== book)
+        log(s, visitorId, `Borrowed “${titles[book]}” from the library`);
+      s.book = book;
+    },
+    read() {
+      if (s.book && me.at) s.reading = true;
+    },
+    shut() {
+      s.reading = false;
+    },
+    trace({ key }) {
+      if (!gazing(me) || !(key in constellations)) return;
+      s.traced ??= {};
+      if (s.traced[key] == null) {
+        s.traced[key] = s.time;
+        log(s, visitorId, `Found ${constellations[key].name} in the night sky`);
+      }
+    },
+    toll() {
+      if (bellNear(me)) s.tolls = (s.tolls || 0) + 1;
+    },
     forage() {
       const p = forageNear(s, me);
       if (!p) return;
@@ -519,12 +692,28 @@ export function leisure(s, stop, log) {
         ["sit", "launch", "board", "wade", "dive", "cast"].includes(data.action)
       )
         dismount();
+      if (
+        s.biking &&
+        [
+          "sit",
+          "launch",
+          "board",
+          "wade",
+          "dive",
+          "cast",
+          "mount",
+          "balloon",
+          "cable",
+        ].includes(data.action)
+      )
+        park();
       actions[data.action]?.(data);
     },
     dismount,
+    park,
     // A cup of tea on the porch makes the whole valley take its time.
     get ease() {
-      return s.tea?.t > kettle && onPorch(me) ? 0.35 : 1;
+      return (s.tea?.t > kettle && onPorch(me)) || soaking(me) ? 0.35 : 1;
     },
     // Somebody to go rowing with, and where the two of you should meet.
     outing(i) {
@@ -564,8 +753,10 @@ export function leisure(s, stop, log) {
     clear() {
       s.toast = s.fishing = s.tea = s.sled = s.playing = s.bake = null;
       s.lanterns = [];
-      s.riding = false;
+      s.riding = s.biking = s.reading = false;
+      s.easel = null;
       s.horse = { ...stable };
+      s.bike = { ...rack };
     },
     // Boats left on some far beach find their way home after a while.
     tick(dt) {
@@ -579,6 +770,83 @@ export function leisure(s, stop, log) {
       if (me.room === "sauna")
         s.warm = Math.min(1, s.warm + (dt / 30) * (me.at ? 1.6 : 1));
       else s.warm = Math.max(0, s.warm - dt / 120);
+      // The cabins go round all day, whether anyone is in them or not.
+      s.lift = (s.lift + dt) % 1e6;
+      if (me.room === "cable") {
+        const c = cabinAt(s.lift, s.cabin ?? 0);
+        me.pos = [c.x, c.z];
+        me.pose = "sit";
+        if (c.arrived || !s.inside) {
+          const end = c.u > 0.5 ? "cabletop" : "cablecar";
+          s.cabin = null;
+          alight(spots[end]);
+          log(
+            s,
+            visitorId,
+            end === "cabletop"
+              ? "Rode the cable car up to the hut"
+              : "Rode the cable car down to town",
+          );
+        }
+      }
+      const fly = s.balloon;
+      if (fly.state === "fly" || fly.state === "land") {
+        const { x, z } = balloonAt(s),
+          floor = height(x, z);
+        fly.heat += (0.16 - fly.heat) * (1 - Math.exp(-dt / 22));
+        if (fly.state === "fly") {
+          fly.d += dt * 3.1 * Math.min(1, Math.max(0.12, (fly.y - floor) / 24));
+          const up = cruise([x, z], fly.heat) - fly.y;
+          fly.y += Math.max(-1.6, Math.min(2.9, up * 0.22)) * dt;
+          if (fly.d >= driftLength - 5) {
+            fly.d = driftLength - 5;
+            fly.state = "land";
+          }
+        } else {
+          fly.y -= Math.min(2.4, 0.5 + (fly.y - floor) * 0.12) * dt;
+          if (fly.y <= floor + 0.02) {
+            Object.assign(fly, { y: floor, state: "rest", heat: 0 });
+            if (me.room === "balloon") {
+              alight([x, z]);
+              log(s, visitorId, "Came down in the balloon");
+            }
+            fly.idle = s.time;
+          }
+        }
+        if (me.room === "balloon") me.pos = [x, z];
+        else if (!s.inside && fly.state !== "rest") fly.state = "land";
+      } else if (
+        fly.d &&
+        distance(me.pos, [balloonAt(s).x, balloonAt(s).z]) > 70
+      )
+        s.balloon = { ...grounded };
+      if (s.biking && (me.room || !s.inside)) park();
+      if (s.biking)
+        Object.assign(s.bike, {
+          x: me.pos[0],
+          z: me.pos[1],
+          a: me.angle,
+          idle: null,
+        });
+      else if (
+        s.bike.idle != null &&
+        s.time - s.bike.idle > 60 &&
+        distance(me.pos, [s.bike.x, s.bike.z]) > 60
+      )
+        s.bike = { ...rack };
+      if (s.reading && !me.at) s.reading = false;
+      if (s.easel) {
+        if (me.room || me.at || distance(me.pos, s.easel.from) > 0.35)
+          s.easel = null;
+        else {
+          const before = s.easel.t;
+          s.easel.t += dt;
+          if (before < painting && s.easel.t >= painting) {
+            s.painted = (s.painted || 0) + 1;
+            log(s, visitorId, "Finished a watercolor of the valley");
+          }
+        }
+      }
       if (s.riding && (me.room || !s.inside)) dismount();
       if (s.riding)
         Object.assign(s.horse, {

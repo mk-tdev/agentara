@@ -103,6 +103,13 @@ function motion() {
       tea: s.tea,
       playing: s.playing,
       bake: s.bake,
+      biking: s.biking,
+      bike: s.bike,
+      balloon: s.balloon,
+      lift: s.lift,
+      cabin: s.cabin,
+      easel: s.easel,
+      reading: s.reading,
 
       passenger: s.passenger,
       trip: s.people[visitorId].trip,

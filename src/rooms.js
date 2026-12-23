@@ -415,10 +415,13 @@ const offstage = {
   lake: "dock",
   swim: "beach",
   race: "dock",
+  balloon: "balloon",
+  cable: "cablecar",
 };
 // Out in the water, `pos` is an ordinary place on the map.
-const wet = new Set(["lake", "swim", "race"]);
-export const adrift = (p) => ["lake", "ferry", "swim"].includes(p?.room);
+const wet = new Set(["lake", "swim", "race", "balloon", "cable"]);
+export const adrift = (p) =>
+  ["lake", "ferry", "swim", "balloon", "cable"].includes(p?.room);
 // Decks and open water have their own idea of where you can be.
 const open = { ferry: onDeck, lake: afloat, swim: swimmable };
 export const indoors = (p) =>

@@ -128,6 +128,44 @@ export function describe(t, over) {
   return w.cloud > 0.3 ? "A few clouds" : "Clear";
 }
 
+// Which way the wind blows, as the direction it is heading, and how hard, 0–1.
+// It backs and veers slowly, and freshens in the afternoon.
+export function windAt(t) {
+  const h = t / 60,
+    noon = Math.max(0, Math.sin((((t % 1440) - 480) / 840) * Math.PI));
+  return {
+    a: 0.9 + Math.sin(h * 0.21) * 1.1 + Math.sin(h * 0.083 + 2) * 0.9,
+    k: 0.42 + 0.3 * noon + 0.14 * Math.sin(h * 0.9) + 0.08 * Math.sin(h * 2.3),
+  };
+}
+
+// Green light over the peak, on about half of the clear winter nights.
+export function auroraAt(t, over) {
+  // A night belongs to the evening it began.
+  const night = dayOf(t - 720),
+    m = (((t - 720) % 1440) + 1440) % 1440,
+    asked = over?.season === "winter" && over?.weather === "clear";
+  if (!asked && chance(night, 21) > 0.55) return 0;
+  return (
+    seasonAt(t, over).winter *
+    ease(500, 580, m) *
+    (1 - ease(870, 960, m)) *
+    (asked ? 1 : 0.6 + 0.4 * chance(night, 22))
+  );
+}
+// Cloud fills the valley below the summit on some mornings: after a clear,
+// still night, and always when mist has been asked for.
+export function cloudSeaAt(t, over) {
+  const m = ((t % 1440) + 1440) % 1440,
+    asked = over?.weather === "mist";
+  if (!asked && (over?.weather || chance(dayOf(t), 23) > 0.45)) return 0;
+  return (
+    ease(255, 320, m) *
+    (1 - ease(asked ? 620 : 540, asked ? 720 : 640, m)) *
+    (1 - Math.min(1, weatherAt(t, over).rain * 4))
+  );
+}
+
 // What is on, and when, every week.
 export const events = [
   {

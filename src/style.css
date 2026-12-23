@@ -1130,3 +1130,104 @@ select {
     display: none;
   }
 }
+
+/* Books and stars */
+.shelf {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.shelf li {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid #1d2a3022;
+}
+.shelf i {
+  width: 12px;
+  height: 46px;
+  border-radius: 2px;
+}
+.shelf small {
+  display: block;
+}
+.reader {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 20px));
+  display: grid;
+  gap: 10px;
+}
+.reader .leaf {
+  min-height: 190px;
+  max-height: 46dvh;
+  overflow: auto;
+  padding: 24px 28px 20px;
+  background: #f8f2e2;
+  color: #2a241c;
+  border-left: 10px solid;
+  border-radius: 3px;
+  box-shadow: var(--shadow);
+  font-size: 18px;
+  line-height: 1.6;
+}
+.reader .leaf p {
+  margin: 0 0 0.8em;
+  max-width: 60ch;
+}
+.reader .leaf header {
+  display: block;
+  margin-bottom: 14px;
+}
+.reader .end {
+  text-align: center;
+  padding-top: 50px;
+}
+.reader footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.reader footer span {
+  flex: 1;
+  text-align: center;
+  color: var(--paper);
+  text-shadow: 0 1px 4px #000a;
+  font-variant-numeric: tabular-nums;
+}
+.reader button {
+  min-height: 46px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.reader button.way {
+  background: var(--way);
+}
+.finder.stars small {
+  color: var(--paper);
+  text-shadow: 0 1px 4px #000;
+}
+body:has(.stars) :is(.top, .corner, #labels, .view .eye),
+body:has(.shelf) .prompt,
+body:has(.reader) .prompt {
+  display: none;
+}
+@media (max-width: 760px) {
+  .reader footer button:last-child {
+    display: none;
+  }
+  .reader .leaf {
+    padding: 18px 20px 14px;
+    font-size: 17px;
+  }
+}
+
+/* An open book keeps the bottom of the screen; messages go to the top. */
+body:has(.reader, .finder.stars) .toast {
+  bottom: auto;
+  top: 72px;
+}

@@ -118,6 +118,8 @@ export const roads = {
   ]),
   falls: way("Falls Path", "dirt", 1.6, paths.falls),
   link: way("Falls Traverse", "dirt", 1.5, paths.link),
+  // `later` ways were laid after the woods were planted.
+  spring: { ...way("Spring Path", "dirt", 1.3, paths.spring), later: true },
   farm: way("Pasture Track", "dirt", 2.8, [
     [106, 10],
     [118, 0],
@@ -448,7 +450,48 @@ export const laterSpots = {
   rink: [rink.x, shore(rink.x) - 1.2, "the skating cove"],
   sledding: [sledRun.from[0], sledRun.from[1] - 1, "the sled run"],
   cave: [50, -223.4, "the cave behind the falls"],
+  spring: [28.7, -177.4, "the hot spring"],
+  balloon: [115.6, 22.9, "the balloon meadow"],
+  cablecar: [28.4, -63.6, "the cable car"],
+  cabletop: [4.6, -338.4, "the top of the cable car"],
 };
+// Warm water comes up here all year, on a ledge above the woods.
+export const pool = { x: 33, z: -178.5, r: 3.1 };
+// The balloon's meadow, the cable car's two ends, and the bicycle's rack.
+export const field = { x: 119, z: 22 };
+export const cable = { from: [32, -66], to: [-0.4, -335.4], over: 0.92 };
+// Yellow boards for the newer places: title, line below, and where they stand.
+export const boards = [
+  ["Hot Spring", "A short walk along the hill", 6.7, -172.9, 0.35],
+  ["Cable Car", "Up to Heron Hut", 26.4, -61.4, 0.5],
+  ["Cable Car", "Down to the town", 5.4, -340.5, 0.9],
+  ["Balloon Meadow", "By day, in dry weather", 113.5, 23.7, -0.6],
+];
+// Both stations stand on ground dug level for them.
+export const platforms = [cable.from, cable.to].map(([x, z]) => ({
+  x,
+  z,
+  w: 7.6,
+  d: 6,
+  lift: 0,
+  fade: 3,
+}));
+export const bikeRack = [-26, shore(-26) - 10.6, 1.2];
+// An old bell on the bottom of the lake.
+export const sunkenBell = [-100, shore(-100) + 27];
+// A dead tree the owl likes, three places rabbits live, and the otters' water.
+export const snag = {
+  x: -29,
+  z: -95,
+  a: 1.2,
+  perch: (height) => [-28.2, height(-29, -95) + 3.05, -94.76],
+};
+export const warrens = [
+  [96, 14],
+  [-66, -70],
+];
+export const holt = [-96, shore(-96) + 11];
+export const ledge = { x: 32.6, z: -178.5, w: 11, d: 9.5, lift: 0, fade: 6 };
 export const pasture = { x: 133, z: -48, w: 34, d: 30 };
 export const flats = [
   { x: -56, z: -150, w: 13, d: 11, lift: 3 },

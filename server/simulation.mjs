@@ -17,6 +17,7 @@ import {
 } from "./movement.mjs";
 import { admit, travelers } from "./tourists.mjs";
 import { leisure } from "./leisure.mjs";
+import { camping } from "../src/wonders.js";
 import { gatherings, lit, vendors, band } from "../src/gatherings.js";
 import { freeze, skater, frozen } from "../src/delights.js";
 import {
@@ -387,13 +388,16 @@ export function simulation(s, store) {
         action === "sleep" &&
         s.inside &&
         visitor.pose === "sleep" &&
-        ["mycabin", "hut"].includes(visitor.room),
+        (["mycabin", "hut"].includes(visitor.room) || camping(visitor)),
       fair =
         action === "skip" && upcoming(s.time).find((e) => e.key === data.key);
     if (bed || (fair && !fair.now)) {
       const m = s.time % 1440,
         to = bed
-          ? s.time - m + (m < 400 ? 0 : 1440) + 420
+          ? s.time -
+            m +
+            (m < (camping(visitor) ? 325 : 400) ? 0 : 1440) +
+            (camping(visitor) ? 390 : 420)
           : Math.max(s.time, fair.at - 20);
       if (bed && m > 400 && m < 1140) return;
       const { pos, room, at, pose, station, target, angle } = visitor,
@@ -403,7 +407,14 @@ export function simulation(s, store) {
       pastimes.clear();
       Object.assign(visitor, { pos, room, at, pose, station, target, angle });
       leap(s, to);
-      if (bed) log(s, visitorId, "Slept until morning");
+      if (bed)
+        log(
+          s,
+          visitorId,
+          camping(visitor)
+            ? "Slept in the tent and woke with the sun"
+            : "Slept until morning",
+        );
       if (dayOf(to) !== day)
         store
           .restock?.()
@@ -412,6 +423,12 @@ export function simulation(s, store) {
       return;
     }
     if (action === "close") stop();
+    if (
+      s.biking &&
+      (["door", "talk", "invite", "row"].includes(action) ||
+        (action === "visit" && rooms[i]))
+    )
+      pastimes.park();
     // The horse waits outside.
     if (
       s.riding &&
