@@ -2,7 +2,7 @@
 import { lake, shore, cove, isle } from "./town.js";
 import { course } from "./almanac.js";
 import { height } from "./terrain.js";
-import { pierAt, free, distance } from "./map.js";
+import { pierAt, free, distance, ice, onRink } from "./map.js";
 import { landing } from "./crossing.js";
 const end = shore(1) + 27;
 // Boats that never leave their moorings: x, z, angle, color, length, sail.
@@ -35,6 +35,7 @@ export function afloat([x, z]) {
   if (Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz) > 1.03)
     return false;
   if (height(x, z) > -0.28 || pierAt(x, z, -0.8)) return false;
+  if (ice.on && onRink(x, z, -0.8)) return false;
   if (
     Math.abs(x - landing[0] + 5.6) < 2.8 &&
     Math.abs(z - landing[1] - 6) < 15.8
@@ -54,6 +55,7 @@ export function swimmable([x, z], pad = 0) {
   if (!Number.isFinite(x + z) || x > 104 || x < -180) return false;
   const h = height(x, z);
   if (h > 0.16 - pad || pierAt(x, z, -0.45)) return false;
+  if (ice.on && onRink(x, z, -0.4)) return false;
   if (
     z - shore(Math.max(-150, x)) > 75 &&
     Math.hypot(x - isle.x, z - isle.z) > 45

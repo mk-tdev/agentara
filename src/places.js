@@ -54,6 +54,12 @@ const about = {
   hammock: "Slung between two posts in the park. First come, first served.",
   market:
     "Honey cake and cheese on Saturdays, nine till one. Bare trestles otherwise.",
+  concert: "Chairs in front of the bandstand. Every Friday at ten past seven.",
+  bonfire: "A ring of stones, waiting for midsummer.",
+  supper: "Room for fourteen. Birthdays, harvest supper, and most lunches.",
+  rink: "Freezes hard in deep winter. Skates are by the shore.",
+  sledding: "Deep snow, a steep start, and a long slide out.",
+  cave: "Behind the water, in the dark, something glows.",
   cove: "Two alligators live in the reeds. Read the sign and keep your distance.",
 };
 const title = (k) =>

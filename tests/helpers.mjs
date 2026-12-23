@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { distance, visitorId, folk, spots, profiles } from "../src/map.js";
 import { high, dusk } from "../src/hikes.js";
-import { walkable } from "../src/rooms.js";
+import { walkable, rooms } from "../src/rooms.js";
+import { eventAt, upcoming } from "../src/almanac.js";
 import { fresh, simulation } from "../server/simulation.mjs";
 // Follow a route leg by leg and check that nothing stands in the way.
 export function follow(start, goal, path, clear, label) {
@@ -82,4 +83,26 @@ export function visitingDays(day) {
     }
   }
   return seen;
+}
+
+// Skip to an event the way a player would, and count who turns up.
+export function turnout(e) {
+  const s = fresh(700),
+    sim = simulation(s, { restock: async () => ({}) });
+  s.sky = { weather: "clear" };
+  sim.command({ action: "enter" });
+  sim.command({ action: "skip", key: e.key });
+  const next = upcoming(s.time)[0];
+  assert.equal(next.key, e.key);
+  assert.ok(next.at - s.time <= 21);
+  s.speed = 4;
+  for (let i = 0; i < (e.key === "race" ? 25 : 45) * 20; i++) sim.tick(0.05);
+  assert.ok(eventAt(s.time, e.key), e.key + " " + (s.time % 1440));
+  return s.people.filter(
+    (p, i) =>
+      i !== visitorId &&
+      p.room !== "away" &&
+      distance(p.pos, spots[e.place]) < 60 &&
+      (p.room || null) === (rooms[e.place] ? e.place : null),
+  ).length;
 }

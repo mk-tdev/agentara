@@ -17,12 +17,14 @@ import {
 } from "./movement.mjs";
 import { admit, travelers } from "./tourists.mjs";
 import { leisure } from "./leisure.mjs";
-import { gatherings, lit, vendors } from "../src/gatherings.js";
+import { gatherings, lit, vendors, band } from "../src/gatherings.js";
+import { freeze, skater, frozen } from "../src/delights.js";
 import {
   eventAt,
   upcoming,
   dayOf,
   weatherAt,
+  birthdays,
   wetOut,
   seasons,
   skies,
@@ -100,7 +102,10 @@ export function fresh(time = 582) {
       liked = info.likes.filter((k) =>
         feasible(info, spots[info.home], k, minute),
       ),
-      drawn = wetOut(time) ? null : drawnTo(info, i, time, 25),
+      drawn =
+        wetOut(time) && eventAt(time)?.key !== "film"
+          ? null
+          : drawnTo(info, i, time, 25),
       key = night
         ? info.home
         : i === player && lit(minute) && minute < 1330 && !wetOut(time)
@@ -185,17 +190,49 @@ const draws = {
   market: ["market", "market", "plaza"],
   race: ["sea", "pier", "dock", "overlook"],
   lanterns: ["pier", "sea", "beach"],
+  concert: ["concert"],
+  film: ["cinema"],
+  birthday: ["supper"],
+  bonfire: ["bonfire"],
+  supper: ["supper"],
+  lights: ["linden", "plaza"],
 };
+// People an event cannot do without.
+const cast = { market: vendors, concert: band, film: ["Daniel Park"] };
 function drawnTo(info, i, time, ahead = 0) {
   const fair = eventAt(time) || eventAt(time + ahead);
   if (!fair) return null;
   const minute = minuteOf(time);
   if (minute >= fair.until - 20 || asleep(info, minute)) return null;
-  if (fair.key === "market" && vendors.includes(info.name))
-    return { fair, places: ["market"] };
+  if (cast[fair.key]?.includes(info.name))
+    return { fair, places: draws[fair.key].slice(0, 1) };
+  if (fair.key === "birthday" && birthdays(time).includes(i))
+    return { fair, places: ["supper"] };
   if ((i * 37 + dayOf(time) * 11) % 100 >= 62) return null;
   if (atWork(info, minute, dayOff(info, i, time)) && i % 2) return null;
   return { fair, places: draws[fair.key] };
+}
+// A free place to sit or stand at `key`, for somebody who has none yet.
+function vacancy(s, p, key) {
+  const all = (rooms[key] || gatherings[key])?.stations;
+  return !!all?.some(
+    (a, j) =>
+      !a.staff &&
+      !a.who &&
+      !s.people.some((q) => q !== p && q.target === key && q.station === j),
+  );
+}
+// Once the seats are taken, the rest of the town finds something else to do.
+function packed(s, i, drawn) {
+  const [key, more] = drawn.places,
+    seats = (rooms[key] || gatherings[key])?.stations.length;
+  if (more || !seats || cast[drawn.fair.key]?.includes(folk[i].name))
+    return false;
+  if (drawn.fair.key === "birthday" && birthdays(s.time).includes(i))
+    return false;
+  let n = 0;
+  s.people.forEach((p, j) => (n += j !== i && p.target === key));
+  return n >= seats;
 }
 // Move the clock to another hour or another day. Everyone is found where they
 // would be by then; what they remember, and what you have done, stays.
@@ -375,6 +412,14 @@ export function simulation(s, store) {
       return;
     }
     if (action === "close") stop();
+    // The horse waits outside.
+    if (
+      s.riding &&
+      (["door", "talk", "invite", "row"].includes(action) ||
+        (action === "visit" && rooms[i]))
+    )
+      pastimes.dismount();
+    if (s.sled) return;
     if (action === "speed" && [0, 1, 2, 4].includes(speed)) s.speed = speed;
     if (!s.inside) return;
     if (s.chat == null) pastimes.act(data);
@@ -577,14 +622,21 @@ export function simulation(s, store) {
     )
       return info.home;
     // Kwame brings his guitar down to the fire most nights, and stays.
-    if (i === player && !wet && lit(minute) && p.last === "campfire")
+    const gig = i === player && eventAt(s.time + 45, "concert");
+    if (i === player && !gig && !wet && lit(minute) && p.last === "campfire")
       return minute < 1345 ? null : info.home;
     if (toFire(i)) return "campfire";
     if (p.plan && p.plan !== p.last && can(p.plan)) return p.plan;
     // Nobody wants to miss the market, the race or the lanterns.
-    const drawn = !wet && here[1] > -156 ? drawnTo(info, i, s.time, 45) : null;
-    if (drawn) {
-      const places = drawn.places.filter((k) => k !== p.last);
+    const drawn =
+      (!wet || eventAt(s.time + 45, "film")) && here[1] > -156
+        ? drawnTo(info, i, s.time, 45)
+        : null;
+    const standing = drawn && p.last === drawn.places[0] && p.station == null;
+    if (drawn && !packed(s, i, drawn)) {
+      const places = drawn.places.filter(
+        (k) => k !== p.last || (standing && vacancy(s, p, k)),
+      );
       if (places.length)
         return places[Math.floor(Math.random() * places.length)];
       return null;
@@ -604,6 +656,19 @@ export function simulation(s, store) {
         : null;
     }
 
+    // Good ice is rare, and daylight is short.
+    if (
+      frozen(s.time, s.sky) &&
+      !wet &&
+      minute > 560 &&
+      minute < 1010 &&
+      info.age < 60 &&
+      p.last !== "rink" &&
+      here[1] > -156 &&
+      Math.random() < (info.minor ? 0.35 : 0.1) &&
+      openStation(s, "rink", p) >= 0
+    )
+      return "rink";
     // A cold evening is what the sauna is for.
     if (
       minute > 1000 &&
@@ -662,6 +727,8 @@ export function simulation(s, store) {
       minute = minuteOf(s.time);
     return (
       i === player &&
+      !eventAt(s.time, "concert") &&
+      !eventAt(s.time + 45, "concert") &&
       lit(minute + 40) &&
       minute < 1300 &&
       p.last !== "campfire" &&
@@ -675,7 +742,7 @@ export function simulation(s, store) {
     const p = s.people[i],
       drawn = drawnTo(profiles[i], i, s.time, 40);
     if (toFire(i)) return true;
-    if (!drawn || wetOut(s.time, s.sky)) return false;
+    if (!drawn || wetOut(s.time, s.sky) || packed(s, i, drawn)) return false;
     const key = drawn.fair.key + dayOf(s.time);
     if (p.fair === key) return false;
     // Not everybody at once.
@@ -703,7 +770,9 @@ export function simulation(s, store) {
     if (on && i < visitorId && on.places.includes(spot))
       p.wait =
         on.places.length === 1
-          ? (on.fair.until - m) * 2
+          ? p.station == null && (rooms[spot] || gatherings[spot])
+            ? 5 + Math.random() * 5
+            : (on.fair.until - m) * 2
           : Math.min((on.fair.until - m) * 2, 40 + Math.random() * 70);
     if (working) {
       p.worked = s.time;
@@ -770,6 +839,30 @@ export function simulation(s, store) {
         .then(({ wallets }) => (s.wallets = wallets))
         .catch(console.error),
   });
+  // Out from the shore, around and around, and back when they have had enough.
+  function skate(p, i, dt) {
+    const home = gatherings.rink.stations[p.station];
+    if (!home || !frozen(s.time, s.sky) || s.chat === i || !p.pos) {
+      if (home && s.chat !== i) {
+        resetMotion(p);
+        p.pos = home.pos.slice();
+        p.wait = Math.min(p.wait, 3);
+      }
+      return;
+    }
+    p.skated = (p.skated || 0) + dt;
+    const [x, z] = skater(p.station, p.skated),
+      dx = x - p.pos[0],
+      dz = z - p.pos[1],
+      d = Math.hypot(dx, dz),
+      k = Math.min(1, (dt * 3.4) / Math.max(d, 1e-6));
+    if (d > 0.01) {
+      const want = Math.atan2(dx, dz),
+        by = Math.atan2(Math.sin(want - p.angle), Math.cos(want - p.angle));
+      p.angle += by * Math.min(1, dt * 4);
+    }
+    p.pos = [p.pos[0] + dx * k, p.pos[1] + dz * k];
+  }
   // Sunday at three: down to the dock, around the buoys, and home.
   function regatta() {
     const on = eventAt(s.time, "race"),
@@ -810,7 +903,7 @@ export function simulation(s, store) {
       p.room = null;
       p.pos = [
         spots.dock[0] + (k % 2 ? 0.5 : -0.5),
-        spots.dock[1] + 6 - k * 1.1,
+        spots.dock[1] + 5.4 - k * 1.1,
       ];
       p.target = p.last = "dock";
       p.status = "Back from the race";
@@ -818,9 +911,12 @@ export function simulation(s, store) {
     });
   }
   function tick(dt) {
-    const speed = s.chat != null ? Math.min(1, s.speed) : s.speed;
+    const speed =
+      (s.chat != null ? Math.min(1, s.speed) : s.speed) * pastimes.ease;
     const day = Math.floor(s.time / 1440);
     s.time += dt * speed * 0.5;
+    freeze(s.time, s.sky);
+
     if (day !== Math.floor(s.time / 1440))
       store.restock().then((x) => Object.assign(s, x));
     const prev = s.people.map((p) => [p.pos, p.room]);
@@ -903,6 +999,8 @@ export function simulation(s, store) {
     for (let i = 0; i < visitorId; i++) {
       const p = s.people[i];
       if (p.room === "race") continue;
+      if (p.pose === "skate") skate(p, i, dt * speed);
+
       if (
         wet &&
         !p.room &&

@@ -16,6 +16,9 @@ export const air = {
   iceK: value(),
   autumnK: value(),
   springK: value(),
+  // Under water: whether you are, and the time, for light on the lake bed.
+  diveK: value(),
+  diveT: value(),
   // Not for shaders.
   now: { rain: 0, storm: 0, cloud: 0.1, mist: 0, wet: 0, snowing: 0 },
   season: { spring: 0, summer: 1, autumn: 0, winter: 0, name: "summer" },

@@ -1,4 +1,6 @@
 import * as T from "three";
+import { makeCave } from "./cave.js";
+import { makeFilm } from "./film.js";
 import { rooms } from "./rooms.js";
 import { blocks, cabins } from "./town.js";
 import { Kit } from "./kit.js";
@@ -636,6 +638,66 @@ const furniture = {
         0x97704c,
       );
   },
+  piano(kit, { w }) {
+    const dark = 0x6b432c;
+    kit.box("beam", w, 1.18, 0.34, 0, 0.6, -0.13, dark);
+    kit.box("beam", w + 0.06, 0.04, 0.42, 0, 1.2, -0.12, dark);
+    kit.box("beam", w, 0.09, 0.3, 0, 0.66, 0.18, dark);
+    for (const s of [-1, 1]) {
+      kit.box("beam", 0.05, 0.26, 0.32, s * (w / 2 - 0.025), 0.75, 0.18, dark);
+      kit.box("beam", 0.06, 0.62, 0.07, s * (w / 2 - 0.05), 0.31, 0.28, dark);
+    }
+    kit.box("trim", w - 0.12, 0.022, 0.15, 0, 0.72, 0.24, 0xf6f1e2);
+    for (let i = 0; i < 48; i++) {
+      const x = -w / 2 + 0.075 + (i * (w - 0.15)) / 47;
+      if (i) kit.box("beam", 0.002, 0.003, 0.15, x, 0.733, 0.24, 0x40352c);
+      if (![2, 6].includes(i % 7))
+        kit.box("trim", 0.013, 0.02, 0.09, x + 0.014, 0.742, 0.21, 0x111113);
+    }
+    kit.box("beam", 0.62, 0.3, 0.02, 0, 0.98, 0.07, dark, -0.18);
+    for (const s of [-0.105, 0.105])
+      kit.box("trim", 0.2, 0.27, 0.004, s, 0.99, 0.086, 0xf4efdf, -0.18);
+    for (const s of [-0.07, 0.07])
+      kit.box("metal", 0.05, 0.02, 0.12, s, 0.05, 0.1, 0xc8a750);
+    kit.pole("metal", 0.05, 0.02, 0.6, 1.23, -0.1, 0xc8a750);
+    kit.pole("trim", 0.022, 0.16, 0.6, 1.32, -0.1, 0xf6efdc);
+  },
+  stool(kit, { w, d }) {
+    kit.box("cloth", w, 0.07, d, 0, 0.45, 0, 0x5b2a26);
+    kit.box("beam", w, 0.05, d, 0, 0.395, 0, 0x6b432c);
+    for (const x of [-1, 1])
+      for (const z of [-1, 1])
+        kit.box(
+          "beam",
+          0.045,
+          0.38,
+          0.045,
+          x * (w / 2 - 0.04),
+          0.19,
+          z * (d / 2 - 0.04),
+          0x6b432c,
+        );
+  },
+  // Brick, with an iron door and a warm mouth.
+  oven(kit, { w, d }) {
+    kit.box("stone", w, 1.75, d - 0.1, 0, 0.87, -0.05, 0xb98a72);
+    kit.box("stone", w + 0.1, 0.12, d, 0, 1.79, -0.03, 0xa9a097);
+    kit.box("stone", 0.6, 1.2, 0.5, 0, 2.4, -0.2, 0xb98a72);
+    kit.box("metal", 0.78, 0.46, 0.03, 0, 1.12, d / 2 - 0.1, 0x2a2d2f);
+    kit.box("lamp", 0.62, 0.3, 0.02, 0, 1.12, d / 2 - 0.08, 0xff7a2a);
+    for (let i = -2; i < 3; i++)
+      kit.box(
+        "metal",
+        0.02,
+        0.32,
+        0.02,
+        i * 0.13,
+        1.12,
+        d / 2 - 0.065,
+        0x2a2d2f,
+      );
+    kit.box("beam", w + 0.06, 0.05, 0.2, 0, 0.82, d / 2 - 0.02, wood);
+  },
   workbench(kit, { w, d }, rand) {
     kit.box("beam", w, 0.1, d, 0, 0.86, 0, wood);
     for (const x of [-1, 1])
@@ -935,7 +997,9 @@ function view() {
   });
 }
 let scenery;
+const film = makeFilm();
 export function makeRoom(key, materials, env) {
+  if (key === "cave") return makeCave(env);
   const { w, d, items } = rooms[key],
     kind = kinds[key],
     grand = ["church", "cinema"].includes(key),
@@ -1261,6 +1325,12 @@ export function makeRoom(key, materials, env) {
   sun.position.set(-w * 0.7, 8, d * 0.95);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
+  let still = null;
+  const beam = new T.PointLight(0xdfe4ea, 0, 14, 1.3);
+  if (key === "cinema") {
+    beam.position.set(0, 2.4, -d / 2 + 1.6);
+    scene.add(beam);
+  }
   const r = Math.max(w, d) * 0.75;
   Object.assign(sun.shadow.camera, {
     left: -r,
@@ -1280,7 +1350,20 @@ export function makeRoom(key, materials, env) {
     walls,
     h,
     outside,
-    update(eye, camera, night) {
+    update(eye, camera, night, t = 0, dt = 0, walker = null, showing = false) {
+      if (key === "cinema") {
+        still ??= extra.screen.emissiveMap;
+        const on = showing ? film.map : still;
+        // The screen measures its picture in meters.
+        const o = items.find((q) => q.type === "stage");
+        on.repeat.set(1 / (o.w * 0.72), 1 / (3.1 * 0.82));
+        if (showing) film.update(t);
+        if (extra.screen.emissiveMap !== on) extra.screen.emissiveMap = on;
+        // The picture lights the front rows, and never quite evenly.
+        beam.intensity = showing
+          ? 9 + 2.4 * Math.sin(t * 11) * Math.sin(t * 7.3)
+          : 0;
+      }
       ceiling.visible = eye;
       outside.visible = eye;
       for (const g of walls)
@@ -1288,9 +1371,11 @@ export function makeRoom(key, materials, env) {
           eye ||
           g.userData.normal.dot(camera.position.clone().sub(g.userData.at)) >
             0.2;
-      sky.intensity = (eye ? 1.05 : 1.35) * (1 - night * 0.55);
-      sun.intensity = 1.9 * (1 - night);
-      for (const l of lights) l.intensity = 5 + night * 7;
+      sky.intensity =
+        (eye ? 1.05 : 1.35) * (1 - night * 0.55) * (showing ? 0.5 : 1);
+      sun.intensity = 1.9 * (1 - night) * (showing ? 0.1 : 1);
+      for (const l of lights)
+        l.intensity = (5 + night * 7) * (showing ? 0.05 : 1);
       outside.material.color.setScalar(1 - night * 0.93);
     },
   };

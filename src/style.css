@@ -1004,3 +1004,129 @@ select {
 .chat footer button:not(.link) {
   padding-inline: 11px;
 }
+#veil {
+  position: fixed;
+  inset: 0;
+  background: #0b1114;
+  opacity: 0;
+  pointer-events: none;
+}
+.hint {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  margin: 0;
+  color: var(--paper);
+  text-shadow: 0 1px 4px #000a;
+  transform: translateX(-50%);
+  animation: linger 5s forwards;
+}
+.calm #ui > .hint {
+  opacity: 1;
+}
+@keyframes linger {
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.play .keys {
+  flex-wrap: nowrap;
+  gap: 4px;
+  touch-action: none;
+}
+.play .keys button {
+  width: 48px;
+  height: 92px;
+  padding: 0 0 8px;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  font-size: 13px;
+  user-select: none;
+}
+.play .keys button.lit {
+  background: var(--way);
+}
+.breathe {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.breathe i {
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 2px solid #fffc;
+  background: #ffffff2e;
+  transform: scale(0.42);
+  transition: transform 6s cubic-bezier(0.4, 0, 0.5, 1);
+}
+.breathe i.in {
+  transform: scale(1);
+  transition-duration: 4s;
+}
+.breathe p {
+  margin: 0;
+  color: var(--paper);
+  font-size: 18px;
+  text-shadow: 0 1px 5px #000b;
+}
+.breathe button {
+  min-height: 42px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.looks {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.looks button {
+  padding: 0;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: var(--wash);
+  border-radius: 6px;
+}
+.looks button[aria-pressed="true"] {
+  outline: 3px solid var(--way-deep);
+  outline-offset: 1px;
+}
+.looks img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hint {
+    animation: none;
+  }
+}
+@media (max-width: 760px) {
+  .play .keys {
+    gap: 2px;
+  }
+  .play .keys button {
+    width: calc((100vw - 44px) / 13);
+    height: 84px;
+    font-size: 0;
+  }
+  .play,
+  .breathe {
+    bottom: calc(78px + env(safe-area-inset-bottom));
+  }
+  /* Two fingers zoom, and the column must stay clear of an open card. */
+  .view .icon[aria-label="Closer"],
+  .view .icon[aria-label="Farther"] {
+    display: none;
+  }
+}

@@ -35,6 +35,7 @@ import {
   Mountain,
   Camera,
   Images,
+  Leaf,
   Sun,
   Moon,
   Cloudy,
@@ -57,13 +58,33 @@ import {
   wetOut,
   course,
   crew,
+  birthdate,
+  birthdays,
+  dateOf,
 } from "./almanac.js";
-import { hammock, campfire } from "./town.js";
+import { hammock, campfire, bandstand } from "./town.js";
 import { MapInset } from "./MapInset.jsx";
+import { Instrument, Breathe, Mirror, keyFor, strike } from "./Pastimes.jsx";
+import {
+  atSled,
+  breathingSpot,
+  crisp,
+  crust,
+  findOf,
+  forageNear,
+  frozen,
+  horseNear,
+  instrumentNear,
+  kettle,
+  kneads,
+  onPorch,
+  shapes,
+  snowSpot,
+} from "./delights.js";
 import { seatNear } from "./seats.js";
 import { boatNear, landfall, fleet, wade, plunge, deepAt } from "./water.js";
 import { castFrom, lit } from "./gatherings.js";
-import { sound, setSound, wake } from "./sound.js";
+import { sound, setSound, wake, cue } from "./sound.js";
 import { start } from "./scene.js";
 import { Trails, isCheckpoint } from "./Trails.jsx";
 import { elevation } from "./hikes.js";
@@ -172,6 +193,13 @@ function Week({ s, visit }) {
             </button>
           )}
           <small>{e.about}</small>
+          {e.key === "birthday" && birthdays(e.at).length > 0 && (
+            <small>
+              {new Intl.ListFormat("en").format(
+                birthdays(e.at).map((i) => folk[i].name),
+              )}
+            </small>
+          )}
         </div>
       ))}
     </>
@@ -509,6 +537,12 @@ function Resident({ s, i, following, follow, talk, back }) {
               </dd>
             </>
           )}
+          {!q.tourist && (
+            <>
+              <dt>Birthday</dt>
+              <dd>{birthdayText(i, s.time)}</dd>
+            </>
+          )}
         </dl>
         {q.family.length > 0 && (
           <>
@@ -537,6 +571,14 @@ function Resident({ s, i, following, follow, talk, back }) {
     </section>
   );
 }
+const birthdayText = (i, t) => {
+  const left = (birthdate(i) - dateOf(t) + 28) % 28;
+  return left === 0
+    ? "today"
+    : left === 1
+      ? "tomorrow"
+      : "in " + left + " days, " + dayName(t + left * 1440);
+};
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 function Timetable({ s }) {
   const f = ferryAt(s.time),
@@ -727,6 +769,7 @@ function Stick() {
     </div>
   );
 }
+const karim = folk.findIndex((p) => p?.name === "Karim Haddad");
 const moves = new Set([
   "w",
   "a",
@@ -800,10 +843,25 @@ function App() {
     const typing = (e) => e.target.matches?.("input,textarea");
     function key(e) {
       const k = e.key.toLowerCase();
+      if (world.quiet) {
+        // Whatever you press only brings you back.
+        if (e.type === "keydown") {
+          e.preventDefault();
+          world.endQuiet();
+        }
+        return world.keys.delete(k);
+      }
       if (e.type === "keyup") return world.keys.delete(k);
       if (k === "escape") return world.dismiss();
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       const walking = world.state?.inside;
+      if (walking && world.state.playing && k !== "m") {
+        const n = keyFor(k);
+        if (n != null) {
+          if (!e.repeat) strike(world, world.state.playing, n);
+          return;
+        }
+      }
       if (walking && !e.repeat) {
         if (k === "p") world.toggleFinder();
         if (world.finder && k === " ") {
@@ -817,8 +875,8 @@ function App() {
         if (k === "c") world.rest();
         if (k === "e") return world.interact();
       }
-      if (moves.has(k)) {
-        if (k.startsWith("arrow")) e.preventDefault();
+      if (moves.has(k) || (k === " " && world.goggles)) {
+        if (k.startsWith("arrow") || k === " ") e.preventDefault();
         world.keys.add(k);
       }
     }
@@ -847,12 +905,26 @@ function App() {
           (!s.fishing || s.fishing.state === "wait") &&
           // Nor does a marshmallow look after itself.
           !s.toast &&
+          // Nor a loaf, and an instrument wants its keys.
+          !s.playing &&
+          !s.bake &&
+          !world.breathing &&
           !world.scope &&
           !world.finder &&
           !document.querySelector(".side");
-      world.calm = !!still && performance.now() - stirred > 6000;
+      world.calm =
+        world.quiet || (!!still && performance.now() - stirred > 6000);
       document.body.classList.toggle("calm", world.calm);
     };
+    // Any touch ends the drifting view, and does nothing else.
+    const wakeUp = (e) => {
+      if (!world.quiet) return;
+      e.stopPropagation();
+      e.preventDefault();
+      world.endQuiet();
+    };
+    addEventListener("pointerdown", wakeUp, true);
+    addEventListener("wheel", wakeUp, { capture: true, passive: false });
     const watch = setInterval(quiet, 200),
       stirs = ["pointermove", "pointerdown", "keydown", "wheel"];
     for (const n of stirs) addEventListener(n, stir, { passive: true });
@@ -865,6 +937,9 @@ function App() {
       stream.close();
       clearInterval(timer);
       clearInterval(watch);
+      removeEventListener("pointerdown", wakeUp, true);
+      removeEventListener("wheel", wakeUp, { capture: true });
+
       for (const n of stirs) removeEventListener(n, stir);
       for (const n of ["pointerdown", "keydown"]) removeEventListener(n, wake);
 
@@ -913,32 +988,43 @@ function App() {
     canBoard =
       inside && dry && ferry.leg === "here" && distance(vis.pos, ashore) < 9,
     boat = inside && dry && !canBoard ? boatNear(s, vis.pos) : -1,
-    canLand = inside && (onLake || swimming) && !!landfall(vis.pos),
+    canLand =
+      inside && (onLake || (swimming && !world.goggles)) && !!landfall(vis.pos),
     catching = inside && !vis.room ? s.fishing : null,
     canCast = inside && !vis.room && !catching && boat < 0 && !!castFrom(vis),
     canLeave = aboard && ["here", "there"].includes(ferry.leg);
-  const move = catching
-    ? catching.state === "wait"
-      ? ["reel", "Reel in"]
-      : catching.state === "bite"
-        ? ["reel", "Something’s biting. Pull!"]
-        : ["cast", "Let it go and cast again"]
-    : canBoard
-      ? ["board", "Board the ferry"]
-      : canLeave
-        ? [
-            "disembark",
-            ferry.leg === "here" ? "Go ashore" : "Take the launch back to town",
-          ]
-        : boat >= 0
-          ? ["launch", "Take the " + fleet[boat].kind + " out"]
-          : canLand
-            ? swimming
-              ? ["ashore", "Climb out"]
-              : ["land", "Step ashore"]
-            : canCast
-              ? ["cast", "Cast a line"]
-              : null;
+  const riding = inside && s.riding && !vis.room;
+  const move =
+    s.sled || s.playing
+      ? null
+      : riding
+        ? ["dismount", "Get down"]
+        : inside && horseNear(s, vis)
+          ? ["mount", "Ride the horse"]
+          : catching
+            ? catching.state === "wait"
+              ? ["reel", "Reel in"]
+              : catching.state === "bite"
+                ? ["reel", "Something’s biting. Pull!"]
+                : ["cast", "Let it go and cast again"]
+            : canBoard
+              ? ["board", "Board the ferry"]
+              : canLeave
+                ? [
+                    "disembark",
+                    ferry.leg === "here"
+                      ? "Go ashore"
+                      : "Take the launch back to town",
+                  ]
+                : boat >= 0
+                  ? ["launch", "Take the " + fleet[boat].kind + " out"]
+                  : canLand
+                    ? swimming
+                      ? ["ashore", "Climb out"]
+                      : ["land", "Step ashore"]
+                    : canCast
+                      ? ["cast", "Cast a line"]
+                      : null;
   // Everything else to do from here, each with a key of its own.
   const lens = inside && (world.finder || world.scope),
     byFire =
@@ -956,67 +1042,225 @@ function App() {
     bell = 900 - (s.time % 1440),
     dive = inside && dry && !catching && plunge(vis),
     paddle = inside && dry && !dive && !catching && wade(vis);
-  const options = !inside
-    ? []
-    : [
-        swimming &&
-          (vis.pose === "float" || deepAt(vis.pos) > 0.45) && [
+  const patch = inside && !s.sled && forageNear(s, vis),
+    porch = inside && onPorch(vis),
+    instrument = inside && !s.playing && !s.toast && instrumentNear(vis),
+    stillness = inside && breathingSpot(vis),
+    party = eventAt(s.time, "birthday") || eventAt(s.time, "supper"),
+    show =
+      vis.room === "cinema"
+        ? eventAt(s.time, "film")
+        : !vis.room &&
+          distance(vis.pos, [bandstand.x, bandstand.z]) < 22 &&
+          eventAt(s.time, "concert"),
+    bake = s.bake,
+    oven =
+      vis.room === "bakery" &&
+      s.people[karim].room === "bakery" &&
+      distance(vis.pos, [-1, -1.2]) < 2.6,
+    deepEnough = swimming && deepAt(vis.pos) > 1.3;
+  // Coming up a beach, or out of the water, ends a dive.
+  if (world.goggles && !deepEnough) world.goggles = false;
+  const diving = swimming && world.goggles;
+  const options =
+    !inside || s.sled || s.playing || world.breathing
+      ? []
+      : [
+          patch && [
             "x",
-            vis.pose === "float" ? "Swim again" : "Float on your back",
-            () => pastime("float"),
+            "Pick the " + findOf(patch.kind).name.toLowerCase(),
+            () => {
+              world.pick_(patch.id);
+              cue("pick", ...patch.at);
+              if (!s.pressed?.[patch.kind])
+                notify(
+                  "Pressed into your album: " +
+                    findOf(patch.kind).name.toLowerCase(),
+                );
+              action("forage");
+            },
           ],
-        dive && ["x", "Jump in", () => pastime("dive")],
-        paddle && ["x", "Wade in", () => pastime("wade")],
-        s.toast
-          ? [
-              "t",
-              s.toast.t < 7
-                ? "Eat it now, barely warm"
-                : s.toast.t < 14
-                  ? "Eat it, golden all over"
-                  : s.toast.t < 20
-                    ? "Eat it, it’s getting dark"
-                    : "Blow it out and eat it",
-              () => action("eat"),
-            ]
-          : byFire && ["t", "Toast a marshmallow", () => action("toast")],
-        vis.room === "sauna" && [
-          "t",
-          "Pour water on the stones",
-          () => action("ladle"),
-        ],
-        bed && ["t", "Sleep until morning", () => action("sleep")],
-        world.nearScope() && [
-          "t",
-          "Look through the telescope",
-          () => (close(), world.lookThrough()),
-        ],
-        eventAt(s.time, "lanterns") &&
-          !resting &&
-          !aboard &&
-          (adrift || castFrom(vis) || paddle) && [
-            "l",
-            "Set a lantern on the water",
-            () => action("lantern"),
+          !riding &&
+            atSled(vis) &&
+            frozen(s.time, s.sky) && [
+              "x",
+              "Sled down the hill",
+              () => pastime("sled"),
+            ],
+          dry &&
+            !riding &&
+            !catching &&
+            snowSpot(s, vis) && [
+              "n",
+              "Build a snowman",
+              () => action("snowman"),
+            ],
+          porch && !s.tea && ["t", "Put the kettle on", () => action("tea")],
+          instrument && [
+            "m",
+            "Play the " + instrument,
+            () => (close(), action("play")),
           ],
-        onLake &&
-          race &&
-          !race.me &&
-          bell > -4 &&
-          distance(vis.pos, course.start) <= 26 && [
-            "r",
-            "Line up for the race",
-            () => action("enlist"),
+          stillness && [
+            "b",
+            "Breathe with the " + (stillness === "summit" ? "wind" : "waves"),
+            () => {
+              close();
+              action("breathe");
+              world.breathing = stillness;
+              refresh();
+            },
           ],
-        dogClose &&
-          !s.dog?.with && [
-            "g",
-            "Take Biscuit along",
-            () => action("dog", { with: true }),
+          deepEnough &&
+            vis.pose !== "float" && [
+              "z",
+              diving ? "Come up" : "Scuba dive",
+              () => {
+                world.goggles = !world.goggles;
+                refresh();
+              },
+            ],
+          party &&
+            resting &&
+            vis.target === "supper" &&
+            s.fed !== Math.floor(s.time / 1440) && [
+              "x",
+              party.key === "supper" ? "Fill your plate" : "Have some cake",
+              () => {
+                cue("sip", vis.pos[0], vis.pos[1]);
+                notify(
+                  party.key === "supper"
+                    ? "Pumpkin, bread and cider. Then more bread."
+                    : "Two layers, with berries from the hill.",
+                );
+                action("cake");
+              },
+            ],
+          show &&
+            resting && [
+              "k",
+              "Clap",
+              () => cue("clap", vis.pos[0], vis.pos[1], 0.7),
+            ],
+          catching?.state === "landed" &&
+            !catching.kept &&
+            catching.fish.kind !== "Gustav" &&
+            (s.basket?.length || 0) < 5 && [
+              "k",
+              "Keep it for supper",
+              () => action("keep"),
+            ],
+          !s.toast &&
+            byFire &&
+            s.basket?.length > 0 && [
+              "r",
+              "Grill your " + s.basket[0].kind,
+              () => action("grill"),
+            ],
+          vis.room === "cave" &&
+            vis.pos[1] < 1.1 &&
+            !resting && [
+              "x",
+              "Trail your hand in the water",
+              () => world.skim(),
+            ],
+          oven && !bake && ["b", "Bake with Karim", () => action("bake")],
+          bake?.step === "knead" && [
+            "b",
+            `Knead the dough, ${bake.n} of ${kneads}`,
+            () => action("bake"),
           ],
-      ].filter(Boolean);
+          ...(bake?.step === "shape"
+            ? shapes.map((shape, n) => [
+                String(n + 1),
+                "Shape a " + shape,
+                () => action("bake", { shape }),
+              ])
+            : []),
+          bake?.step === "oven" && [
+            "b",
+            {
+              pale: "Take it out, still pale",
+              golden: "Take it out, golden",
+              dark: "Take it out, dark and crusty",
+              burnt: "Take it out, it’s smoking",
+            }[crust(bake.t)],
+            () => action("bake"),
+          ],
+          swimming &&
+            !diving &&
+            (vis.pose === "float" || deepAt(vis.pos) > 0.45) && [
+              "x",
+              vis.pose === "float" ? "Swim again" : "Float on your back",
+              () => pastime("float"),
+            ],
+          dive && ["x", "Jump in", () => pastime("dive")],
+          paddle && ["x", "Wade in", () => pastime("wade")],
+          s.toast?.fish
+            ? crisp(s.toast.t) !== "raw" && [
+                "t",
+                {
+                  done: "Eat it, done to a turn",
+                  crisp: "Eat it, the skin is crisp",
+                  burnt: "Give it to the gulls",
+                }[crisp(s.toast.t)],
+                () => action("eat"),
+              ]
+            : s.toast
+              ? [
+                  "t",
+                  s.toast.t < 7
+                    ? "Eat it now, barely warm"
+                    : s.toast.t < 14
+                      ? "Eat it, golden all over"
+                      : s.toast.t < 20
+                        ? "Eat it, it’s getting dark"
+                        : "Blow it out and eat it",
+                  () => action("eat"),
+                ]
+              : byFire && ["t", "Toast a marshmallow", () => action("toast")],
+          vis.room === "sauna" && [
+            "t",
+            "Pour water on the stones",
+            () => action("ladle"),
+          ],
+          bed && ["t", "Sleep until morning", () => action("sleep")],
+          world.nearScope() && [
+            "t",
+            "Look through the telescope",
+            () => (close(), world.lookThrough()),
+          ],
+          eventAt(s.time, "lanterns") &&
+            !resting &&
+            !aboard &&
+            (adrift || castFrom(vis) || paddle) && [
+              "l",
+              "Set a lantern on the water",
+              () => action("lantern"),
+            ],
+          onLake &&
+            race &&
+            !race.me &&
+            bell > -4 &&
+            distance(vis.pos, course.start) <= 26 && [
+              "r",
+              "Line up for the race",
+              () => action("enlist"),
+            ],
+          dogClose &&
+            !s.dog?.with && [
+              "g",
+              "Take Biscuit along",
+              () => action("dog", { with: true }),
+            ],
+        ].filter(Boolean);
   world.option = (k) => {
     if (chat != null || lens) return false;
+    if (s.playing && k === "m") return (action("rest"), true);
+    if (world.breathing) {
+      if (k === "b") world.exhale();
+      return true;
+    }
     if (k === "g" && s.dog?.with) {
       action("dog", { with: false });
       notify("Biscuit trots off home.");
@@ -1026,12 +1270,16 @@ function App() {
     o?.[2]();
     return !!o;
   };
+  world.exhale = () => {
+    world.breathing = null;
+    refresh();
+  };
   world.stepBack = () => {
     world.scope = null;
     refresh();
   };
   world.toggleFinder = () => {
-    if (chat != null || world.scope) return;
+    if (chat != null || world.scope || s.playing || world.breathing) return;
     if (!world.finder) close();
     world.finder = world.finder
       ? null
@@ -1067,14 +1315,15 @@ function App() {
     await action(name);
     // The next update from the town carries the new pose.
     setTimeout(() => {
-      if (["sit", "launch", "board", "cast"].includes(name)) world.settle();
+      if (["sit", "launch", "board", "cast", "mount", "sled"].includes(name))
+        world.settle();
       else if (["float", "wade", "dive", "ashore"].includes(name)) return;
       else world.focus(visitorId);
       refresh();
     }, 90);
   }
   world.rest = () => {
-    if (chat != null) return;
+    if (chat != null || s.sled || riding) return;
     if (resting) pastime("stand");
     else if (seat) pastime("sit");
   };
@@ -1173,6 +1422,9 @@ function App() {
   };
   world.dismiss = () => {
     document.activeElement?.blur?.();
+    if (world.breathing) return world.exhale();
+    if (s.playing) return action("rest");
+    if (world.goggles) return ((world.goggles = false), refresh());
     if (world.scope) return world.stepBack();
     if (world.finder) return world.toggleFinder();
     if (chat != null || s.walkingTo != null || s.companion != null) end();
@@ -1434,6 +1686,7 @@ function App() {
             )}
             {panel === "Settings" && (
               <>
+                <Mirror s={s} world={world} act={action} />
                 <h3>View</h3>
                 {[
                   ["Names above everyone", "labels"],
@@ -1494,7 +1747,16 @@ function App() {
                       ["Sit, get up", "C"],
                       ["Boats, fishing, climbing out", "F"],
                       ["Jump in, wade, float", "X"],
-                      ["Marshmallow, telescope, sauna, sleep", "T"],
+                      ["Marshmallow, tea, telescope, sauna, sleep", "T"],
+                      ["Ride the horse, get down", "F"],
+                      ["Pick, sled, eat, stir the pool", "X"],
+                      ["Scuba dive, come up", "Z"],
+                      ["Rise, sink (diving)", "Space, Q"],
+                      ["Play an instrument", "M, then A to L"],
+                      ["Breathe, bake", "B"],
+                      ["Build a snowman", "N"],
+                      ["Keep a fish, clap", "K"],
+                      ["Grill a fish", "R"],
                       ["Biscuit, along or home", "G"],
                       ["Set a lantern", "L"],
                       ["Join the race", "R"],
@@ -1596,7 +1858,25 @@ function App() {
                 : `Finish line, ${Math.round(distance(vis.pos, course.finish))} m`}
         </div>
       )}
-      {chat == null && !lens && (
+      {inside && s.playing && (
+        <Instrument
+          world={world}
+          kind={s.playing}
+          stop={() => action("rest")}
+        />
+      )}
+      {inside && world.breathing && (
+        <Breathe world={world} where={world.breathing} stop={world.exhale} />
+      )}
+      {world.quiet && (
+        <p className="hint">
+          {matchMedia("(pointer: coarse)").matches
+            ? "Touch anywhere"
+            : "Press any key"}{" "}
+          to come back
+        </p>
+      )}
+      {chat == null && !lens && !s.playing && !world.breathing && (
         <div className="prompt">
           {inside ? (
             s.walkingTo != null ? (
@@ -1629,7 +1909,7 @@ function App() {
                     <kbd>{k.toUpperCase()}</kbd> {label}
                   </button>
                 ))}
-                {(seat || resting) && (
+                {(seat || resting) && !riding && !s.sled && (
                   <button onClick={world.rest}>
                     <kbd>C</kbd>{" "}
                     {resting
@@ -1663,6 +1943,26 @@ function App() {
                     <kbd hidden={nearest != null}>E</kbd> See what’s for sale
                   </button>
                 )}
+                {riding && (
+                  <span>
+                    {matchMedia("(pointer: coarse)").matches
+                      ? "Push the stick to ride."
+                      : "Ride with W A S D. Hold Shift to canter."}
+                  </span>
+                )}
+                {s.tea && (
+                  <span>
+                    {s.tea.t < kettle
+                      ? "The kettle is on."
+                      : "Tea’s ready. There is no hurry now."}
+                  </span>
+                )}
+                {s.toast?.fish && crisp(s.toast.t) === "raw" && (
+                  <span>Turn it slowly. It needs a little longer.</span>
+                )}
+                {bake?.step === "oven" && (
+                  <span>In the oven. Watch the color.</span>
+                )}
                 {catching?.state === "wait" && (
                   <span>
                     {catching.lost
@@ -1681,8 +1981,12 @@ function App() {
                 {swimming && !canLand && vis.pose !== "float" && (
                   <span>
                     {matchMedia("(pointer: coarse)").matches
-                      ? "Push the stick to swim."
-                      : "Swim with W A S D. Hold Shift to go faster."}
+                      ? diving
+                        ? "Push the stick to swim where you look."
+                        : "Push the stick to swim."
+                      : diving
+                        ? "W swims where you look. Space to rise, Q to sink."
+                        : "Swim with W A S D. Hold Shift to go faster."}
                   </span>
                 )}
                 {!door &&
@@ -1752,6 +2056,16 @@ function App() {
           >
             {world.eye ? "Third person" : "First person"}
           </button>
+        )}
+        {chat == null && (
+          <Icon
+            label="Just watch the valley"
+            icon={Leaf}
+            click={() => {
+              close();
+              world.startQuiet();
+            }}
+          />
         )}
         <Icon
           label="Face north"

@@ -918,7 +918,6 @@ export function makeProps(scene, materials, waves) {
       ],
       1,
     ),
-    place("Horse_Brown_01", [[121, -39, 2.2]], 1),
 
     place(
       "Bird_Duck_Male_01",

@@ -170,3 +170,14 @@ for (const line of ties.trim().split("\n")) {
 }
 export const visitorId = profiles.length;
 export const visitorAvatar = "Male_Adult_20";
+// Who you can be. None of them live here already.
+export const looks = [
+  ["Male_Adult_20", "man"],
+  ["Wood_Male_01", "man"],
+  ["Business_Male_02", "man"],
+  ["Female_Adult_11", "woman"],
+  ["Female_Adult_13", "woman"],
+  ["Female_Adult_09", "woman"],
+  ["Female_Adult_14", "woman"],
+  ["Female_Adult_10", "woman"],
+].map(([avatar, gender]) => ({ avatar, gender, size: 1 }));

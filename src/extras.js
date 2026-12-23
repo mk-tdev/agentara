@@ -87,20 +87,36 @@ export function makeExtras(scene, materials) {
     kit.pole("beam", 0.075, 2.1, 0, 0.9, 0, 0xa98660, 0, s * -0.07, 0.065, 12);
   }
   const sling = new T.Group(),
-    cloth = new T.PlaneGeometry(2.5, 1.25, 30, 12).rotateX(-PI / 2),
+    cloth = new T.PlaneGeometry(2.5, 1.25, 30, 44).rotateX(-PI / 2),
     cp = cloth.attributes.position,
     colors = [];
-  for (let i = 0; i < cp.count; i++) {
-    const x = cp.getX(i),
-      z = cp.getZ(i),
-      u = x / 1.25,
-      narrow = 1 - 0.55 * u ** 4;
-    cp.setXYZ(
-      i,
-      x,
-      -0.72 + 0.52 * u * u + 0.62 * z * z * (0.5 + 0.6 * u * u),
-      z * narrow,
-    );
+  const flat = Array.from({ length: cp.count }, (_, i) => [
+    cp.getX(i),
+    cp.getZ(i),
+  ]);
+  // Empty it hangs in an easy curve. With somebody in it, the middle goes down,
+  // the back and knees slope up, and the sides fold in around them.
+  function hang(load) {
+    flat.forEach(([x, z], i) => {
+      const u = x / 1.25,
+        empty = -0.72 + 0.52 * u * u + 0.62 * z * z * (0.5 + 0.6 * u * u),
+        full =
+          -0.775 +
+          0.27 * (Math.sqrt(x * x + 0.05) - 0.224) +
+          0.272 * Math.abs(u) ** 7 +
+          z * z * (1.05 - 0.37 * u ** 4);
+      cp.setXYZ(
+        i,
+        x,
+        empty + (full - empty) * load,
+        z * (1 - 0.55 * u ** 4) * (1 - 0.14 * load * (1 - u ** 4)),
+      );
+    });
+    cp.needsUpdate = true;
+    cloth.computeVertexNormals();
+  }
+  hang(0);
+  for (const [, z] of flat) {
     const c = new T.Color(
       Math.floor((z + 0.625) * 8.8) % 3 ? 0xe9dfc8 : 0xb4553d,
     );
@@ -133,6 +149,7 @@ export function makeExtras(scene, materials) {
   scene.add(sling);
   let rock = 0,
     rocking = 0,
+    load = 0,
     lain = false;
 
   // ------------------------------------------------------------ telescope
@@ -394,7 +411,9 @@ export function makeExtras(scene, materials) {
   const guitar = guitarModel(materials),
     stick = new T.Group();
   guitar.visible = false;
-  scene.add(guitar);
+  // Kwame's, and the one leaning by your own door.
+  const guitars = [guitar, guitar.clone()];
+  scene.add(...guitars);
   const twig = new T.Mesh(
       new T.CylinderGeometry(0.005, 0.009, 1.15, 6).rotateX(PI / 2),
       new T.MeshStandardMaterial({ color: 0x5b4330, roughness: 1 }),
@@ -405,7 +424,22 @@ export function makeExtras(scene, materials) {
     );
   twig.position.z = 0.575;
   mallow.position.z = 1.13;
-  stick.add(twig, mallow);
+  const supper = new T.Mesh(
+      loft(1, 22, 12, (t, u) => {
+        const a = u * 2 * PI,
+          k =
+            t < 0.14
+              ? 0.22 + (0.14 - t) * 5
+              : 0.22 + 0.8 * Math.sin(PI * ((t - 0.14) / 0.86) ** 0.8);
+        return [Math.cos(a) * 0.055 * k, Math.sin(a) * 0.13 * k];
+      }),
+      new T.MeshStandardMaterial({ roughness: 0.45, side: T.DoubleSide }),
+    ),
+    browned = new T.Color(0xa8703a),
+    charred = new T.Color(0x1c1512);
+  let sizzled = 0;
+  supper.castShadow = true;
+  stick.add(twig, mallow, supper);
   stick.visible = false;
   scene.add(stick);
   const hands = [new T.Vector3(), new T.Vector3()],
@@ -444,16 +478,16 @@ export function makeExtras(scene, materials) {
     burst = 0;
   return {
     guitar,
-    get swing() {
-      return rock;
-    },
+    sling,
     // Hang things in rooms as they are built.
     furnish(key, room) {
       if (key === "sauna") steam = cloud(room.scene, 14);
       if (key === "mycabin") room.wall = makeWall(room);
+      if (key === "bakery") room.dough = makeDough(room);
     },
     // Someone at the fire with a guitar on their knee. Returns their hands.
-    strum(p, t) {
+    strum(p, t, own = 0, lift = 0) {
+      const guitar = guitars[own];
       const a = p.root.rotation.y,
         { x, y, z } = p.root.position,
         place = (o, out, up, ahead) =>
@@ -463,7 +497,7 @@ export function makeExtras(scene, materials) {
             z - Math.sin(a) * out + Math.cos(a) * ahead,
           );
       guitar.visible = true;
-      place(guitar.position, -0.07, 0.74, 0.27);
+      place(guitar.position, -0.07, 0.74 + lift, 0.27);
       guitar.rotation.set(-0.16, a, 0.2, "YXZ");
       guitar.updateMatrixWorld(true);
       const slide = Math.floor(t / 3.33) % 4;
@@ -475,7 +509,7 @@ export function makeExtras(scene, materials) {
       return { hands, elbows };
     },
     // A marshmallow on a stick. `heat` is seconds over the fire.
-    toast(p, heat, t) {
+    toast(p, heat, t, fish) {
       const { x, z } = p.root.position,
         dx = campfire.x - x,
         dz = campfire.z - z,
@@ -497,6 +531,23 @@ export function makeExtras(scene, materials) {
       const long = hands[1].distanceTo(tip);
       twig.scale.z = long / 1.15;
       twig.position.z = long / 2;
+      mallow.visible = !fish;
+      supper.visible = !!fish;
+      if (fish) {
+        // Raw silver, then brown, then charcoal.
+        const k = Math.min(1, heat / 26),
+          c = Math.max(0, Math.min(1, (heat - 28) / 16)),
+          l = Math.min(0.42, fish.cm / 100);
+        supper.position.z = long - 0.02;
+        supper.rotation.z = t * 0.5;
+        supper.scale.setScalar(l);
+        supper.material.color.set(0xaab5a8).lerp(browned, k).lerp(charred, c);
+        supper.material.metalness = 0.4 * (1 - k);
+        if (t - sizzled > 1.5) {
+          sizzled = t;
+          cue("sizzle", tip.x, tip.z, 0.5 + k * 0.6);
+        }
+      }
       mallow.position.z = long;
       mallow.rotation.z = t * 0.8;
       // White, gold, brown, black. Past brown it catches.
@@ -517,12 +568,25 @@ export function makeExtras(scene, materials) {
       cue("hiss", 1.9, 0.5);
     },
     begin() {
-      guitar.visible = stick.visible = false;
+      for (const g of guitars) g.visible = false;
+      stick.visible = false;
     },
     update(
       t,
       dt,
-      { time, me, inside, stir, room, warm, figure, scoping, catches, photos },
+      {
+        time,
+        me,
+        inside,
+        stir,
+        room,
+        warm,
+        figure,
+        scoping,
+        catches,
+        photos,
+        bake,
+      },
     ) {
       market.visible = !!eventAt(time, "market");
       buoys.forEach((b, i) => {
@@ -541,15 +605,17 @@ export function makeExtras(scene, materials) {
         !me.room &&
         Math.hypot(me.pos[0] - hammock.x, me.pos[1] - hammock.z) < 2.6;
       if (here !== lain) {
-        rocking += here ? 0.9 : -0.7;
+        rocking += here ? 0.2 : -0.35;
         lain = here;
         cue("creak", hammock.x, hammock.z);
       }
-      const push = here ? 0.13 * Math.sin(t * 1.55) : 0.03 * Math.sin(t * 0.7);
+      const push = here ? 0.045 * Math.sin(t * 1.9) : 0.02 * Math.sin(t * 0.7);
+      const bears = T.MathUtils.damp(load, here ? 1 : 0, 6, dt);
+      if (Math.abs(bears - load) > 1e-4) hang((load = bears));
       rocking += ((push - rock) * 6.2 - rocking * 0.5) * dt;
       rock += rocking * dt;
       sling.rotation.x = rock;
-      if (here && Math.sin(t * 1.55) > 0.995)
+      if (here && Math.sin(t * 1.9) > 0.9975)
         cue("creak", hammock.x, hammock.z, 0.5);
       glass.visible = !scoping;
       chimneys.forEach((c, n) =>
@@ -589,7 +655,151 @@ export function makeExtras(scene, materials) {
           s.material.opacity = (0.08 + burst * 0.36) * Math.sin(k * PI);
         }
       if (room?.wall) room.wall(catches, photos);
+      room?.dough?.(bake, dt);
     },
+  };
+}
+// What you are making, on Karim's counter and then in his oven.
+function makeDough(room) {
+  const pale = new T.Color(0xf0dcb4),
+    stages = [
+      pale,
+      new T.Color(0xc98a3c),
+      new T.Color(0x7a4420),
+      new T.Color(0x1f1612),
+    ],
+    skin = new T.MeshStandardMaterial({ color: pale, roughness: 0.75 }),
+    holder = new T.Group(),
+    ball = new T.Mesh(new T.SphereGeometry(0.15, 26, 16), skin),
+    forms = { loaf: new T.Group(), braid: new T.Group(), star: new T.Group() },
+    add = (to, g, x, y, z, a = 0) => {
+      const m = new T.Mesh(g, skin);
+      m.position.set(x, y, z);
+      m.rotation.y = a;
+      m.castShadow = true;
+      to.add(m);
+    };
+  ball.castShadow = true;
+  add(
+    forms.loaf,
+    new T.SphereGeometry(0.13, 22, 14).scale(1.5, 0.75, 0.85),
+    0,
+    0.06,
+    0,
+  );
+  for (let i = -1; i < 2; i++)
+    add(
+      forms.loaf,
+      new T.CapsuleGeometry(0.013, 0.12, 4, 8).rotateX(PI / 2),
+      i * 0.09,
+      0.145 - Math.abs(i) * 0.013,
+      0,
+      0.5,
+    );
+  for (let i = 0; i < 9; i++)
+    for (const s of [-1, 1])
+      add(
+        forms.braid,
+        new T.SphereGeometry(0.055, 14, 10).scale(1.4, 0.85, 0.8),
+        (i - 4) * 0.045,
+        0.045,
+        s * 0.03,
+        s * 0.7,
+      );
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * 2 * PI;
+    add(
+      forms.star,
+      new T.ConeGeometry(0.062, 0.18, 14).scale(1, 1, 0.6).rotateX(PI / 2),
+      Math.sin(a) * 0.1,
+      0.04,
+      Math.cos(a) * 0.1,
+      a,
+    );
+  }
+  add(
+    forms.star,
+    new T.SphereGeometry(0.09, 16, 10).scale(1, 0.55, 1),
+    0,
+    0.045,
+    0,
+  );
+  const flour = new T.Mesh(
+    new T.CircleGeometry(0.36, 30).rotateX(-PI / 2),
+    new T.MeshStandardMaterial({
+      color: 0xfaf6ea,
+      roughness: 1,
+      transparent: true,
+      opacity: 0.55,
+    }),
+  );
+  holder.add(ball, flour, ...Object.values(forms));
+  room.scene.add(holder);
+  let known = 0,
+    squash = 0,
+    was = null;
+  const top = [-1, 0.985, -1.95],
+    mouth = [3.1, 0.98, -3.12];
+  return (bake, dt) => {
+    holder.visible = !!bake || !!was?.out;
+    if (!bake) {
+      if (was?.step === "oven") {
+        // Out it comes, onto the counter, to be looked at.
+        cue("door", mouth[0], mouth[2], 0.6);
+        cue("crunch", ...[top[0], top[2]], 0.8);
+        was = { out: 6 };
+      }
+      if (was?.out) {
+        was.out = Math.max(0, was.out - dt);
+        holder.position.set(...top);
+        flour.visible = false;
+        if (!was.out) was = null;
+      } else was = null;
+      known = 0;
+      return;
+    }
+    if (bake.step === "knead" && bake.n !== known) {
+      known = bake.n;
+      squash = 1;
+      cue("dough", top[0], top[2]);
+    }
+    if (bake.step === "oven" && was?.step === "shape")
+      cue("door", mouth[0], mouth[2], 0.6);
+    squash = Math.max(0, squash - dt * 2.4);
+    const flat = Math.sin(Math.min(1, squash) * PI) * 0.45,
+      k = Math.min(1, known / 8);
+    ball.visible = bake.step !== "oven";
+    // It starts out rough and slumped, and firms up as you work it.
+    ball.scale.set(
+      1.25 - 0.2 * k + flat * 0.6,
+      0.55 + 0.25 * k - flat,
+      1.1 - 0.05 * k + flat * 0.3,
+    );
+    ball.position.y = 0.15 * ball.scale.y;
+    ball.rotation.y = known * 0.9;
+    flour.visible = bake.step !== "oven";
+    for (const n in forms)
+      forms[n].visible = bake.step === "oven" && bake.shape === n;
+    holder.position.set(...(bake.step === "oven" ? mouth : top));
+    const heat =
+      bake.step === "oven"
+        ? Math.min(
+            2.99,
+            bake.t < 12
+              ? bake.t / 14
+              : bake.t < 24
+                ? 0.86 + (bake.t - 12) / 50
+                : 1.1 + (bake.t - 24) / 7,
+          )
+        : 0;
+    skin.color
+      .copy(stages[Math.floor(heat)])
+      .lerp(stages[Math.floor(heat) + 1], heat % 1);
+    // A little spring in the oven.
+    const rise =
+      bake.step === "oven" ? 0.85 + 0.25 * Math.min(1, bake.t / 14) : 1;
+    for (const n in forms) forms[n].scale.setScalar(rise);
+    was = { step: bake.step };
   };
 }
 // The best catch in a frame of honor, and your last three photographs.

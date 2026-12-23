@@ -90,6 +90,21 @@ export function makeCampfire(scene, materials) {
       );
   scene.add(kit.build(materials));
 
+  const fire = makeFire(scene, x, y, z);
+  return {
+    update(t, minute, camera, damp = 0) {
+      // A little warmth is left in the ashes late at night.
+      fire.update(
+        t,
+        blaze(minute) * (1 - damp),
+        camera,
+        minute > 1400 || minute < 90 ? 0.35 : 0,
+      );
+    },
+  };
+}
+// Flames, embers, sparks, smoke and the light they give, at any size.
+export function makeFire(scene, x, y, z, big = 1) {
   const life = { value: 0 },
     time = { value: 0 };
   const flameMaterial = (seed) =>
@@ -135,7 +150,7 @@ void main(){
   });
   // Embers in the bed, and sparks that lift off it.
   const bed = new T.Mesh(
-    new T.CircleGeometry(0.42, 20).rotateX(-PI / 2),
+    new T.CircleGeometry(0.42 * big, 20).rotateX(-PI / 2),
     new T.MeshBasicMaterial({
       map: paint(64, 64, (g) => {
         for (let i = 0; i < 130; i++) {
@@ -191,35 +206,31 @@ void main(){
     return s;
   });
   // Warm light, and its pool on the shingle.
-  const light = new T.PointLight(0xff8a3a, 0, 22, 1.5);
-  light.position.set(x, y + 0.95, z);
+  const light = new T.PointLight(0xff8a3a, 0, 22 * big, 1.5);
+  light.position.set(x, y + 0.95 * big, z);
   scene.add(light);
 
   return {
-    update(t, minute, camera, damp = 0) {
-      const on = blaze(minute) * (1 - damp),
-        d = camera.position.distanceTo(light.position);
+    light,
+    update(t, on, camera, ashes = 0) {
+      const d = camera.position.distanceTo(light.position);
       time.value = t;
       life.value = on;
       const show = on > 0.01;
       for (const m of flames) {
         m.visible = show;
         m.rotation.y = Math.atan2(camera.position.x - x, camera.position.z - z);
-        m.scale.setScalar(0.45 + 0.55 * on);
+        m.scale.setScalar((0.45 + 0.55 * on) * big);
       }
       const flicker =
         0.84 +
         0.1 * Math.sin(t * 9.7) * Math.sin(t * 5.3) +
         0.06 * Math.sin(t * 23);
-      light.intensity = 30 * on * flicker;
+      light.intensity = 30 * on * flicker * big * big;
       light.position.x = x + Math.sin(t * 7.1) * 0.05;
-      // A little warmth is left in the ashes late at night.
-      bed.material.opacity = Math.max(
-        on,
-        minute > 1400 || minute < 90 ? 0.35 : 0,
-      );
+      bed.material.opacity = Math.max(on, ashes);
       bed.visible = bed.material.opacity > 0.01;
-      sparks.visible = show && d < 45;
+      sparks.visible = show && d < 45 * big;
       if (sparks.visible) {
         const p = sparks.geometry.attributes.position;
         for (let i = 0; i < N; i++) {
@@ -227,24 +238,24 @@ void main(){
             a = i * 2.4 + t * 0.6;
           p.setXYZ(
             i,
-            x + Math.sin(a) * (0.1 + k * 0.45),
-            y + 0.3 + k * (1.6 + (i % 4) * 0.5),
-            z + Math.cos(a * 1.3) * (0.1 + k * 0.45),
+            x + Math.sin(a) * (0.1 + k * 0.45) * big,
+            y + 0.3 + k * (1.6 + (i % 4) * 0.5) * big,
+            z + Math.cos(a * 1.3) * (0.1 + k * 0.45) * big,
           );
         }
         p.needsUpdate = true;
         sparks.material.opacity = on;
       }
       for (const s of smoke) {
-        s.visible = show && d < 160;
+        s.visible = show && d < 160 * big;
         if (!s.visible) continue;
         const k = (t * 0.09 + s.userData.k) % 1;
         s.position.set(
           x + k * 1.3 + Math.sin(t * 0.5 + k * 8) * 0.3 * k,
-          y + 1.1 + k * 4.2,
+          y + (1.1 + k * 4.2) * big,
           z - k * 0.5,
         );
-        s.scale.setScalar(0.4 + k * 1.9);
+        s.scale.setScalar((0.4 + k * 1.9) * big);
         s.material.opacity = 0.13 * Math.sin(k * PI) * on;
       }
     },

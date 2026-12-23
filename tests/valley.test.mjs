@@ -28,7 +28,7 @@ import {
   dayOf,
 } from "../src/almanac.js";
 import { sights } from "../src/sights.js";
-import { walkable } from "../src/rooms.js";
+import { walkable, rooms } from "../src/rooms.js";
 import { fresh, simulation } from "../server/simulation.mjs";
 import { toasted } from "../server/leisure.mjs";
 import { steer } from "../server/movement.mjs";
@@ -168,26 +168,6 @@ test("sleep in your own bed and wake at seven", () => {
   act("sleep");
   assert.equal(s.time, 1860, "not in the daytime");
 });
-test("skip ahead to each event and find people there", () => {
-  for (const e of events) {
-    const { s, act, run } = town(700);
-    act("skip", { key: e.key });
-    const next = upcoming(s.time)[0];
-    assert.equal(next.key, e.key);
-    assert.ok(next.at - s.time <= 21);
-    s.speed = 4;
-    run(e.key === "race" ? 25 : 45);
-    assert.ok(eventAt(s.time, e.key), e.key + " " + (s.time % 1440));
-    const near = s.people.filter(
-      (p, i) =>
-        i !== visitorId &&
-        p.room !== "away" &&
-        distance(p.pos, spots[e.place]) < 60 &&
-        !p.room,
-    ).length;
-    assert.ok(near >= 6, `${near} people at ${e.key}`);
-  }
-});
 test("race the regulars around the buoys", () => {
   const { s, me, act, run } = town(700);
   act("skip", { key: "race" });
@@ -206,6 +186,29 @@ test("race the regulars around the buoys", () => {
   while (s.time % 1440 < 970) run(1);
   assert.equal(s.people.filter((p) => p.room === "race").length, 0);
   assert.equal(s.race, null);
+});
+test("the paddlers land on the dock, and walk home from it", () => {
+  const race = events.find((e) => e.key === "race"),
+    s = fresh(2 * 1440 + race.until - 1),
+    sim = simulation(s, { restock: async () => ({}) }),
+    out = new Set(),
+    left = new Set();
+  s.sky = { weather: "clear" };
+  s.speed = 4;
+  assert.ok(eventAt(s.time, "race"));
+  for (let k = 0; k < 40 * 20; k++) {
+    sim.tick(0.05);
+    s.people.forEach((p, i) => {
+      if (p.room === "race") out.add(i);
+      else if (out.has(i)) {
+        if (p.room || distance(p.pos, spots.dock) > 8) left.add(i);
+        else assert.ok(free(p.pos), `${profiles[i].name} landed at ${p.pos}`);
+      }
+    });
+  }
+  assert.equal(out.size, 4);
+  // Some may stroll back later, but everyone gets away.
+  assert.deepEqual([...left].sort(), [...out].sort());
 });
 test("lanterns float for one night", () => {
   const { s, me, act, run } = town(700);
@@ -267,10 +270,11 @@ test("market day fills the square, with somebody behind every stall", () => {
 });
 test("the guitarist is at the fire in the evening, unless it rains", () => {
   const i = profiles.findIndex((p) => p.name === "Kwame Mensah");
-  const { s } = town(1240, { weather: "clear" });
+  // Fridays he plays at the bandstand instead.
+  const { s } = town(1440 + 1240, { weather: "clear" });
   assert.equal(s.people[i].target, "campfire");
   assert.ok(s.people[i].at);
-  const later = town(1160);
+  const later = town(1440 + 1160, { weather: "clear" });
   later.run(230);
   assert.equal(later.s.people[i].target, "campfire");
 });

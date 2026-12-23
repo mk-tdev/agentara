@@ -30,6 +30,12 @@ import {
   telescope,
   isle,
   trestles,
+  sledRun,
+  bonfire,
+  longTable,
+  rail,
+  porch,
+  rows,
 } from "./town.js";
 import {
   height,
@@ -242,6 +248,18 @@ const sites = [
   [hammock.x, hammock.z, 4],
   [...telescope, 1.6],
   ...trestles.map(([x, z]) => [x, z, 2.2]),
+  ...Array.from({ length: 24 }, (_, i) => [
+    sledRun.from[0] + ((sledRun.to[0] - sledRun.from[0]) * i) / 22,
+    sledRun.from[1] + ((sledRun.to[1] - sledRun.from[1]) * i) / 22,
+    3,
+  ]),
+  [bonfire.x, bonfire.z, 7.5],
+  [longTable.x - 2.5, longTable.z, 4],
+  [longTable.x + 2.5, longTable.z, 4],
+  [...rail, 4],
+  [porch.bench[0], porch.bench[1], 2.4],
+  [rows.x - 2.5, rows.z + 2, 4],
+  [rows.x + 2.5, rows.z + 2, 4],
 ];
 for (const list of [trees, boulders])
   for (let i = list.length - 1; i >= 0; i--) {

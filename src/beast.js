@@ -15,15 +15,17 @@ const a = new T.Vector3(),
   q = new T.Quaternion(),
   turn = new T.Quaternion();
 export async function makeBeast(name, prefix, scale = 1) {
-  const src = (await model(`people/${name}.glb`)).scene,
-    map = texture(`people/${name}_body.webp`, true, false),
-    figure = clone(src),
+  // Either the name of a model, or a figure made elsewhere, in meters.
+  const own = typeof name !== "string",
+    src = own ? name : (await model(`people/${name}.glb`)).scene,
+    map = own ? null : texture(`people/${name}_body.webp`, true, false),
+    figure = own ? name : clone(src),
     root = new T.Group(),
     body = new T.Group(),
     bones = {};
-  map.flipY = true;
+  if (map) map.flipY = true;
   figure.traverse((n) => {
-    if (n.isMesh) {
+    if (n.isMesh && !own) {
       n.material = new T.MeshStandardMaterial({
         map,
         roughness: 0.9,
@@ -34,7 +36,7 @@ export async function makeBeast(name, prefix, scale = 1) {
     }
     if (n.name.startsWith(prefix)) bones[n.name.slice(prefix.length)] = n;
   });
-  figure.scale.setScalar(0.01 * scale);
+  figure.scale.setScalar((own ? 1 : 0.01) * scale);
   body.add(figure);
   root.add(body);
   root.updateMatrixWorld(true);
@@ -97,6 +99,8 @@ export async function makeBeast(name, prefix, scale = 1) {
         graze = 0,
         shake = 0,
         tilt = 0,
+        // How far the tail hangs below where the model carries it.
+        droop = 0,
       },
     ) {
       const ease = (k, v, r = 5) => (now[k] = damp(now[k], v, r, dt));
@@ -188,7 +192,8 @@ export async function makeBeast(name, prefix, scale = 1) {
         bend(n, 0, 1, 0, now.look * k);
       }
       if (bones.Tail) {
-        bend("Tail", 1, 0, 0, now.lie * -0.35 + 0.18);
+        bend("Tail", 1, 0, 0, now.lie * -0.35 + 0.18 - droop * 0.75);
+        if (droop) bend("Tail1", 1, 0, 0, -droop * 0.45);
         bend("Tail", 0, 1, 0, Math.sin(t * 13) * 0.55 * now.wag);
         bend("Tail1", 0, 1, 0, Math.sin(t * 13 - 0.6) * 0.3 * now.wag);
       }

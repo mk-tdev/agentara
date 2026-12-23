@@ -11,7 +11,13 @@ const view = (k, name, hint, range) => ({
   range,
 });
 export const sights = [
-  ["deer", "Roe deer", "Dawn and dusk, at the edge of the woods."],
+  ["deer", "Roe deer", "Grazing where the woods open up. Keep still."],
+  [
+    "bear",
+    "Brown bear",
+    "Deep in the forest, spring to autumn. Not too close.",
+  ],
+  ["pike", "A pike", "Dive among the weeds and look for the longest fish."],
   ["heron", "Grey heron", "Fishing in the shallows. Go slowly."],
   ["eagle", "Golden eagle", "Circling over the peak on a dry day."],
   ["duck", "Mallards", "Along the promenade, most of the time."],
@@ -53,6 +59,10 @@ export const sights = [
       ["race", "The boat race", "Sunday at three."],
       ["lanterns", "Lantern night", "Wednesday, after dark."],
       ["snow", "Snow on the roofs", "Wait for winter."],
+      ["bonfire", "The midsummer bonfire", "Once a year, in the park."],
+      ["lights", "Winter lights", "The linden, after dark in the cold months."],
+      ["snowman", "A snowman", "Somebody has to build it first."],
+      ["concert", "The band", "Friday evening at the bandstand."],
     ].map(([key, name, hint]) => ({ key, name, hint, kind: "moment" })),
   );
 export const sightKeys = new Set(sights.map((q) => q.key));

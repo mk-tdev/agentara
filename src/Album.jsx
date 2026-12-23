@@ -5,6 +5,7 @@ import { album } from "./album.js";
 import { sights } from "./sights.js";
 import { clock } from "./map.js";
 import { dayName } from "./almanac.js";
+import { finds } from "./delights.js";
 
 const named = Object.fromEntries(sights.map((q) => [q.key, q.name]));
 export const nameOf = (k) => named[k] || k;
@@ -137,6 +138,35 @@ export function Album({ s }) {
                   {on
                     ? "Day " + (1 + Math.floor(s.found[q.key] / 1440))
                     : q.hint}
+                </small>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <h3>
+        Pressed and kept, {finds.filter((f) => s.pressed?.[f.key]).length} of{" "}
+        {finds.length}
+      </h3>
+      <ul className="sights">
+        {finds.map((f) => {
+          const had = s.pressed?.[f.key];
+          return (
+            <li key={f.key}>
+              <span className={"stamp" + (had ? " on" : "")}>
+                {had && <Check size={14} strokeWidth={3} />}
+              </span>
+              <span>
+                <b>{f.name}</b>
+                <small>
+                  {had
+                    ? "Day " +
+                      (1 + Math.floor(had.t / 1440)) +
+                      (had.n > 1 ? ", picked " + had.n + " times" : "")
+                    : f.season[0].toUpperCase() +
+                      f.season.slice(1) +
+                      ". " +
+                      f.hint}
                 </small>
               </span>
             </li>

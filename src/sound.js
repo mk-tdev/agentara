@@ -4,6 +4,7 @@
 import { lake, shore, campfire, fountain } from "./town.js";
 import { streamAt, height } from "./terrain.js";
 import { spots, distance } from "./map.js";
+import { makeVoices, perform, keyboard } from "./tunes.js";
 const saved = () => {
   try {
     return localStorage.getItem("sound") !== "off";
@@ -12,7 +13,7 @@ const saved = () => {
   }
 };
 export const sound = { on: saved() };
-let ctx, master, muffle, close, layers, noise, hiss;
+let ctx, master, muffle, close, layers, noise, hiss, voices, stage;
 // Where the listener was last heard to be.
 const ear = { x: 0, z: 0, heading: 0, room: null };
 let nextCrackle = 0,
@@ -213,7 +214,15 @@ export function wake() {
     rain: layer("highpass", 1500, 0.2, 0.16, 7),
     roof: layer("bandpass", 420, 0.35, 0.2, 4),
     engine: layer("lowpass", 105, 1.3, 0.6, 0.17),
+    // One slow wave you can breathe with, a runner on snow, and being under.
+    tide: layer("lowpass", 640, 0.4),
+    runner: layer("bandpass", 900, 0.6, 0.2, 0.7),
+    deep: layer("lowpass", 160, 0.7, 0.3, 6),
+    stew: layer("lowpass", 700, 1.4, 0.4, 0.23),
   };
+  voices = makeVoices(ctx, string);
+  stage = { gain: ctx.createGain(), pan: ctx.createStereoPanner() };
+  stage.gain.connect(stage.pan).connect(master);
   hall = echo();
   hall.connect(muffle);
   gather();
@@ -367,6 +376,147 @@ export const kinds = {
       o.stop(t + d + l + 0.05);
     }
   },
+  // Blades and hooves.
+  skate(t, v, p) {
+    burst(t, any(2600, 3600), 0.34, 0.05 * v, p, 0.9, 0.3);
+    burst(t + 0.02, 900, 0.22, 0.03 * v, p, 1.2, 0.2);
+  },
+  hoof(t, v, p) {
+    tone(t, any(210, 260), 120, 0.05, 0.13 * v, p);
+    burst(t, any(900, 1300), 0.04, 0.08 * v, p, 2.2, 0.05);
+  },
+  clop(t, v, p) {
+    tone(t, 120, 70, 0.07, 0.13 * v, p);
+    burst(t, 520, 0.08, 0.05 * v, p, 0.8, 0.1);
+  },
+  snort(t, v, p) {
+    for (let i = 0; i < 9; i++)
+      burst(
+        t + i * 0.036,
+        620 - i * 24,
+        0.045,
+        0.09 * v * (1 - i / 11),
+        p,
+        0.9,
+        0.3,
+      );
+  },
+  // A bear letting you know that it knows.
+  huff(t, v, p) {
+    for (const [d, f] of [
+      [0, 340],
+      [0.42, 290],
+    ]) {
+      burst(t + d, f, 0.3, 0.3 * v, p, 0.8, 0.06);
+      burst(t + d, f * 3.2, 0.2, 0.05 * v, p, 0.6, 0.08);
+    }
+  },
+  ice(t, v, p) {
+    burst(t, any(2200, 3000), 0.09, 0.03 * v, p, 1.4, 0.2);
+    tone(t, 300, 180, 0.03, 0.02 * v, p);
+  },
+  pick(t, v, p) {
+    burst(t, 2600, 0.035, 0.07 * v, p, 2, 0.1);
+    burst(t + 0.05, 3600, 0.16, 0.02 * v, p, 0.5, 0.4);
+  },
+  scrunch(t, v, p) {
+    for (let i = 0; i < 12; i++)
+      burst(t + i * 0.05, any(700, 1500), 0.08, 0.05 * v, p, 1.4, 0.3);
+  },
+  whistle(t, v, p) {
+    const o = ctx.createOscillator(),
+      g = ctx.createGain(),
+      a = ctx.createStereoPanner();
+    o.frequency.setValueAtTime(880, t);
+    o.frequency.exponentialRampToValueAtTime(1720, t + 1.1);
+    o.frequency.setValueAtTime(1720, t + 2.2);
+    o.frequency.exponentialRampToValueAtTime(700, t + 2.9);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.022 * v, t + 1.2);
+    g.gain.setValueAtTime(0.022 * v, t + 2.2);
+    g.gain.linearRampToValueAtTime(0, t + 2.9);
+    a.pan.value = p;
+    o.connect(g).connect(a).connect(bus());
+    o.start(t);
+    o.stop(t + 3);
+    burst(t + 0.6, 4200, 2.2, 0.03 * v, p, 0.6, 0.5);
+  },
+  pour(t, v, p) {
+    burst(t, 1300, 2, 0.04 * v, p, 1.4, 0.2);
+    bubbles(t, 26, 1.9, 520, 1500, 0.03 * v, p);
+  },
+  sip(t, v, p) {
+    burst(t, 2900, 0.26, 0.02 * v, p, 1.6, 0.7);
+    tone(t + 0.42, 240, 150, 0.08, 0.02 * v, p);
+  },
+  dough(t, v, p) {
+    tone(t, 105, 62, 0.13, 0.17 * v, p);
+    burst(t, 380, 0.17, 0.07 * v, p, 0.7, 0.25);
+  },
+  crunch(t, v, p) {
+    for (let i = 0; i < 8; i++)
+      burst(
+        t + i * any(0.02, 0.05),
+        any(1800, 4200),
+        0.03,
+        0.06 * v,
+        p,
+        1.8,
+        0.1,
+      );
+  },
+  sizzle(t, v, p) {
+    for (let i = 0; i < 22; i++)
+      burst(t + any(0, 1.6), any(3200, 6200), 0.05, 0.018 * v, p, 1.2, 0.2);
+  },
+  // Hands, a lawn or a hall full of them.
+  clap(t, v, p) {
+    for (let i = 0; i < 90; i++) {
+      const at = any(0, 3.4) ** 1.0,
+        fade = at < 0.4 ? at / 0.4 : 1 - (at - 0.4) / 3.2;
+      burst(
+        t + at,
+        any(900, 1900),
+        0.03,
+        0.06 * v * fade,
+        p + any(-0.3, 0.3),
+        1.3,
+        0.05,
+      );
+    }
+  },
+  bubble(t, v, p) {
+    bubbles(t, 22, 1.5, 150, 620, 0.055 * v, p);
+    burst(t, 420, 1.3, 0.03 * v, p, 0.5, 0.2);
+  },
+  // Air through a regulator.
+  inhale: (t, v, p) => burst(t, 1500, 1.25, 0.028 * v, p, 1.4, 0.45),
+  // A drop falling a long way into still water, in a stone room.
+  echo(t, v, p) {
+    const f = any(620, 1300);
+    [0, 0.21, 0.4, 0.63].forEach((d, i) =>
+      tone(
+        t + d,
+        f,
+        f * 1.5,
+        0.07,
+        (0.07 * v) / (1 + i * 1.6),
+        p * (i % 2 ? -1 : 1),
+      ),
+    );
+  },
+  shimmer(t, v, p) {
+    [0, 4, 7, 12, 16].forEach((n, i) =>
+      tone(
+        t + i * 0.09,
+        523 * 2 ** (n / 12),
+        523 * 2 ** (n / 12),
+        1.7,
+        0.017 * v,
+        p,
+      ),
+    );
+  },
   whoosh: (t, v, p) => burst(t, 2400, 0.42, 0.045 * v, p, 1.1, 0.45),
   reel(t, v, p) {
     for (let i = 0; i < 3; i++)
@@ -463,6 +613,17 @@ export const kinds = {
 kinds.paved = kinds.cobble;
 // How far a sound carries, where that is not the usual 45 meters.
 const carries = {
+  skate: 40,
+  hoof: 60,
+  clop: 40,
+  snort: 45,
+  huff: 50,
+  clap: 90,
+  whistle: 60,
+  sip: 10,
+  pick: 12,
+  echo: 40,
+
   cry: 420,
   croak: 120,
   plunge: 90,
@@ -477,7 +638,16 @@ const carries = {
   reel: 20,
   plip: 25,
 };
-for (const k of ["wood", "cobble", "paved", "gravel", "dirt", "grass", "snow"])
+for (const k of [
+  "wood",
+  "cobble",
+  "paved",
+  "gravel",
+  "dirt",
+  "grass",
+  "snow",
+  "ice",
+])
   carries[k] = 16;
 // Called every frame. Indoors, these are the room's own coordinates.
 export const hearFrom = (x, z, heading, room) =>
@@ -558,6 +728,49 @@ function guitar(volume, pan) {
     playing.at += beat * (n % 2 ? 1.04 : 0.96);
   }
 }
+// One note of your own, and the chord that follows it around.
+let drone = { at: 0, n: 0 };
+export function note(kind, k) {
+  if (!ctx || ctx.state !== "running") return;
+  const now = ctx.currentTime,
+    out = ctx.createGain(),
+    room = ctx.createGain();
+  out.gain.value = kind === "piano" ? 0.55 : 0.5;
+  room.gain.value = ear.room === "church" ? 0.5 : 0.12;
+  out.connect(master);
+  out.connect(room).connect(hall_());
+  voices[kind](keyboard[k], now + 0.004, any(0.8, 1), out);
+  // Under a melody, every couple of seconds, something low to lean on.
+  if (now - drone.at > 2.2) {
+    if (now - drone.at > 9) drone.n = 0;
+    const low = [43, 40, 48, 50][drone.n++ % 4];
+    drone.at = now;
+    voices[kind](low, now + 0.01, 0.55, out);
+    voices[kind](low + 7, now + 0.05, 0.3, out);
+  }
+  played.notes = (played.notes || 0) + 1;
+}
+// The echo, unmuffled, for things in the same room.
+let wide = null;
+const hall_ = () => {
+  if (!wide) {
+    wide = ctx.createConvolver();
+    wide.buffer = hall.buffer;
+    wide.connect(master);
+  }
+  return wide;
+};
+// One wave in, one wave out.
+export function swell(inward, seconds, high = false) {
+  if (!ctx || ctx.state !== "running") return;
+  const g = layers.tide,
+    now = ctx.currentTime;
+  g.cancelScheduledValues(now);
+  g.setTargetAtTime(inward ? (high ? 0.42 : 0.6) : 0.03, now, seconds / 2.6);
+}
+export function calm() {
+  if (ctx) layers?.tide.setTargetAtTime(0, ctx.currentTime, 0.8);
+}
 const near = (d, reach) => Math.max(0, 1 - d / reach) ** 2;
 const hump = (m, a, b, c, d) =>
   Math.max(0, Math.min(1, (m - a) / (b - a), (d - m) / (d - c)));
@@ -577,6 +790,13 @@ export function listen({
   storm = 0,
   winter = 0,
   music = null,
+  // [kind, volume, where] for anything more than one guitar.
+  tune = null,
+  pyre = null,
+  under = 0,
+  sled = 0,
+  boil = 0,
+  breath = null,
 }) {
   if (!ctx || ctx.state !== "running") return;
   const now = ctx.currentTime,
@@ -597,7 +817,15 @@ export function listen({
     land = Math.min(1, Math.max(0, up - 40) / 220),
     offshore = wet ? near(z - shore(x), 230) : 1,
     wooded = Math.min(1, Math.max(0, (-z - 40) / 60)) * (1 - land * 0.6);
-  set("lap", (wet ? 0.42 : near(Math.abs(z - shore(x)), 60) * 0.5) * high);
+  set("deep", under * 0.9);
+  set("runner", Math.min(0.5, sled * 0.055));
+  set("stew", boil * 0.3);
+  set(
+    "lap",
+    (breath ? 0.25 : 1) *
+      (wet ? 0.42 : near(Math.abs(z - shore(x)), 60) * 0.5) *
+      high,
+  );
   const brook = streamAt(x, z).d;
   set(
     "brook",
@@ -612,7 +840,8 @@ export function listen({
   set("roof", room ? rain * 1.1 : rain * 0.12);
   set("leaves", (0.022 + wooded * 0.05) * (1 - land * 0.7) * offshore);
   const hearth = near(distance([x, z], [campfire.x, campfire.z]), 26) * blaze,
-    fire = room === "hut" ? 1 : room ? 0 : hearth;
+    big = pyre ? near(distance([x, z], pyre), 60) * pyre[2] * 1.6 : 0,
+    fire = room === "hut" ? 1 : room ? 0 : Math.max(hearth, big);
   set("fire", fire * 0.42);
   set("rush", Math.min(0.5, Math.abs(hull) * 0.16));
   set("fountain", near(distance([x, z], fountain), 24) * 0.2 * high);
@@ -622,7 +851,18 @@ export function listen({
       near(distance([x, z], [ferry.x, ferry.z]), 190) *
         (0.1 + 0.5 * (ferry.way || 0)),
     );
-  muffle.frequency.setTargetAtTime(room ? 650 : 12000, now, 0.35);
+  muffle.frequency.setTargetAtTime(
+    under ? 380 : room === "cave" ? 420 : room ? 650 : 12000,
+    now,
+    under ? 0.08 : 0.35,
+  );
+  if (tune) {
+    const [kind, volume, at] = tune,
+      d = at && !room ? near(distance([x, z], at), 70) : 1;
+    stage.gain.gain.setTargetAtTime(volume * d * (under ? 0.1 : 1), now, 0.4);
+    stage.pan.pan.setTargetAtTime(at && !room ? side(at) * 0.6 : 0, now, 0.4);
+    if (d > 0.01) played.beats = perform(ctx, voices, kind, 0.6, stage.gain);
+  } else stage.gain.gain.setTargetAtTime(0, now, 0.6);
 
   // Birds go quiet in the rain and leave for the winter. So do the crickets.
   const hush = (1 - Math.min(1, rain * 2)) * (1 - winter * 0.8),

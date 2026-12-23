@@ -196,7 +196,7 @@ function makeTerrain(mask) {
   mat.onBeforeCompile = (s) => {
     matte(s);
     for (const k in maps) s.uniforms[k] = { value: maps[k] };
-    for (const k of ["wetK", "snowK", "autumnK", "springK"])
+    for (const k of ["wetK", "snowK", "autumnK", "springK", "diveK", "diveT"])
       s.uniforms[k] = air[k];
     s.vertexShader = s.vertexShader
       .replace(
@@ -212,7 +212,7 @@ function makeTerrain(mask) {
         "#include <common>",
         `#include <common>
 varying vec3 vW;varying vec3 vWN;
-uniform float wetK,snowK,autumnK,springK;
+uniform float wetK,snowK,autumnK,springK,diveK,diveT;
 uniform sampler2D ${Object.keys(maps).join(",")};
 ${noiseGLSL}
 vec3 bump;float wet;
@@ -249,7 +249,15 @@ c=mix(c,vec3(.86,.9,.96)*(.82+.25*texture2D(tSnow,p/14.).r),snow);
 float beach=smoothstep(1.15,.35,vW.y+(n2-.5)*.7)*smoothstep(330.,300.,abs(p.x));
 c=mix(c,texture2D(tPebble,p/2.2).rgb*.92,beach);
 c*=mix(1.,.62,smoothstep(.28,-.05,vW.y));
-c=mix(c,vec3(.10,.17,.16),smoothstep(-.4,-7.,vW.y)*.9);
+c=mix(c,vec3(.10,.17,.16),smoothstep(-.4,-7.,vW.y)*.9*(1.-diveK));
+// From below you see the bed itself: shingle, giving way to silt, under a
+// moving net of light.
+if(diveK>.5&&vW.y<0.){
+ vec3 silt=mix(vec3(.30,.27,.19),vec3(.17,.17,.12),n2)*(.75+.5*n3);
+ c=mix(c,silt,smoothstep(.3,.75,smoothstep(-1.5,-9.,vW.y)+(n2-.5)*.9));
+ vec2 q=p*.9+vec2(vnoise(p*.8+diveT*.22),vnoise(p.yx*.8-diveT*.19))*1.5;
+ float net=pow(ridge(q+diveT*.12)*ridge(q.yx*1.27-diveT*.1+7.),5.);
+ c*=.8+3.2*net*exp(vW.y*.16);}
 float edge=(n3-.5)*.42;
 float gv=smoothstep(.42,.62,m.g+edge),st=smoothstep(.42,.58,m.r+edge*.5);
 c=mix(c,texture2D(tTrail,p/2.7).rgb*(.95+.3*n2),gv*(1.-beach*.5));
@@ -915,7 +923,8 @@ function makeTrees(renderer, scene) {
     },
   };
 }
-function makeBoulders() {
+// `list` holds [x, y, z, size, turn].
+export function makeBoulders(list) {
   const g = new T.IcosahedronGeometry(1, 3),
     p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -933,14 +942,14 @@ function makeBoulders() {
         roughness: 0.95,
         color: 0xb9c2c9,
       }),
-      boulders.length,
+      list.length,
     ),
     m = new T.Matrix4();
-  boulders.forEach(([x, z, s, r], i) =>
+  list.forEach(([x, y, z, s, r], i) =>
     mesh.setMatrixAt(
       i,
       m.compose(
-        new T.Vector3(x, height(x, z) + s * 0.12, z),
+        new T.Vector3(x, y, z),
         new T.Quaternion().setFromEuler(new T.Euler(r * 0.1, r, 0)),
         new T.Vector3(s, s, s),
       ),
@@ -1067,7 +1076,15 @@ export function makeLandscape(scene, renderer) {
     brook = makeStream(waves),
     grass = makeGrass(mask, ground),
     woods = makeTrees(renderer, scene);
-  scene.add(terrain, lake, brook, grass, makeBoulders());
+  scene.add(
+    terrain,
+    lake,
+    brook,
+    grass,
+    makeBoulders(
+      boulders.map(([x, z, s, r]) => [x, height(x, z) + s * 0.12, z, s, r]),
+    ),
+  );
   const glow = new T.Color();
   let shot = null;
   return {
@@ -1075,6 +1092,7 @@ export function makeLandscape(scene, renderer) {
     area,
     woods,
     waves,
+    lake,
     update(t, camera, focus, sky, close) {
       wind.value = t;
       const y = air.season,

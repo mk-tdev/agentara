@@ -1,4 +1,4 @@
-// The shy ones: roe deer at the edge of the woods early and late, a grey heron
+// The shy ones: roe deer where the woods open up, a grey heron
 // in the shallows, and an eagle that keeps to the summit.
 import * as T from "three";
 import { Kit } from "./kit.js";
@@ -19,8 +19,9 @@ export const clearings = [
   [87, -122],
 ];
 const stands = [-72, -52, -38, 52, 112].map((x) => [x, shore(x) + 3.1]);
-const hours = (m) => (m > 285 && m < 500) || (m > 1060 && m < 1235);
-function makeDeer(scene) {
+const hours = (m) => m > 285 && m < 1260;
+// `turn` 0 takes the nearest clearing, 1 the next one, so herds keep apart.
+function makeDeer(scene, turn) {
   const herd = [];
   let site = 0,
     away = 0,
@@ -39,7 +40,7 @@ function makeDeer(scene) {
       .map((c, i) => [Math.hypot(c[0] - focus.x, c[1] - focus.z), i])
       .filter(([d]) => d > 24)
       .sort((a, b) => a[0] - b[0]);
-    site = list[0][1];
+    site = list[Math.min(turn, list.length - 1)][1];
     herd.forEach((h) => {
       h.x = clearings[site][0] + Math.sin(h.i * 2.1) * 3.4;
       h.z = clearings[site][1] + Math.cos(h.i * 2.1) * 3;
@@ -434,16 +435,25 @@ function makeEagle(scene) {
   };
 }
 export function makeWild(scene, stir) {
-  const deer = makeDeer(scene),
+  const herds = [makeDeer(scene, 0), makeDeer(scene, 1)],
+    deer = {
+      get here() {
+        return herds.some((h) => h.here);
+      },
+      get herd() {
+        return herds.filter((h) => h.here).flatMap((h) => h.herd);
+      },
+    },
     heron = makeHeron(scene, stir),
     eagle = makeEagle(scene);
   return {
     deer,
     heron,
     eagle,
-    ready: deer.ready,
+    ready: Promise.all(herds.map((h) => h.ready)),
     update(t, dt, { minute, focus, visitor, dog, quick, rain, winter }) {
-      deer.update(t, dt, minute, focus, visitor, dog, quick);
+      for (const h of herds)
+        h.update(t, dt, minute, focus, visitor, dog, quick);
       heron.update(t, dt, minute, focus, visitor, dog, winter);
       eagle.update(t, dt, minute, rain);
     },

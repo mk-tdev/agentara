@@ -1,6 +1,18 @@
 // Outdoor spots where people settle down together: the campfire on the shore
 // and the railless end of the fishing pier. Shared by the server and browser.
-import { campfire, logs, piers, trestles, local } from "./town.js";
+import {
+  campfire,
+  logs,
+  piers,
+  trestles,
+  local,
+  rows,
+  longTable,
+  bonfire,
+  bandstand,
+  rink,
+  shore,
+} from "./town.js";
 import { pierAt } from "./map.js";
 import { afloat } from "./water.js";
 // The fire is lit at half past six and left to die down at half past eleven.
@@ -46,7 +58,64 @@ const stalls = trestles.flatMap((t, n) => [
     status: "Browsing the market stalls",
   })),
 ]);
+// Friday's players, and the chairs set out in front of them.
+export const band = ["Kwame Mensah", "Lars Berg", "Samuel Okafor"];
+const stage = [
+    [-0.9, 0.5],
+    [0.9, 0.3],
+    [0, 1.5],
+  ].map(([u, v], n) => ({
+    pos: [bandstand.x + u, bandstand.z + v],
+    angle: 0,
+    pose: null,
+    who: band[n],
+    status: "Playing at the bandstand",
+  })),
+  chairs = [0, 1, 2].flatMap((j) =>
+    [-3, -2, -1, 1, 2, 3].map((k) => {
+      const at = [rows.x + k * 0.95, rows.z + j * 1.5];
+      return {
+        at,
+        pos: [at[0], at[1] + 0.62],
+        angle: Math.PI + Math.atan2(rows.x - at[0], 26) * -1,
+        pose: "sit",
+        status: "Listening to the concert",
+      };
+    }),
+  );
+export const chairSpots = chairs;
+const table = [-1, 1].flatMap((s) =>
+    [-3, -2, -1, 0, 1, 2, 3].map((k) => ({
+      at: [longTable.x + k * 1.02, longTable.z + s * 0.78],
+      pos: [longTable.x + k * 1.02, longTable.z + s * 1.72],
+      angle: s > 0 ? Math.PI : 0,
+      pose: "table",
+      status: "At the long table",
+    })),
+  ),
+  around = Array.from({ length: 16 }, (_, k) => {
+    const a = (k / 16) * 2 * Math.PI,
+      r = k % 2 ? 4.3 : 5.4;
+    return {
+      pos: [bonfire.x + Math.sin(a) * r, bonfire.z + Math.cos(a) * r],
+      angle: a + Math.PI,
+      pose: k % 2 ? "dance" : null,
+      status: k % 2 ? "Dancing around the bonfire" : "Watching the bonfire",
+    };
+  });
 export const gatherings = {
+  concert: { stations: [...stage, ...chairs], room: 19 },
+  supper: { stations: table, room: 12 },
+  bonfire: { stations: around, room: 16 },
+  rink: {
+    stations: [-6, -3, 0, 3, 6].map((u) => ({
+      pos: [rink.x + u, shore(rink.x + u) - 0.9],
+      angle: 0,
+      pose: "skate",
+      status: "Skating on the cove",
+    })),
+    room: 5,
+  },
   market: { stations: stalls, room: stalls.length },
   campfire: { stations: ring, room: 6 },
   jetty: {

@@ -1,4 +1,11 @@
-import { distance, spots, visitorId, navigation } from "../src/map.js";
+import {
+  distance,
+  spots,
+  visitorId,
+  navigation,
+  ice,
+  onRink,
+} from "../src/map.js";
 import { bounds } from "../src/town.js";
 import { deepAt } from "../src/water.js";
 import {
@@ -127,7 +134,17 @@ export function steer(s, p, keys, dt, run = false) {
   p.angle = Math.atan2(dx, dz);
   // Slower in the shallows than on the beach, slower still once afloat.
   const pace =
-    p.room === "swim" ? (deepAt(p.pos) > 1 ? 0.95 : 1.25) : p.room ? 2.4 : 3.2;
+    p.room === "swim"
+      ? deepAt(p.pos) > 1
+        ? 0.95
+        : 1.25
+      : p.room
+        ? 2.4
+        : s.riding && p === s.people[visitorId]
+          ? 4
+          : ice.on && onRink(...p.pos)
+            ? 4.6
+            : 3.2;
   const travel = pace * (run ? (p.room === "swim" ? 1.6 : 2) : 1) * dt,
     n = Math.ceil(travel / 0.06);
   for (let j = 0; j < n; j++) {

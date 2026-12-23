@@ -29,7 +29,7 @@ test("every seat has somewhere to stand within reach", () => {
         ]);
     assert.ok(ok, `${seat.name} at ${seat.at} in ${seat.room}`);
   }
-  for (const seat of seats.filter((q) => q.stand))
+  for (const seat of seats.filter((q) => q.stand && q.room === "ferry"))
     assert.ok(onDeck(seat.stand));
 });
 test("sit on a bench, stay put, and get up by walking off", () => {

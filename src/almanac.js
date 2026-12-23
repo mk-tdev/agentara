@@ -157,16 +157,80 @@ export const events = [
     place: "pier",
     about: "Paper lanterns on the dark lake. Set one of your own on the water.",
   },
+  {
+    key: "concert",
+    title: "Concert on the lawn",
+    day: 5,
+    from: 1150,
+    until: 1260,
+    place: "concert",
+    about: "Kwame, Lars and friends at the bandstand. Chairs are set out.",
+  },
+  {
+    key: "film",
+    title: "Film night",
+    day: 1,
+    from: 1160,
+    until: 1280,
+    place: "cinema",
+    about: "A silent one, with a piano. Daniel makes the popcorn.",
+  },
+  {
+    key: "birthday",
+    title: "Birthday cake",
+    days: [2, 4],
+    from: 925,
+    until: 1015,
+    place: "supper",
+    about: "Cake at the long table in the park, for whoever is a year older.",
+  },
+  // Once a year each, counted in days from the first of spring.
+  {
+    key: "bonfire",
+    title: "Midsummer bonfire",
+    date: 10,
+    from: 1220,
+    until: 1360,
+    place: "bonfire",
+    about: "The tallest fire of the year, and dancing around it.",
+  },
+  {
+    key: "supper",
+    title: "Harvest supper",
+    date: 16,
+    from: 1040,
+    until: 1150,
+    place: "supper",
+    about: "Everything the valley grew, on one long table.",
+  },
+  {
+    key: "lights",
+    title: "Winter lights",
+    date: 26,
+    from: 1190,
+    until: 1320,
+    place: "linden",
+    about: "The old linden is lit, and people sing under it.",
+  },
 ];
+const year = long * 4;
+export const dateOf = (t) => (((dayOf(t) + 8) % year) + year) % year;
+const falls = (e, t) =>
+  e.date != null
+    ? dateOf(t) === e.date
+    : (e.days || [e.day]).includes(weekday(t));
+// Everyone has a birthday. Some days have two.
+export const birthdate = (i) => (i * 11 + 5) % year;
+export const birthdays = (t) =>
+  Array.from({ length: 50 }, (_, i) => i).filter(
+    (i) => birthdate(i) === dateOf(t),
+  );
 export const eventAt = (t, key) => {
   const m = t - dayOf(t) * 1440;
   return (
     events.find(
       (e) =>
-        (!key || e.key === key) &&
-        e.day === weekday(t) &&
-        m >= e.from &&
-        m < e.until,
+        (!key || e.key === key) && falls(e, t) && m >= e.from && m < e.until,
     ) || null
   );
 };
@@ -174,8 +238,9 @@ export const eventAt = (t, key) => {
 export function upcoming(t) {
   return events
     .map((e) => {
-      let at = (dayOf(t) + ((e.day - weekday(t) + 7) % 7)) * 1440 + e.from;
-      if (at + e.until - e.from <= t) at += 7 * 1440;
+      let day = dayOf(t);
+      while (!falls(e, day * 1440) || day * 1440 + e.until <= t) day++;
+      const at = day * 1440 + e.from;
       return { ...e, at, now: t >= at };
     })
     .sort((a, b) => a.at - b.at);

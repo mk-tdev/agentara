@@ -421,6 +421,18 @@ export const stands = [
   [12.4, 16.2, -0.5],
   [-14.6, 10.6, 1.4],
 ];
+// Pleasures added later still.
+export const rink = { x: -38, z: shore(-38) + 9.4, rx: 17, rz: 8.6 };
+export const porch = {
+  bench: [-134.7, 47.55, 0],
+  stove: [-133.15, 47.5],
+};
+export const rail = [124, -16.5];
+export const sledRun = { from: [-35, -135], to: [-35, -80] };
+export const bonfire = { x: -112, z: 24, r: 1.25 };
+export const longTable = { x: -84, z: 26, w: 7.6, d: 0.95 };
+export const rows = { x: -69.6, z: 19.4 };
+export const wreck = [-68, shore(-68) + 19, 0.7];
 export const laterSpots = {
   ...Object.fromEntries(
     cabins.map((b) => [
@@ -430,6 +442,12 @@ export const laterSpots = {
   ),
   hammock: [hammock.x, hammock.z - 1.5, "the hammock"],
   market: [9.2, 0.6, "the market stalls"],
+  concert: [rows.x, rows.z + 6.4, "the concert lawn"],
+  bonfire: [bonfire.x, bonfire.z + 6.4, "the midsummer field"],
+  supper: [longTable.x, longTable.z + 2.6, "the long table"],
+  rink: [rink.x, shore(rink.x) - 1.2, "the skating cove"],
+  sledding: [sledRun.from[0], sledRun.from[1] - 1, "the sled run"],
+  cave: [50, -223.4, "the cave behind the falls"],
 };
 export const pasture = { x: 133, z: -48, w: 34, d: 30 };
 export const flats = [
@@ -502,3 +520,26 @@ export const products = {
   hut: { item: "Barley soup", price: 750, stock: 20 },
   market: { item: "Honey cake", price: 350, stock: 30 },
 };
+
+// Where the bears are usually to be found: off the trail, but in sight of it.
+export const bearHomes = [
+  [-44, -98],
+  [-14, -119],
+  [-56, -128],
+];
+// Warning boards: what for, x, z, and the way each one faces.
+export const warnings = [
+  ["bear", 4.4, -61.6, 0.2],
+  ["deer", -15.2, -72.8, 0.92],
+  ["bear", -43.7, -117.6, 0.24],
+  ["bear", 14.9, -116.8, 0.3],
+  ["edge", -58.5, -143.6, -2.6],
+  ["bear", 16, -165.1, 0.69],
+  ["deer", 84, -57, 0.4],
+  ["rocks", 20.7, -203.6, 0.3],
+  ["rocks", -82.2, -281.4, -1.86],
+  ["edge", -64.2, -284.6, 1.18],
+  ["deep", -81.5, 42, Math.PI],
+  ["deep", -89.5, 42.5, Math.PI],
+  ["ice", -31, 43.2, Math.PI],
+];

@@ -24,6 +24,30 @@ import {
 import { seatNear } from "../src/seats.js";
 import { castFrom, bite, lit } from "../src/gatherings.js";
 import {
+  forageNear,
+  findOf,
+  horseNear,
+  stable,
+  atSled,
+  slide,
+  sledAt,
+  sledAngle,
+  sledLength,
+  frozen,
+  snowSpot,
+  onPorch,
+  kettle,
+  instrumentNear,
+  breathingSpot,
+  crisp,
+  crust,
+  kneads,
+  shapes,
+  looks,
+} from "../src/delights.js";
+import { rink } from "../src/town.js";
+import { onRink } from "../src/map.js";
+import {
   eventAt,
   dayOf,
   wetOut,
@@ -42,6 +66,13 @@ export function leisure(s, stop, log) {
   s.toast = null;
   s.race = null;
   s.warm = 0;
+  s.tea = s.sled = s.playing = s.bake = null;
+  s.riding = false;
+  s.horse ??= { ...stable };
+  s.picked ??= {};
+  s.pressed ??= {};
+  s.snowmen ??= [];
+  s.basket ??= [];
   s.dog ??= { with: false };
   s.found ??= {};
   s.lanterns ??= [];
@@ -84,6 +115,25 @@ export function leisure(s, stop, log) {
       log(s, visitorId, "Went straight from the sauna into the lake");
     s.warm = 0;
   }
+  const baker = folk.findIndex((p) => p?.name === "Karim Haddad");
+  const atOven = () =>
+    me.room === "bakery" &&
+    s.people[baker].room === "bakery" &&
+    distance(me.pos, [-1, -1.2]) < 2.6;
+  // Down from the saddle, on whichever side is clear.
+  function dismount() {
+    if (!s.riding) return;
+    s.riding = false;
+    s.horse = { x: me.pos[0], z: me.pos[1], a: me.angle, idle: s.time };
+    for (const t of [1, -1, 2.2, -2.2, 3.1]) {
+      const a = me.angle + (t * Math.PI) / 2,
+        c = [me.pos[0] + Math.sin(a) * 1.15, me.pos[1] + Math.cos(a) * 1.15];
+      if (dry(c)) {
+        me.pos = c;
+        break;
+      }
+    }
+  }
   const byFire = () => me.target === "campfire" && !!me.at && !me.room;
   // Paddlers count from the bell, on the town clock.
   const raceClock = () => (s.time % 1440) - 900;
@@ -97,6 +147,146 @@ export function leisure(s, stop, log) {
       .sort((a, b) => a.d - b.d)[0];
   }
   const actions = {
+    look({ avatar }) {
+      const k = looks.findIndex((l) => l.avatar === avatar);
+      if (k >= 0) s.look = k;
+    },
+    dress({ outfit }) {
+      if ([null, "rain", "winter"].includes(outfit)) s.outfit = outfit;
+    },
+    mount() {
+      if (!horseNear(s, me)) return;
+      const { x, z, a } = s.horse;
+      stop();
+      s.riding = true;
+      me.pos = [x, z];
+      me.angle = a;
+      if (s.rode !== dayOf(s.time)) log(s, visitorId, "Took the horse out");
+      s.rode = dayOf(s.time);
+    },
+    dismount,
+    forage() {
+      const p = forageNear(s, me);
+      if (!p) return;
+      const kind = findOf(p.kind),
+        had = s.pressed[p.kind];
+      s.picked = { ...s.picked, [p.id]: Math.floor(s.time) };
+      s.pressed = {
+        ...s.pressed,
+        [p.kind]: {
+          n: (had?.n || 0) + 1,
+          t: had?.t ?? Math.floor(s.time),
+        },
+      };
+      if (!had)
+        log(
+          s,
+          visitorId,
+          `Found ${kind.name.toLowerCase()} for the first time`,
+        );
+    },
+    sled() {
+      if (!atSled(me) || !frozen(s.time, s.sky) || s.riding) return;
+      stop();
+      s.sled = { t: 0 };
+      me.pos = sledAt(0);
+      me.angle = sledAngle;
+      me.pose = "sled";
+    },
+    snowman() {
+      const at = snowSpot(s, me);
+      if (!at) return;
+      s.snowmen = [
+        ...s.snowmen,
+        { x: at[0], z: at[1], a: me.angle + Math.PI, t: Math.floor(s.time) },
+      ];
+      log(s, visitorId, "Built a snowman");
+    },
+    tea() {
+      if (onPorch(me) && !s.tea) s.tea = { t: 0 };
+    },
+    play() {
+      const kind = instrumentNear(me);
+      if (!kind || s.playing) return;
+      s.playing = kind;
+      log(
+        s,
+        visitorId,
+        kind === "piano" ? "Played the church piano" : "Played the guitar",
+      );
+    },
+    rest() {
+      s.playing = null;
+    },
+    breathe() {
+      const where = breathingSpot(me);
+      if (where)
+        log(
+          s,
+          visitorId,
+          where === "summit"
+            ? "Sat breathing with the wind on the summit"
+            : "Sat breathing with the waves on the island",
+        );
+    },
+    cake() {
+      const on = eventAt(s.time, "birthday") || eventAt(s.time, "supper");
+      if (!on || me.target !== "supper" || !me.at || s.fed === dayOf(s.time))
+        return;
+      s.fed = dayOf(s.time);
+      log(
+        s,
+        visitorId,
+        on.key === "supper"
+          ? "Ate far too much at the harvest supper"
+          : "Had a slice of birthday cake",
+      );
+    },
+    keep() {
+      const f = s.fishing;
+      if (f?.state !== "landed" || f.kept || s.basket.length >= 5) return;
+      // Nobody would forgive you for eating Gustav.
+      if (f.fish.kind === "Gustav") return;
+      f.kept = true;
+      s.basket = [...s.basket, { ...f.fish }];
+    },
+    grill() {
+      if (
+        s.toast ||
+        !s.basket.length ||
+        !byFire() ||
+        !lit(s.time % 1440) ||
+        wetOut(s.time, s.sky)
+      )
+        return;
+      s.toast = { t: 0, fish: s.basket[0] };
+      s.basket = s.basket.slice(1);
+    },
+    bake({ shape }) {
+      const b = s.bake;
+      if (!atOven()) return;
+      if (!b) s.bake = { step: "knead", n: 0, t: 0 };
+      else if (b.step === "knead") {
+        if (++b.n >= kneads) b.step = "shape";
+      } else if (b.step === "shape" && shapes.includes(shape))
+        Object.assign(b, { step: "oven", t: 0, shape });
+      else if (b.step === "oven") {
+        const how = crust(b.t);
+        s.bake = null;
+        s.loaves = { ...s.loaves, [how]: (s.loaves?.[how] || 0) + 1 };
+        log(
+          s,
+          visitorId,
+          {
+            pale: `Took a ${b.shape} out of Karim’s oven too soon`,
+            golden: `Baked a golden ${b.shape} with Karim`,
+            dark: `Baked a dark, crusty ${b.shape} with Karim`,
+            burnt: `Burnt a ${b.shape}. Karim was kind about it`,
+          }[how],
+        );
+      }
+    },
+
     sit() {
       const seat = seatNear(s, me);
       if (!seat || me.at) return;
@@ -189,6 +379,23 @@ export function leisure(s, stop, log) {
     },
     eat() {
       if (!s.toast) return;
+      if (s.toast.fish) {
+        const { kind } = s.toast.fish,
+          state = crisp(s.toast.t),
+          a = /^[AEIOU]/.test(kind) ? "an" : "a";
+        if (state === "raw") return;
+        s.toast = null;
+        s.grilled = { ...s.grilled, [state]: (s.grilled?.[state] || 0) + 1 };
+        return log(
+          s,
+          visitorId,
+          {
+            done: `Grilled ${a} ${kind} just right over the campfire`,
+            crisp: `Ate ${a} ${kind} with a good crisp skin`,
+            burnt: `Burnt ${a} ${kind} and gave it to the gulls`,
+          }[state],
+        );
+      }
       const how = toasted(s.toast.t);
       s.toast = null;
       s.treats = { ...s.treats, [how]: (s.treats?.[how] || 0) + 1 };
@@ -281,7 +488,7 @@ export function leisure(s, stop, log) {
         { kind, cm, t: Math.floor(s.time) },
         ...(s.catches || []),
       ].slice(0, 200);
-      log(s, visitorId, `Landed ${name} of ${cm} cm and let it go`);
+      log(s, visitorId, `Landed ${name} of ${cm} cm`);
     },
     // At the pier, down the gangway. At the far shore, the crew runs you back.
     disembark() {
@@ -302,7 +509,23 @@ export function leisure(s, stop, log) {
     if (me.pose === "fish") me.pose = null;
   }
   return {
-    act: (data) => actions[data.action]?.(data),
+    act: (data) => {
+      // Halfway down a hill there is only one thing to do.
+      if (s.sled) return;
+      if (s.playing && !["play", "rest", "photo", "look"].includes(data.action))
+        s.playing = null;
+      if (
+        s.riding &&
+        ["sit", "launch", "board", "wade", "dive", "cast"].includes(data.action)
+      )
+        dismount();
+      actions[data.action]?.(data);
+    },
+    dismount,
+    // A cup of tea on the porch makes the whole valley take its time.
+    get ease() {
+      return s.tea?.t > kettle && onPorch(me) ? 0.35 : 1;
+    },
     // Somebody to go rowing with, and where the two of you should meet.
     outing(i) {
       const boat = !folk[i]?.minor && rowboat();
@@ -339,8 +562,10 @@ export function leisure(s, stop, log) {
       if (s.passenger != null) ashoreAgain([fleet[0].x, fleet[0].z]);
     },
     clear() {
-      s.toast = s.fishing = null;
+      s.toast = s.fishing = s.tea = s.sled = s.playing = s.bake = null;
       s.lanterns = [];
+      s.riding = false;
+      s.horse = { ...stable };
     },
     // Boats left on some far beach find their way home after a while.
     tick(dt) {
@@ -354,12 +579,68 @@ export function leisure(s, stop, log) {
       if (me.room === "sauna")
         s.warm = Math.min(1, s.warm + (dt / 30) * (me.at ? 1.6 : 1));
       else s.warm = Math.max(0, s.warm - dt / 120);
+      if (s.riding && (me.room || !s.inside)) dismount();
+      if (s.riding)
+        Object.assign(s.horse, {
+          x: me.pos[0],
+          z: me.pos[1],
+          a: me.angle,
+          idle: null,
+        });
+      else if (
+        s.horse.idle != null &&
+        s.time - s.horse.idle > 40 &&
+        distance(me.pos, [s.horse.x, s.horse.z]) > 60
+      )
+        s.horse = { ...stable };
+      if (s.tea) {
+        s.tea.t += dt;
+        if (!onPorch(me)) {
+          if (s.tea.t > kettle + 8)
+            log(s, visitorId, "Had tea on the porch and watched the lake");
+          s.tea = null;
+        }
+      }
+      if (s.playing && instrumentNear(me) !== s.playing) s.playing = null;
+      if (s.bake) {
+        if (!atOven()) s.bake = null;
+        else if (s.bake.step === "oven") s.bake.t += dt;
+      }
+      if (s.sled) {
+        s.sled.t += dt;
+        const d = slide(s.sled.t),
+          next = sledAt(d);
+        me.pos = next;
+        me.angle = sledAngle;
+        me.pose = "sled";
+        if (d > sledLength - 0.05) {
+          s.sled = null;
+          stop();
+          s.slides = (s.slides || 0) + 1;
+          if (s.slides % 5 === 1)
+            log(s, visitorId, "Took the sled down the hill");
+        }
+      }
+      const hard = frozen(s.time, s.sky);
+      if (!hard && s.snowmen.length) s.snowmen = [];
+      // The thaw does not wait for anyone standing on it.
+      if (!hard && !me.room && onRink(...me.pos, -1.5) && !dry(me.pos)) {
+        const spot = landfall(me.pos, dry) || [rink.x, rink.z - rink.rz - 3];
+        step(null, spot);
+      }
       if (s.toast) {
         s.toast.t += dt;
         if (!byFire() || !s.inside) s.toast = null;
-        else if (s.toast.t > 30) {
+        else if (s.toast.t > (s.toast.fish ? 55 : 30)) {
+          const supper = s.toast.fish;
           s.toast = null;
-          log(s, visitorId, "Lost a marshmallow to the fire");
+          log(
+            s,
+            visitorId,
+            supper
+              ? "Lost supper to the fire"
+              : "Lost a marshmallow to the fire",
+          );
         }
       }
       if (s.lanterns.length && !eventAt(s.time, "lanterns")) s.lanterns = [];

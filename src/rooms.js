@@ -102,7 +102,7 @@ shop("bakery", "bread", [
   "Boxing pastries",
   "Choosing a loaf",
   "Admiring the pastries",
-]);
+]).add("oven", 3.1, -3.65, 1.5, 1.05);
 shop("grocer", "produce", [
   "Sorting produce",
   "Weighing apples",
@@ -265,6 +265,9 @@ for (const key of ["coffee", "lunch"]) {
   r.add("organ", -4.4, -7.2, 2.4, 1.1);
   r.staff(-4.4, -6.2, pi, "Rehearsing a chorale", "bench");
   r.staff(0, -5.6, 0, "Preparing Sunday", "talk");
+  // An old upright, for anyone.
+  r.add("piano", 4.3, -7.85, 1.5, 0.62);
+  r.add("stool", 4.3, -6.85, 0.8, 0.36);
   for (const z of [-3.2, -1.5, 0.2, 1.9, 3.6])
     for (const s of [-1, 1]) {
       r.add("pew", s * 2.95, z, 3.7, 0.55, pi);
@@ -353,6 +356,18 @@ rooms.lunch.stairs = [2.3, -4.1];
       at: [x, -1.42],
       y: 0.1,
     });
+}
+{
+  // Behind the falls: a sandy floor, and a pool that glows when it is stirred.
+  const r = makeRoom("cave", 13, 12);
+  r.add("pool", 0.4, -2.3, 7, 4.6);
+  r.add("rock", -5, -3.6, 2, 3.4);
+  r.add("rock", 5.3, -4, 1.8, 3);
+  r.add("rock", -5.4, 3.6, 1.6, 2.4);
+  r.add("rock", 5.5, 2.4, 1.4, 2.2);
+  r.station(-2.6, 1.3, pi, "sit", "Sitting by the glowing pool", {
+    at: [-2.6, 0.75],
+  });
 }
 // Homes grow with the household.
 for (let h = 0; ; h++) {

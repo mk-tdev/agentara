@@ -26,11 +26,17 @@ import {
   footpath,
   spur,
   hammock,
+  warnings,
   telescope,
   isle,
   trestles,
   stands,
   laterSpots,
+  rink,
+  porch,
+  rail,
+  bonfire,
+  longTable,
 } from "./town.js";
 import { profiles, visitorId } from "./residents.js";
 import { tourists, parties, folk } from "./tourists.js";
@@ -83,6 +89,11 @@ for (const s of [-1, 1])
   disc(hammock.x + (s * hammock.span) / 2, hammock.z, 0.35);
 rect(hammock.x, hammock.z, hammock.span, 0.7, 0, 0.1);
 disc(...telescope, 0.4);
+rect(...porch.bench.slice(0, 2), 1.7, 0.5, 0, 0.15);
+rect(...porch.stove, 0.6, 0.6, 0, 0.15);
+rect(...rail, 3.4, 0.2, 0, 0.2);
+disc(bonfire.x, bonfire.z, bonfire.r);
+rect(longTable.x, longTable.z, longTable.w, 2, 0, 0.1);
 rect(...isle.bench.slice(0, 2), 1.7, 0.55, isle.bench[2], 0.2);
 for (const [kind, x, z, s] of trees)
   disc(x, z, (kind === "oak" ? 0.42 : 0.26) * s + 0.3);
@@ -96,6 +107,7 @@ disc(campfire.x, campfire.z, 0.68);
 for (const [x, z, a] of logs) rect(x, z, 1.5, 0.42, a, 0.2);
 // The warning sign, and a rope from it down to the water.
 disc(...cove.sign, 0.3);
+for (const [, x, z] of warnings) disc(x, z, 0.3);
 rect(cove.sign[0], cove.sign[1] + 2.2, 0.1, 4.4);
 rect(hut.x, hut.z, hut.w, hut.d, hut.a);
 rect(...hutTable, 2.7, 1.9);
@@ -148,7 +160,24 @@ for (let j = 1; j < H - 1; j++)
 // Dry ground on the island, which lies outside the town's bounds.
 export const onIsle = (x, z, pad = 0) =>
   Math.hypot(x - isle.x, z - isle.z) < isle.r + 3 && height(x, z) > 0.3 + pad;
-export function free([x, z], pad = 0) {
+// In winter part of the bay freezes hard enough to walk on.
+export const ice = { on: false };
+export const onRink = (x, z, pad = 0) =>
+  ((x - rink.x) / (rink.rx - pad)) ** 2 +
+    ((z - rink.z) / (rink.rz - pad)) ** 2 <
+  1;
+// The strip of frozen shingle between the grass and the ice.
+const icyShore = (x, z) =>
+  Math.abs(x - rink.x) < 11 &&
+  z < rink.z &&
+  inland(x, z) < 1.2 &&
+  onRink(x, z, -1.5);
+export const free = (p, pad = 0) =>
+  (ice.on &&
+    (onRink(p[0], p[1], pad) ||
+      (icyShore(p[0], p[1]) && open(p[0], p[1], pad)))) ||
+  ground_(p, pad);
+function ground_([x, z], pad = 0) {
   if (z >= bounds.south) return onIsle(x, z, pad) && open(x, z, pad);
   if (!(
     x > bounds.west + pad &&
@@ -180,6 +209,8 @@ function open(x, z, pad) {
 // What a step sounds like here.
 export function underfoot(x, z) {
   if (pierAt(x, z, -0.4)) return "wood";
+  if (ice.on && onRink(x, z)) return "ice";
+
   if (bridgeAt(x, z, -0.6)) return "cobble";
   if (Math.hypot(x - bandstand.x, z - bandstand.z) < bandstand.r) return "wood";
   if (z > bounds.south) return height(x, z) < 0.9 ? "gravel" : "grass";
@@ -194,6 +225,7 @@ export function footing(x, z) {
   const p = pierAt(x, z, -0.4);
   const h = height(x, z);
   if (p) return Math.max(h, 1.02);
+  if (ice.on && onRink(x, z)) return Math.max(h, 0.05);
   const b = bridgeAt(x, z, -0.6);
   if (b) {
     const u = (x - b.x) * Math.cos(b.a) - (z - b.z) * Math.sin(b.a);
@@ -368,7 +400,8 @@ export const surface = ([x, z]) => {
   const { d } = roadAt(x, z);
   return d < -0.2 ? 1 : d < 1 ? 1.35 : 2.1;
 };
-const afoot = navigation(free, 1, undefined, surface);
+// Routes are remembered, and ice does not last, so they keep to the ground.
+const afoot = navigation(ground_, 1, undefined, surface);
 
 // Trails climb by switchbacks, so a grid search would wander all over the
 // mountain before finding the way up. Hikers follow the trails themselves.

@@ -9,10 +9,12 @@ import {
   local,
   hammock,
   isle,
+  porch,
 } from "./town.js";
 import { distance, footing } from "./map.js";
 import { gatherings } from "./gatherings.js";
 import { rooms } from "./rooms.js";
+import { eventAt } from "./almanac.js";
 const PI = Math.PI;
 const outside = [];
 const add = (pos, a, name, more) =>
@@ -56,9 +58,26 @@ const edge = (x, z, a) => add([x, z, 0.56], a, "the edge of the pier");
   for (const u of [-2.4, -0.8, 0.8, 2.4]) edge(swim.x + u, swim.to - 0.08, 0);
   for (const u of [0.2, 1.5, 2.9]) edge(jetty.x + u, jetty.to - 0.08, 0);
 }
+add(porch.bench.slice(0, 2), 0, "your porch", { y: 0 });
+gatherings.supper.stations.forEach(({ at, angle }, station) =>
+  add(at, angle, "the long table", { pose: "table", place: "supper", station }),
+);
+gatherings.concert.stations.forEach(
+  ({ at, angle }, station) =>
+    at &&
+    add(at, angle, "a chair", { place: "concert", station, during: "concert" }),
+);
 gatherings.campfire.stations.forEach(({ at, angle }, station) =>
   add(at, angle, "the log by the fire", { place: "campfire", station }),
 );
+const stool = {
+  at: [4.3, -6.85],
+  angle: PI,
+  pose: "table",
+  room: "church",
+  name: "the piano",
+  stand: [4.3, -6.1],
+};
 const inside = Object.fromEntries(
   Object.entries(rooms).map(([key, r]) => [
     key,
@@ -86,6 +105,7 @@ const inside = Object.fromEntries(
     ),
   ]),
 );
+inside.church.push(stool);
 // The bench at the ferry's stern, watching the wake.
 const aboard = [-0.85, 0, 0.85].map((x) => ({
   at: [x, -7.5, 1.41],
@@ -116,8 +136,11 @@ export function seatNear(s, me, range = 1.75) {
     .map((seat) => [distance(seat.at, me.pos), seat])
     .filter(
       ([d, seat]) =>
-        (me.room === "ferry" || d < range || (byFire && seat.place)) &&
+        (me.room === "ferry" ||
+          d < range ||
+          (byFire && seat.place === "campfire")) &&
         (me.room || Math.abs(footing(...me.pos) - footing(...seat.at)) < 1) &&
+        (!seat.during || eventAt(s.time, seat.during)) &&
         !taken(s, me, seat),
     )
     .sort((a, b) => a[0] - b[0])[0]?.[1];

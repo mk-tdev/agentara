@@ -52,7 +52,7 @@ Walking around, a prompt appears whenever there is something restful to do.
 - **Sit (C).** Benches, café chairs, pier edges, pews, cinema seats, the sofas, the hut's long table. The hut's bunks are for lying down. Press C again, or walk off, to get up.
 - **Kayaks and rowboats (F).** Two kayaks and a rowboat wait at the Boathouse Dock, one of each at the swimming pier. W paddles, A and D steer, S slows, Shift pulls harder. The whole lake is open. Come close to a shore or pier to step off. Boats left behind return on their own.
 - **The ferry (F).** Board while it is docked, walk the deck, or sit at the stern. At the far shore, wait for the return sailing or take the launch straight back.
-- **Fishing (F).** Walk to the end of the Fishing Pier, or sit on the edge of any pier with open water in front, and cast a line. When the float dips, press F to pull. Every fish goes back. The Fishing Pier's card keeps your record.
+- **Fishing (F).** Walk to the end of the Fishing Pier, or sit on the edge of any pier with open water in front, and cast a line. When the float dips, press F to pull. Fish go back unless you keep one. The Fishing Pier's card keeps your record.
 - **The campfire (C).** Lit on the shore below Lakeside Park from 6:30 to 11:30 PM. Neighbors drift over and there is always a log free for you.
 - **Rowing with a neighbor.** Talk to an adult and choose Go rowing. You walk to the nearest rowboat together, and they come ashore when you do.
 - **Swimming (X).** Wade in from the beach, or jump from the end of any pier except the ferry's. W A S D swims, X floats on your back, F climbs out.
@@ -61,9 +61,21 @@ Walking around, a prompt appears whenever there is something restful to do.
 - **Sauna and hammock.** The sauna is by the west shore. T pours water on the stones, and the lake is a few steps away. The hammock hangs in Lakeside Park.
 - **Your cabin.** Next to the sauna. Lie down in the evening and T sleeps until seven. Your biggest catch and last three photos hang on the wall.
 - **Telescope (T).** At Valley Lookout. The Moon, Jupiter, Saturn, the town and the ferry.
-- **Camera (P).** Space takes the photo. **Album** keeps the last 120 in your browser, and lists 24 sights to find.
+- **Camera (P).** Space takes the photo. **Album** keeps the last 120 in your browser, and lists the sights to find.
 - **The island.** Take a boat, or a long swim.
 - **Alligator Cove.** Two alligators live in the reeds past the east end of the promenade. They slide into the water or sink out of sight if you come close, and never harm anyone.
+- **Tea and music.** Sit on the porch of your cabin: T puts the kettle on, M plays the guitar. The guitar also works by the campfire, and there is a piano in the church. Any key on the row plays a note that fits.
+- **Breathing (B).** At Heron Peak and on the island, a slow circle with the wind or the waves.
+- **Just watch.** The leaf button drifts from one view of the valley to the next. Any key or touch comes back.
+- **Riding (F).** The horse waits at the farm. W A S D rides, Shift canters. Left alone, it walks home.
+- **Foraging (X).** Twelve things to pick, three in each season. **Album** keeps one of each, pressed.
+- **The cave.** Behind Silver Falls. X trails your hand through the pool.
+- **Winter.** Walk out onto the frozen cove to skate. X takes the sled at the top of the run above the Ranger Cabin, and N builds a snowman, in three goes.
+- **Scuba diving (Z).** Once you are out of your depth. W swims where you look, Space rises, Q sinks, and V looks through the mask. The weeds are thickest near the shore, and a rowboat lies on the bottom of the west bay.
+- **Bears and deer.** Three bears live in the forest beside the trail, from spring to autumn. They look up, huff and walk off if you come close, and never harm anyone. Deer graze in the clearings by day.
+- **Warning signs.** `warnings` in `src/town.js` lists them, and `src/signs.js` paints them.
+- **Cooking.** K keeps a fish instead of throwing it back, and R grills it at the campfire. B bakes with Karim while he is at the bakery.
+- **You.** Settings has eight characters to choose from and says what coat to wear. Everyone changes for the lake, the sauna, the rain and the snow.
 - **Quiet.** After six seconds of rest or paddling the controls and labels fade. Move the mouse to bring them back.
 - **Sound.** Birds, crickets, frogs, an owl, distant dogs and the alligators are field recordings. Wind, water, splashes, footsteps, doors, the ferry and fire are generated in the browser. `src/sound.js` mixes them by place and time of day. The speaker button turns them off.
 
@@ -78,8 +90,14 @@ A season lasts a week and blends into the next. Weather changes by itself. Setti
 - **Saturday market**, 9:00 AM to 1:20 PM on the square.
 - **Boat race**, Sunday at 3 PM. Take a boat to the start off the Boathouse Dock and press R before the horn. Round the three buoys in order.
 - **Lantern night**, Wednesday from 8:30 PM. Press L at the water to set your own.
+- **Film night**, Monday from 7:20 PM at the cinema.
+- **Concert on the lawn**, Friday from 7:10 PM at the bandstand. K claps.
+- **Birthday cake**, Tuesday and Thursday from 3:25 PM at the long table, for whoever's day it is.
+- **Once a year** (four weeks): the midsummer bonfire, the harvest supper, and the winter lights under the old linden.
 
-`src/almanac.js` holds the calendar and works from the town clock, so the server and every browser agree. `src/weather.js` draws it. `src/swim.js`, `src/dog.js`, `src/wild.js`, `src/night.js` and `src/extras.js` draw the rest, and `src/sights.js` lists what the camera can find.
+`src/almanac.js` holds the calendar and works from the town clock, so the server and every browser agree. `src/weather.js` draws it. `src/swim.js`, `src/dog.js`, `src/wild.js`, `src/night.js` and `src/extras.js` draw the rest, `src/diver.js`, `src/depths.js` and `src/under.js` are the dive, `src/bear.js` models the bears, and `src/sights.js` lists what the camera can find.
+
+`src/delights.js` holds the rules for the horse, foraging, ice, sled, tea, music and baking. `src/pleasures.js`, `src/ride.js`, `src/plants.js`, `src/under.js`, `src/cave.js` and `src/film.js` draw them, `src/clothes.js` dresses people, `src/tunes.js` plays the music, and `src/quiet.js` lists the drifting views.
 
 ## Conversation
 

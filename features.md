@@ -30,15 +30,46 @@ Added together, from the list of ideas after the campfire and the boats:
 - **Campfire extras:** Kwame plays the guitar, and there are marshmallows to toast
 - **Hammock and sauna:** warm up, then jump in the cold lake
 - **Your own cabin:** a bed, your best catch and your latest photos on the wall
-- **Wildlife:** deer at dawn and dusk, a heron in the shallows, an eagle over the summit
-- **Camera and album:** 24 sights to find
+- **Wildlife:** deer in the forest clearings, a heron in the shallows, an eagle over the summit
+- **Camera and album:** 30 sights to find
 - **The island:** only reachable over the water
 - **Weekly events:** Saturday market, Sunday boat race, Wednesday lantern night
 - **Seasons:** spring, summer, autumn and winter, a week each, with snow and a frozen lake edge
 
+Added after that, from the second list of ideas:
+
+- **Tea on the porch:** put the kettle on at your cabin, hear the rain on the roof, and watch time slow down
+- **Your own music:** a guitar outdoors and by the fire, a piano in the church. Every key sounds good with every other
+- **Quiet mode:** the camera drifts from one view to the next, for a second screen or a slow evening
+- **Breathing:** at the summit and on the island, with the wind or the waves
+- **Riding:** saddle the farm's horse, walk or canter, and leave it anywhere. It finds its own way home
+- **Foraging:** twelve kinds of flowers, berries, mushrooms and more by season, pressed into your album
+- **The cave behind Silver Falls:** a dark pool that glows where you touch it
+- **Deep winter:** skating on the frozen cove, a sled run, and snowmen that stand until the thaw
+- **Concerts and film nights:** a band under the lamps at the bandstand, a film at the cinema, and people in the seats
+- **Birthdays and festivals:** cake for whoever's day it is, a midsummer bonfire, a harvest supper, and winter lights with carols
+- **Cooking:** grill your catch over the campfire, or bake bread with Karim
+- **Clothes for the occasion:** coats in winter, rain jackets, wetsuits for the lake, robes in the sauna
+- **Your own character:** eight to choose from, and a say in what you wear
+
+Added most recently:
+
+- **Scuba diving:** a tank, fins and bubbles, and a lake bed with water plants, mossy rocks, sunken logs, crayfish, a wreck and seven kinds of fish
+- **Bears and more deer:** three brown bears in the forest, which sleep through the winter, and two herds of deer that graze by day. Bears notice you, huff, and walk away. Nobody gets hurt
+- **Warning signs:** bears, deer, falling rocks, steep drops, deep water and thin ice, along the trail and by the lake
+- **A better hammock:** the cloth sags around you, and you rock together
+
 ### Ideas
 
-- _Nothing waiting. Add the next one here._
+Not started:
+
+- **Encounters with dangerous animals.** What happens when you come too close to a bear or an alligator. To decide first: how tense may it get in a valley made for winding down, can you be hurt or only scared off, and can it be switched off? Some ways it could go:
+  - A bear stands up, huffs and makes a short bluff charge. Back away slowly and it leaves. Run, and it follows for a while.
+  - A mother with cubs, who needs more room than the others.
+  - An alligator that swims after a swimmer or a kayak near the cove.
+  - Things that help: a bear bell, a whistle, Biscuit barking a warning, or Mountain Rescue walking you home.
+
+Add new ones to the [inbox](#inbox).
 
 ## Phase 2: agentic AI
 
@@ -49,6 +80,14 @@ Status: **not started**. Begins once the valley feels right.
 1. **A common platform where agents communicate.** One shared place for every agent to reach the others, instead of separate one-to-one links.
 2. **Separate personas.** Each agent is its own person, with its own character, voice, memory and goals.
 3. **Agents that plan their own time.** For example, two of them decide to hike to the summit together and go.
+
+### Waiting for this phase
+
+These need agents that remember, so they are planned here and not started.
+
+1. **Neighbors who remember you.** People greet you by how well they know you. Kwame saves you a seat by the fire. Someone leaves honey cake at your cabin after you have helped them.
+2. **Small favors.** Carry bread to Arthur, find a lost goat, take a letter up to Heron Hut. No timers and no scores, only a reason to wander and a thank-you.
+3. **Make the cabin yours.** A rocking chair, a stove to light, a garden that grows with the seasons, and a shelf for things you find. Neighbors notice, and remember what you did with the place.
 
 ### Scenarios
 

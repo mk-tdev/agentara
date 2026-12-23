@@ -3,11 +3,12 @@ import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { visitorAvatar } from "./residents.js";
 import { folk } from "./tourists.js";
 import { model, texture, matte } from "./assets.js";
+import { dress, loadSwimwear } from "./clothes.js";
 const PI = Math.PI;
 const base = (name) => name.replace(/_(b|c|aged)$/, "");
 const bone = (name) => name.replace(/^Bip0\d_?/, "") || "Hips";
 const sources = new Map();
-let motions;
+let motions, swimwear;
 // One set of motion-captured clips per build, retargeted by bone name.
 async function loadMotions() {
   const out = {};
@@ -96,8 +97,9 @@ export function reach(upper, lower, end, target, pole) {
   end.getWorldPosition(C);
   swing(lower, C.sub(B), A.addScaledVector(aim, d).sub(B));
 }
-async function makePerson(i) {
-  const info = folk[i] || { avatar: visitorAvatar, gender: "man", size: 1 };
+export async function makePerson(i, as) {
+  const info = as ||
+    folk[i] || { avatar: visitorAvatar, gender: "man", size: 1 };
   const g = await source(base(info.avatar)),
     body = clone(g.scene),
     root = new T.Group(),
@@ -148,6 +150,7 @@ async function makePerson(i) {
     n.castShadow = part !== "opacity";
     n.frustumCulled = false;
     n.userData.owner = i;
+    n.userData.part = part;
   }
   root.add(body);
   body.updateMatrixWorld(true);
@@ -184,6 +187,7 @@ async function makePerson(i) {
     jawRest = jaw?.quaternion.clone(),
     lidRest = lids.map((l) => l.position.clone());
   let current = null,
+    eased = new Map(),
     blink = 1 + (i % 7),
     look = 0,
     nod = 0,
@@ -224,7 +228,26 @@ async function makePerson(i) {
     posed = { rest: new T.Quaternion(), set: new T.Quaternion(0, 0, 0, 0) },
     gait = { last: 0, rising: 0 };
   const rate = 0.94 + ((i * 7) % 13) / 100;
-  return {
+  // Turn bones about the line through the shoulders. Some clips leave a bone
+  // alone, so remember where it was or the turns would pile up.
+  function incline(list) {
+    root.updateMatrixWorld(true);
+    const across = new T.Vector3(1, 0, 0).transformDirection(root.matrixWorld);
+    for (const [n, angle] of list) {
+      const b = bones[n];
+      if (!b) continue;
+      const m = eased.get(b) || { rest: new T.Quaternion(), set: null };
+      if (m.set && b.quaternion.equals(m.set)) b.quaternion.copy(m.rest);
+      m.rest.copy(b.quaternion);
+      b.parent.getWorldQuaternion(q).invert();
+      v.copy(across).applyQuaternion(q);
+      b.quaternion.premultiply(q.setFromAxisAngle(v, angle));
+      m.set = b.quaternion.clone();
+      eased.set(b, m);
+      b.updateWorldMatrix(false, true);
+    }
+  }
+  const figure = {
     root,
     body,
     bones,
@@ -306,6 +329,46 @@ async function makePerson(i) {
             toes.clone(),
           );
       });
+    },
+    // Lying in something that sags: head and knees come up, hands rest on the
+    // belly. Call after `animate`, with `k` from flat (0) to settled in (1).
+    cradle(k, breath) {
+      incline([
+        ["Spine", 0.05 * k],
+        ["Spine1", 0.12 * k],
+        ["Spine2", 0.12 * k],
+        ["Neck", 0.1 * k],
+        ["Head", 0.06 * k],
+        ["L_Thigh", -0.27 * k],
+        ["R_Thigh", -0.27 * k],
+        ["L_Calf", 0.07 * k],
+        ["R_Calf", 0.07 * k],
+      ]);
+      const chest = bones.Spine2 || bones.Spine1;
+      chest.getWorldPosition(w);
+      const at = root.worldToLocal(w.clone());
+      for (const [n, s] of [
+        ["L", 1],
+        ["R", -1],
+      ])
+        reach(
+          bones[n + "_UpperArm"],
+          bones[n + "_Forearm"],
+          bones[n + "_Hand"],
+          root.localToWorld(
+            new T.Vector3(s * 0.1, at.y + 0.15 + breath, at.z + 0.17),
+          ),
+          new T.Vector3(s * 0.7, 0.65, 0.3).transformDirection(
+            root.matrixWorld,
+          ),
+        );
+    },
+    // Chin up, for swimming face down.
+    tilt(angle) {
+      incline([
+        ["Neck", -angle * 0.5],
+        ["Head", -angle * 0.5],
+      ]);
     },
     // `detail` 0 updates every frame; larger numbers skip frames far away.
     animate(
@@ -420,9 +483,11 @@ async function makePerson(i) {
     play,
     mixer,
   };
+  figure.wear = dress(figure, i, bone, info, swimwear);
+  return figure;
 }
 export async function loadPeople(progress) {
-  motions = await loadMotions();
+  [motions, swimwear] = await Promise.all([loadMotions(), loadSwimwear()]);
   let done = 0;
   return Promise.all(
     folk.map(async (_, i) => {

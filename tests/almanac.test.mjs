@@ -51,16 +51,19 @@ test("weather comes and goes, and never jumps", () => {
   assert.ok(weatherAt(600, { weather: "storm" }).storm);
   assert.ok(weatherAt(600, { weather: "rain", season: "winter" }).snowing);
 });
-test("every event comes around once a week", () => {
+test("events come around every week, or once a year", () => {
   for (const e of events) {
     let on = 0;
-    for (let t = 0; t < 7 * 1440; t += 5) on += eventAt(t, e.key) != null;
-    assert.equal(on, (e.until - e.from) / 5);
+    for (let t = 0; t < 28 * 1440; t += 5) on += eventAt(t, e.key) != null;
+    const times = e.date != null ? 1 : 4 * (e.days?.length || 1);
+    assert.equal(on, (times * (e.until - e.from)) / 5, e.key);
   }
   for (let t = 0; t < 14 * 1440; t += 97)
     for (const e of upcoming(t)) {
-      assert.equal(weekday(e.at), e.day);
-      assert.ok(e.now ? eventAt(t, e.key) : e.at > t && e.at < t + 7 * 1440);
+      if (e.date == null)
+        assert.ok((e.days || [e.day]).includes(weekday(e.at)), e.key);
+      const within = (e.date != null ? 28 : 7) * 1440;
+      assert.ok(e.now ? eventAt(t, e.key) : e.at > t && e.at < t + within);
     }
 });
 test("the race runs on open water and everyone finishes", () => {
