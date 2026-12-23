@@ -70,11 +70,35 @@ function kayak(kit, color) {
   for (const z of [1, 1.25, -1])
     kit.box("shell", 0.4, 0.012, 0.02, 0, 0.3, z, 0x22282b);
 }
-function rowboat(kit) {
-  const L = 4.2,
-    beam = (t) =>
-      0.74 * Math.pow(Math.sin(Math.min(1, t * 0.86 + 0.16) * PI), 0.62),
-    lift = (t) => 0.18 * Math.pow(Math.abs(t - 0.42) * 1.7, 2.2);
+// A clinker-built open boat. Those lying at anchor are longer, and have a floor
+// from end to end, high enough that the lake stays outside when they roll.
+export const moorage = (l) => ({
+  L: l,
+  wide: (0.72 * l) / 3.8,
+  outer: "hull",
+  floor: { y: 0.1, short: 0.06 },
+});
+// From stern to bow: how wide the hull is, and how far its rim sweeps up.
+const swell = (t) =>
+    Math.pow(Math.max(0, Math.sin(Math.min(1, t * 0.86 + 0.16) * PI)), 0.62),
+  lift = (t) => 0.18 * Math.pow(Math.abs(t - 0.42) * 1.7, 2.2);
+// Half the width between the planks at the height of the floor.
+export function inside(t, wide, y) {
+  const down = (0.5 + lift(t) - y - Math.max(0, lift(t) - 0.16)) / 0.61,
+    s = Math.min(1, down ** (1 / 0.7));
+  return Math.sqrt(1 - s * s) * Math.max(0, wide * swell(t) - 0.03);
+}
+export function rowboat(
+  kit,
+  {
+    L = 4.2,
+    wide = 0.74,
+    outer = "shell",
+    paint = 0xe9e2d2,
+    floor = { y: 0.065, short: 0.06 },
+  } = {},
+) {
+  const beam = (t) => wide * swell(t);
   const skin = (inset) => (t, u) => {
     const q = u * PI;
     return [
@@ -82,15 +106,18 @@ function rowboat(kit) {
       0.5 + lift(t) - Math.pow(Math.sin(q), 0.7) * (0.64 - inset),
     ];
   };
-  kit.add("shell", loft(L, 16, 16, skin(0)), 0, 0, 0, 0, 0, 0, 0xe9e2d2);
+  kit.add(outer, loft(L, 16, 16, skin(0)), 0, 0, 0, 0, 0, 0, paint);
   kit.add("hull", loft(L, 16, 16, skin(0.03)), 0, 0, 0, 0, 0, 0, 0xb98a5e);
   // Boards over the bilge, and a transom across the stern.
   kit.add(
     "timber",
-    loft(L - 0.5, 14, 2, (t, u) => [
-      (u - 0.5) * 1.36 * beam(0.06 + t * 0.88),
-      0.065 + Math.max(0, lift(0.06 + t * 0.88) - 0.16),
-    ]),
+    loft(L - floor.short, 14, 2, (t, u) => {
+      const at = floor.short / 2 / L + t * (1 - floor.short / L);
+      return [
+        (u - 0.5) * 2 * inside(at, wide, floor.y),
+        floor.y + Math.max(0, lift(at) - 0.16),
+      ];
+    }),
     0,
     0,
     0,
@@ -103,10 +130,10 @@ function rowboat(kit) {
     Array.from({ length: 17 }, (_, i) => new T.Vector2(...skin(0)(0, i / 16))),
   );
   for (const [z, c] of [
-    [-L / 2, 0xe9e2d2],
+    [-L / 2, paint],
     [-L / 2 + 0.03, 0xb98a5e],
   ])
-    kit.add("shell", new T.ShapeGeometry(stern), 0, 0, z, 0, 0, 0, c);
+    kit.add(outer, new T.ShapeGeometry(stern), 0, 0, z, 0, 0, 0, c);
   for (const s of [-1, 1]) {
     const pts = Array.from({ length: 17 }, (_, i) => {
       const t = i / 16;
@@ -123,14 +150,19 @@ function rowboat(kit) {
       0,
       0x8a5a36,
     );
-    kit.pole("metal", 0.018, 0.14, s * 0.76, 0.56, -0.3, 0x3a4044);
+    kit.pole("metal", 0.018, 0.14, s * (wide + 0.02), 0.56, -0.3, 0x3a4044);
   }
 
-  for (const [z, w] of [
-    [0.18, 1.32],
-    [-1.25, 0.98],
-    [1.3, 0.72],
-  ])
+  // Benches, cut to fit between the sides.
+  const benches =
+    L === 4.2
+      ? [
+          [0.18, 1.32],
+          [-1.25, 0.98],
+          [1.3, 0.72],
+        ]
+      : [0.08, -0.29, 0.3].map((k) => [k * L, 1.86 * beam(k + 0.5 - 0.02)]);
+  for (const [z, w] of benches)
     kit.box("timber", w, 0.05, 0.3, 0, 0.33, z, 0xc59a6f);
 }
 function paddle(kit) {
@@ -144,9 +176,24 @@ function oar(kit) {
   kit.box("timber", 0.62, 0.15, 0.022, 1.95, 0, 0, 0xd2a878);
 }
 // A little lugsail dinghy: the rowboat's hull with a deck, a mast and a rudder.
-function dinghy(kit) {
-  rowboat(kit);
-  kit.box("timber", 1.0, 0.03, 0.62, 0, 0.55, 1.42, 0xb98a5e);
+function dinghy(kit, look) {
+  rowboat(kit, look);
+  // The foredeck follows the sides in to the bow.
+  const from = 0.77;
+  kit.add(
+    "timber",
+    loft(4.2 * (1 - from), 10, 2, (t, u) => {
+      const at = from + t * (1 - from);
+      return [(u - 0.5) * 1.96 * 0.74 * swell(at), 0.49 + lift(at)];
+    }),
+    0,
+    0,
+    2.1 * from,
+    0,
+    0,
+    0,
+    0xb98a5e,
+  );
   kit.pole("timber", 0.045, 4.7, 0, 2.7, 0.95, 0xd2a878, 0, 0, 0.026, 12);
   kit.box("shell", 0.03, 0.62, 0.3, 0, 0.12, -2.2, 0x8a5a36);
   for (const s of [-1, 1])
@@ -240,7 +287,7 @@ export function makeCraft(scene, materials, stir) {
     tilt.add(
       f.kind === "kayak"
         ? made(kayak, f.color)
-        : made(f.kind === "sailboat" ? dinghy : rowboat),
+        : made(f.kind === "sailboat" ? dinghy : rowboat, { paint: f.color }),
     );
     root.add(tilt);
     const blades = [];

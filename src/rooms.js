@@ -5,7 +5,7 @@ import {
   distance,
   folk,
   free,
-  route,
+  wayfind,
   clear,
   navigation,
   segment,
@@ -441,7 +441,7 @@ export const line = (key, a, b) =>
     ? segment(rooms[key]?.valid || (open[key] ? always : none), a, b)
     : clear(a, b);
 export const pathIn = (key, a, b) =>
-  key ? rooms[key].route(a, b) : route(a, b);
+  key ? rooms[key].route(a, b) : wayfind(a, b);
 export const sameSpace = (a, b) => (a.room || null) === (b.room || null);
 export const nearPerson = (p, q, range = 2.35) =>
   sameSpace(p, q) &&

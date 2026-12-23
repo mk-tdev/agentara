@@ -333,3 +333,37 @@ for (const [u, v, l, a] of [
     "rail",
   ]);
 export { cafeTables };
+
+// The woods beyond the town: up the slopes and all the way round the lake.
+// Nobody lives there, so they are only planted once somebody asks.
+let beyond = null;
+export function woods() {
+  if (beyond) return beyond;
+  beyond = [];
+  const r = random(99);
+  for (let i = 0; i < 60000 && trees.length + beyond.length < 21000; i++) {
+    const x = (r() - 0.5) * 1700,
+      z = -640 + r() * 1750;
+    if (
+      x > bounds.west - 5 &&
+      x < bounds.east + 5 &&
+      z > bounds.north - 5 &&
+      z < bounds.south + 20
+    )
+      continue;
+    const d = inland(x, z);
+    if (d < 5) continue;
+    const y = height(x, z);
+    if (y > 176 + fbm(x * 0.01, z * 0.01, 2) * 60 || slope(x, z) > 1.15)
+      continue;
+    if (
+      r() >
+      smooth(4, 60, d) * (0.25 + 1.1 * fbm(x * 0.012 + 5, z * 0.012, 3))
+    )
+      continue;
+    const kind = r() < 0.6 ? "pine" : "spruce",
+      size = 0.75 + r() * 0.6;
+    beyond.push([kind, x, z, size, r() * 6]);
+  }
+  return beyond;
+}

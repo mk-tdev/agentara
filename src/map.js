@@ -45,8 +45,9 @@ import {
 } from "./town.js";
 import { profiles, visitorId } from "./residents.js";
 import { tourists, parties, folk } from "./tourists.js";
-import { trees, boulders, fences } from "./nature.js";
-import { height, streamAt, streamLevel, roadAt } from "./terrain.js";
+import { trees, boulders, fences, woods } from "./nature.js";
+import { farPier } from "./crossing.js";
+import { height, slope, streamAt, streamLevel, roadAt } from "./terrain.js";
 export { profiles, visitorId, tourists, parties, folk };
 export const spots = { ...lots, ...publicSpots, ...laterSpots };
 export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -134,8 +135,9 @@ for (let i = 0; i < 8; i++) {
     0.36,
   );
 }
+const decks = [...piers, farPier];
 export const pierAt = (x, z, pad = 0) =>
-  piers.find(
+  decks.find(
     (p) =>
       (Math.abs(x - p.x) < p.w / 2 - 0.25 - pad &&
         z > p.from &&
@@ -170,9 +172,9 @@ for (let j = 1; j < H - 1; j++)
         2 >
       1.05;
   }
-// Dry ground on the island, which lies outside the town's bounds.
+// Dry ground on the island.
 export const onIsle = (x, z, pad = 0) =>
-  Math.hypot(x - isle.x, z - isle.z) < isle.r + 3 && height(x, z) > 0.3 + pad;
+  Math.hypot(x - isle.x, z - isle.z) < isle.r + 3 && height(x, z) > 0.15 + pad;
 // In winter part of the bay freezes hard enough to walk on.
 export const ice = { on: false };
 export const onRink = (x, z, pad = 0) =>
@@ -189,9 +191,42 @@ export const free = (p, pad = 0) =>
   (ice.on &&
     (onRink(p[0], p[1], pad) ||
       (icyShore(p[0], p[1]) && open(p[0], p[1], pad)))) ||
-  ground_(p, pad);
-function ground_([x, z], pad = 0) {
-  if (z >= bounds.south) return onIsle(x, z, pad) && open(x, z, pad);
+  firm(p, pad) ||
+  roam(p, pad);
+// Anywhere at all on dry land that a person could put their feet, however
+// steep or far from town. Only the lake, walls and tree trunks are in the way.
+export const reach = { west: -1240, east: 1240, north: -1290, south: 1210 };
+const outside = (x, z) =>
+  Math.abs(x) > bounds.east - 2 || z < bounds.north + 2 || z >= bounds.south;
+function roam([x, z], pad = 0) {
+  if (!(x > reach.west && x < reach.east && z > reach.north && z < reach.south))
+    return false;
+  if (pierAt(x, z, pad)) return true;
+  if (outside(x, z) ? height(x, z) < 0.16 + pad : inland(x, z) < 0.5 + pad)
+    return false;
+  return open(x, z, pad) && (!outside(x, z) || between(x, z, pad));
+}
+// Room between the trunks of the woods beyond the town.
+let trunks = null;
+function between(x, z, pad) {
+  if (!trunks) {
+    trunks = new Map();
+    for (const [, u, v, s] of woods()) {
+      const k = key(Math.floor(u / 5), Math.floor(v / 5));
+      if (!trunks.has(k)) trunks.set(k, []);
+      trunks.get(k).push([u, v, 0.26 * s + 0.3]);
+    }
+  }
+  const i = Math.floor(x / 5),
+    j = Math.floor(z / 5);
+  for (let a = -1; a < 2; a++)
+    for (let b = -1; b < 2; b++)
+      for (const [u, v, r] of trunks.get(key(i + a, j + b)) || [])
+        if (Math.hypot(u - x, v - z) < r + pad) return false;
+  return true;
+}
+// The gentler ground in and around town, where residents keep to.
+export function firm([x, z], pad = 0) {
   if (!(
     x > bounds.west + pad &&
     x < bounds.east - pad &&
@@ -237,7 +272,7 @@ export function underfoot(x, z) {
 export function footing(x, z) {
   const p = pierAt(x, z, -0.4);
   const h = height(x, z);
-  if (p) return Math.max(h, 1.02);
+  if (p) return Math.max(h, p.deck ?? 1.02);
   if (ice.on && onRink(x, z)) return Math.max(h, 0.05);
   const b = bridgeAt(x, z, -0.6);
   if (b) {
@@ -274,9 +309,10 @@ export function navigation(
   step = 0.5,
   area = [bounds.west, bounds.east, bounds.north, bounds.south],
   cost = null,
+  most = 90000,
 ) {
   const clear = (a, b, pad) => segment(valid, a, b, pad),
-    M = 2048,
+    M = 65536,
     grid = new Map(),
     code = (x, z) => Math.round(x / step) * M + Math.round(z / step);
   function node(k) {
@@ -367,7 +403,7 @@ export function navigation(
       if (done.has(n)) continue;
       done.add(n);
       // Give up on somewhere cut off instead of searching the whole valley.
-      if (done.size > 90000) return [];
+      if (done.size > most) return [];
       for (const { to, d } of neighbors(n)) {
         const g = spent.get(n) + d;
         if (g >= (spent.get(to) ?? Infinity)) continue;
@@ -414,7 +450,7 @@ export const surface = ([x, z]) => {
   return d < -0.2 ? 1 : d < 1 ? 1.35 : 2.1;
 };
 // Routes are remembered, and ice does not last, so they keep to the ground.
-const afoot = navigation(ground_, 1, undefined, surface);
+const afoot = navigation(firm, 1, undefined, surface);
 
 // Trails climb by switchbacks, so a grid search would wander all over the
 // mountain before finding the way up. Hikers follow the trails themselves.
@@ -530,6 +566,32 @@ export function route(start, end) {
   if (!before.length && distance(start, line[0]) > 0.05) return [];
   const after = distance(last, goal) > 0.05 ? afoot(last, goal) : [];
   return [...before, ...line.slice(1), ...after];
+}
+// Out where there are no paths you pick your own way between the trees, round
+// the lake if need be, keeping to the easier slopes and then to the lanes.
+const pace = ([x, z]) => 1 + 2.5 * slope(x, z) ** 2;
+const afield = navigation(
+  free,
+  6,
+  [reach.west, reach.east, reach.north, reach.south],
+  pace,
+  30000,
+);
+export function wayfind(start, end) {
+  const town = firm(start) && firm(end),
+    known = town ? route(start, end) : [];
+  if (known.length || town) return known;
+  const goal = end.slice(0, 2);
+  if (distance(start, goal) < 60 && clear(start, goal, 0.065)) return [goal];
+  const line = afield(start, goal);
+  if (!firm(goal)) return line;
+  // Once back among the lanes, follow them.
+  for (let i = 0; i < line.length; i++)
+    if (firm(line[i]) && !mountain(line[i])) {
+      const rest = route(line[i], goal);
+      if (rest.length) return [...line.slice(0, i + 1), ...rest];
+    }
+  return line;
 }
 // Walking distance in meters, close enough for planning a day.
 export const trek = (a, b) =>

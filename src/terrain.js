@@ -259,7 +259,7 @@ for (const p of pads) {
       near.get(k).push(p);
     }
 }
-export function height(x, z) {
+function exact(x, z) {
   let h = natural(x, z);
   const list = near.get(Math.floor(x / 16) * 4096 + Math.floor(z / 16));
   if (list) {
@@ -295,6 +295,16 @@ export function height(x, z) {
     }
   }
   return h;
+}
+// Round the far side of the lake and up in the peaks, the ground is as it is
+// drawn, so that people, trees and water all agree about where it lies.
+export function height(x, z) {
+  const out = Math.max(Math.abs(x) - 160, -380 - z, z - 134);
+  if (out <= 0) return exact(x, z);
+  const far = drawnAt(x, z);
+  if (out >= 10) return far;
+  const h = exact(x, z);
+  return h + (far - h) * smooth(0, 10, out);
 }
 // Standing height, including bridge decks and piers.
 export const deck = 0.95;
@@ -352,20 +362,21 @@ export const warmLevel = terraces[flats.length].y - 0.1;
 let drawn = null;
 export function sheet() {
   if (drawn) return drawn;
-  const lines = (from, to, west, east) => {
+  // Finer all round the lake than up in the peaks.
+  const lines = (from, to, west, east, lo, hi) => {
       const out = [];
       for (let v = from; v <= to; v += 1) out.push(v);
       for (let v = to, d = 1; v < east;)
-        out.push((v += d = Math.min(26, d * 1.055)));
+        out.push((v += d = Math.min(v < hi ? 7 : 26, d * 1.055)));
       for (let v = from, d = 1; v > west;)
-        out.unshift((v -= d = Math.min(26, d * 1.055)));
+        out.unshift((v -= d = Math.min(v > lo ? 7 : 26, d * 1.055)));
       return out;
     },
-    xs = lines(-112, 112, -1300, 1300),
-    zs = lines(-352, 128, -1340, 1260),
+    xs = lines(-112, 112, -1300, 1300, -520, 520),
+    zs = lines(-352, 128, -1340, 1260, -352, 570),
     tops = new Float32Array(xs.length * zs.length);
   zs.forEach((z, j) =>
-    xs.forEach((x, i) => (tops[j * xs.length + i] = height(x, z))),
+    xs.forEach((x, i) => (tops[j * xs.length + i] = exact(x, z))),
   );
   return (drawn = { xs, zs, tops });
 }
@@ -383,7 +394,7 @@ export function drawnAt(x, z) {
   const { xs, zs, tops } = sheet(),
     n = xs.length;
   if (x < xs[0] || z < zs[0] || x > xs[n - 1] || z > zs.at(-1))
-    return height(x, z);
+    return exact(x, z);
   const i = cellOf(xs, x),
     j = cellOf(zs, z),
     u = (x - xs[i]) / (xs[i + 1] - xs[i]),

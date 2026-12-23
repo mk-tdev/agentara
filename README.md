@@ -63,6 +63,9 @@ Walking around, a prompt appears whenever there is something restful to do.
 - **Telescope (T).** At Valley Lookout. The Moon, Jupiter, Saturn, the town and the ferry.
 - **Camera (P).** Space takes the photo. **Album** keeps the last 120 in your browser, and lists the sights to find.
 - **The island.** Take a boat, or a long swim.
+- **The whole valley.** Walk through the forest, up any slope and right round the lake. The far shore has its own ferry pier.
+- **Boats from the water (F).** Swim up to any boat, at a pier or at anchor, and climb in.
+- **Start over (H).** Back to the town square from anywhere, in the middle of anything.
 - **Alligator Cove.** Two alligators live in the reeds past the east end of the promenade. They slide into the water or sink out of sight if you come close, and never harm anyone.
 - **Tea and music.** Sit on the porch of your cabin: T puts the kettle on, M plays the guitar. The guitar also works by the campfire, and there is a piano in the church. Any key on the row plays a note that fits.
 - **Breathing (B).** At Heron Peak and on the island, a slow circle with the wind or the waves.
@@ -78,7 +81,7 @@ Walking around, a prompt appears whenever there is something restful to do.
 - **You.** Settings has eight characters to choose from and says what coat to wear. Everyone changes for the lake, the sauna, the rain and the snow.
 - **Cable car (F).** From behind the church to Heron Hut in a minute and a half. Step in when a cabin stops. The trail is still there for walkers.
 - **Hot spring (C).** A side path leaves the Falls trail at a yellow board. Time slows while you sit in it. Best after dark, or in snow.
-- **Balloon (F).** From the meadow in the east, by day and in dry weather. Space lights the burner. The breeze carries you over the lake and back, and F comes down where the ground allows it.
+- **Balloon (F).** From the meadow in the east, by day and in dry weather. Space lights the burner. The breeze carries you over the lake and back, and F brings you down on the nearest open ground whenever you like.
 - **Bicycle (F).** In the rack by the promenade. Shift pedals harder, X rings the bell. It stays where you leave it.
 - **Sailing (F).** The boat with the red sail, at the swimming pier. The yellow flag shows the wind. You cannot sail straight into it, so zigzag.
 - **Your backpack (Q).** 1 pitches the tent on flat ground, 2 sets up the easel, 3 lies down under the stars.

@@ -79,6 +79,8 @@ test("take each boat out and step ashore again", () => {
     const { s, me, act } = town();
     assert.ok(afloat([home.x, home.z]), "aground at " + i);
     const dock = landfall([home.x, home.z]);
+    // Some lie at anchor, out of reach of the shore.
+    if (!dock) continue;
     me.pos = dock;
     assert.equal(boatNear(s, me.pos), i);
     act("launch");
@@ -132,6 +134,11 @@ test("ride the ferry across, sit at the stern, and come back", () => {
   assert.ok(me.at);
   while (s.time < boats[0].leave + 45) sim.tick(0.05);
   act("disembark");
+  assert.equal(me.room, null, "a look round the far shore");
+  assert.ok(free(me.pos) && me.pos[1] > 470);
+  act("board");
+  assert.equal(me.room, "ferry", "and back aboard");
+  act("disembark", { town: true });
   assert.equal(me.room, null);
   assert.ok(distance(me.pos, ashore) < 5);
   assert.ok(places.every((p) => onDeck(p) || p[1] > 6));

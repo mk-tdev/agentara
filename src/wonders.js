@@ -14,6 +14,7 @@ import { height, roadAt, blockAt, slope } from "./terrain.js";
 import { trees } from "./nature.js";
 import { free, distance, pierAt } from "./map.js";
 import { weatherAt } from "./almanac.js";
+const TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 // ---------------------------------------------------------------- balloon
 // The morning breeze always carries it the same way round the valley.
@@ -73,11 +74,67 @@ export function landable([x, z]) {
     )
   );
 }
+// The nearest open ground to come down on, looking outward from here.
+export function clearing([x, z]) {
+  for (let r = 0; r < 420; r += r < 40 ? 4 : 7) {
+    const n = Math.max(1, Math.round((r * TAU) / 7));
+    for (let i = 0; i < n; i++) {
+      const a = (i * TAU) / n,
+        c = [x + Math.sin(a) * r, z + Math.cos(a) * r];
+      if (landable(c)) return c;
+    }
+  }
+  return null;
+}
+// It rides the breeze along its way, unless it has been steered off it.
 export const balloonAt = (s) => {
   const b = s.balloon || grounded,
-    at = driftAt(b.d);
+    at = b.at || driftAt(b.d);
   return { ...b, x: at[0], z: at[1] };
 };
+// One moment of flight, the same for the town and for the page drawing it.
+export function drifting(b, dt) {
+  const here = b.at || driftAt(b.d),
+    floor = height(...here);
+  // Ease over to a point, and say how far there is still to go.
+  const toward = (to, speed) => {
+    const d = Math.hypot(to[0] - here[0], to[1] - here[1]),
+      k = d < 0.01 ? 1 : Math.min(1, (speed * dt) / d);
+    b.at = here.map((v, i) => v + (to[i] - v) * k);
+    return d * (1 - k);
+  };
+  const lift = (want) => {
+    b.y += clamp((want - b.y) * 0.22, -1.6, 2.9) * dt;
+  };
+  b.heat += (0.16 - b.heat) * (1 - Math.exp(-dt / 22));
+  if (b.state === "fly") {
+    const pace = 3.1 * clamp((b.y - floor) / 24, 0.12, 1);
+    b.d += dt * pace;
+    // Blown back to the usual way round after a landing somewhere else.
+    if (b.at && toward(driftAt(b.d), pace * 2.2) < 0.3) b.at = null;
+    lift(cruise(here, b.heat));
+    if (b.d >= driftLength - 5) {
+      b.d = driftLength - 5;
+      b.state = "land";
+      b.to = driftAt(b.d);
+    }
+    return;
+  }
+  const left = b.to
+    ? toward(
+        b.to,
+        Math.min(
+          7,
+          1 + Math.hypot(b.to[0] - here[0], b.to[1] - here[1]) * 0.25,
+        ),
+      )
+    : 0;
+  if (left > 3)
+    return lift(roofOf(here) + tallest + 3 + Math.min(20, left * 0.1));
+  b.y -= Math.min(2.4, 0.5 + (b.y - floor) * 0.12) * dt;
+  if (b.y <= floor + 0.02)
+    Object.assign(b, { y: floor, state: "rest", heat: 0, to: null });
+}
 export const byBalloon = (s, me) => {
   const b = balloonAt(s);
   return !me.room && b.state === "rest" && distance(me.pos, [b.x, b.z]) < 5;

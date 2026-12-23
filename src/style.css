@@ -608,6 +608,18 @@ kbd {
 .corner.shut .icon {
   position: static;
 }
+.corner .again {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 5px;
+  background: none;
+}
+.corner .again:hover {
+  background: var(--wash);
+}
 .view {
   position: fixed;
   right: 14px;

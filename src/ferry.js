@@ -166,8 +166,8 @@ export function makeFerry(scene, materials) {
   // The far shore, where it spends the night.
   const pier = new Kit();
   pier.place(landing[0] - 5.6, 0, landing[1] + 6, 0);
-  pier.box("timber", 4, 0.2, 30, 0, 1, 0, 0xb9a48a);
-  for (let i = 0; i < 7; i++)
+  pier.box("timber", 4, 0.2, 36, 0, 1, 3, 0xb9a48a);
+  for (let i = 0; i < 8; i++)
     for (const s of [-1, 1])
       pier.pole("beam", 0.16, 4, s * 1.8, -0.7, -13 + i * 4.4, 0x8f7a5e);
   scene.add(pier.build(materials));

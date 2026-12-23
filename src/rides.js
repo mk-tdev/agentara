@@ -12,9 +12,7 @@ import {
   cabinCount,
   cableYaw,
   cabinPlan,
-  cruise,
-  driftAt,
-  driftLength,
+  drifting,
   mast,
   rack,
   ropeAt,
@@ -273,8 +271,7 @@ export function makeRides(scene, materials) {
   const ropes = tether.build(mats);
   scene.add(ropes);
   const air = {
-    d: null,
-    y: 0,
+    y: null,
     x: 0,
     z: 0,
     heat: 0,
@@ -797,23 +794,18 @@ export function makeRides(scene, materials) {
       // The balloon flies here between word from the server.
       const b = balloonAt(s),
         flying = b.state === "fly" || b.state === "land";
-      if (air.d == null || Math.abs(air.d - b.d) > 25) {
-        air.d = b.d;
-        air.y = b.y;
+      if (air.word !== s.balloon) {
+        air.word = s.balloon;
+        air.now = { ...b };
       }
-      const floor = height(air.x, air.z);
-      if (b.state === "fly") {
-        air.d += dt * 3.1 * clamp((air.y - floor) / 24, 0.12, 1);
-        air.y +=
-          clamp((cruise([air.x, air.z], b.heat) - air.y) * 0.22, -1.6, 2.9) *
-          dt;
-      } else if (b.state === "land")
-        air.y -= Math.min(2.4, 0.5 + (air.y - floor) * 0.12) * dt;
-      const e = 1 - Math.exp(-dt * 0.9);
-      air.d = clamp(air.d + (b.d - air.d) * e, 0, driftLength);
-      air.y += (b.y - air.y) * e;
-      if (!flying) air.y = damp(air.y, height(b.x, b.z), 5, dt);
-      [air.x, air.z] = driftAt(air.d);
+      if (flying) drifting(air.now, dt);
+      const at = balloonAt({ balloon: air.now });
+      if (air.y == null || Math.hypot(at.x - air.x, at.z - air.z) > 40)
+        Object.assign(air, { x: at.x, y: at.y, z: at.z });
+      const e = 1 - Math.exp(-dt * 5);
+      air.x += (at.x - air.x) * e;
+      air.z += (at.z - air.z) * e;
+      air.y += ((flying ? at.y : height(at.x, at.z)) - air.y) * e;
       air.y = Math.max(air.y, height(air.x, air.z));
       if (b.heat > air.heat + 0.05) {
         air.fire = 1.7;

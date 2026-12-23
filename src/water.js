@@ -1,19 +1,10 @@
 // Where boats can go, shared by the server and the browser.
-import { lake, shore, cove, isle } from "./town.js";
+import { lake, shore, cove } from "./town.js";
 import { course } from "./almanac.js";
 import { height } from "./terrain.js";
 import { pierAt, free, distance, ice, onRink } from "./map.js";
 import { landing, ferryAt } from "./crossing.js";
 const end = shore(1) + 27;
-// Boats that never leave their moorings: x, z, angle, color, length, sail.
-export const moored = [
-  [3.7, end - 12, 0.05, 0xe8e0d0, 5.4, true],
-  [-1.7, end - 15, 3.1, 0x5e7f8c, 4.2],
-  [4.6, end - 20, 0.12, 0xa8564a, 4],
-  [58, shore(58) + 34, 0.9, 0xe8e0d0, 6, true],
-  [-52, shore(-52) + 62, 2.3, 0xd8cbb2, 6, true],
-  [-20, shore(-20) + 120, 4, 0xe8e0d0, 6, true],
-];
 // Boats anyone may take out, and where each one belongs.
 export const fleet = [
   { kind: "rowboat", x: 32.5, z: shore(30) + 10, a: 0 },
@@ -28,6 +19,13 @@ export const fleet = [
   },
   { kind: "rowboat", x: -87.5, z: shore(-84) + 5.6, a: -Math.PI / 2 },
   { kind: "sailboat", x: -79.2, z: shore(-84) + 10.8, a: 0.12 },
+  // These lie at anchor. Swim out to one, or step in from the Town Pier.
+  { kind: "sailboat", x: 3.7, z: end - 12, a: 0.05, color: 0xe8e0d0 },
+  { kind: "rowboat", x: -1.7, z: end - 15, a: 3.1, color: 0x5e7f8c },
+  { kind: "rowboat", x: 4.6, z: end - 20, a: 0.12, color: 0xa8564a },
+  { kind: "sailboat", x: 58, z: shore(58) + 34, a: 0.9, color: 0xe8e0d0 },
+  { kind: "sailboat", x: -52, z: shore(-52) + 62, a: 2.3, color: 0xd8cbb2 },
+  { kind: "sailboat", x: -20, z: shore(-20) + 120, a: 4, color: 0xe8e0d0 },
 ];
 export const craft = () => fleet.map(({ x, z, a }) => ({ x, z, a }));
 // The outline of every kind of boat at the waterline, from the same curves that
@@ -67,14 +65,10 @@ export function hull(kind, x, z, a, shape = shapes[kind]) {
     under: kind === "ferry" ? -1.2 : -0.9,
   };
 }
-const resting = moored.map(([x, z, a, , l]) =>
-  hull("moored", x, z, a, outline(l, tub((0.72 * l) / 3.8))),
-);
 // Every boat there is right now, except the one you are sitting in.
 export function hulls(s, mine) {
   const f = ferryAt(s.time);
   return [
-    ...resting,
     ...(s.craft || []).flatMap((c, i) =>
       i === mine || !fleet[i] ? [] : [hull(fleet[i].kind, c.x, c.z, c.a)],
     ),
@@ -155,7 +149,7 @@ export const lidAt = (pos, list) =>
     -0.55,
     ...list.filter((h) => touching(pos, [h], berth)).map((h) => h.under),
   );
-// Deep enough to float, and clear of piers and moorings.
+// Deep enough to float, and clear of piers and buoys.
 export function afloat([x, z]) {
   if (!Number.isFinite(x + z)) return false;
   if (Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz) > 1.03)
@@ -173,21 +167,16 @@ export function afloat([x, z]) {
     )
   )
     return false;
-  return !touching([x, z], resting, 0.3);
+  return true;
 }
-// Shallow or deep, this is water a person can be in. The alligators' end of
-// the lake is out of bounds, and so is anywhere too far from shore to be wise.
+// Shallow or deep, this is water a person can be in, right across the lake. The
+// alligators keep their distance, and the signs say the rest.
 // Boats are not counted here, because a diver can pass beneath them. See `fend`.
 export function swimmable([x, z], pad = 0) {
-  if (!Number.isFinite(x + z) || x > 104 || x < -180) return false;
+  if (!Number.isFinite(x + z)) return false;
   const h = height(x, z);
   if (h > 0.16 - pad || pierAt(x, z, -0.45)) return false;
   if (ice.on && onRink(x, z, -0.4)) return false;
-  if (
-    z - shore(Math.max(-150, x)) > 75 &&
-    Math.hypot(x - isle.x, z - isle.z) > 45
-  )
-    return false;
   return true;
 }
 export const deepAt = ([x, z]) => -height(x, z);
@@ -219,7 +208,7 @@ export function landfall(pos, ok = free) {
       if (ok(c)) return c;
     }
 }
-// A boat within reach of someone standing on the shore or a pier.
+// A boat within reach of someone on the shore, on a pier or in the water.
 export function boatNear(s, pos, range = 3.6) {
   let best = -1,
     near = range;

@@ -33,7 +33,7 @@ import {
   raceTime,
   paddlers as names,
 } from "../src/almanac.js";
-import { products, bounds } from "../src/town.js";
+import { products } from "../src/town.js";
 import {
   high,
   feasible,
@@ -436,6 +436,8 @@ export function simulation(s, store) {
         (action === "visit" && rooms[i]))
     )
       pastimes.dismount();
+    // Lost, or simply done: start again from the square.
+    if (action === "restart" && s.inside) return pastimes.restart();
     if (s.sled) return;
     if (action === "speed" && [0, 1, 2, 4].includes(speed)) s.speed = speed;
     if (!s.inside) return;
@@ -455,22 +457,6 @@ export function simulation(s, store) {
       return;
     }
     if (adrift && action !== "move") return;
-    // The island has no paths but the ones you make.
-    if (visitor.pos[1] > bounds.south && !visitor.room && action !== "move") {
-      if (
-        action === "walk" &&
-        Array.isArray(pos) &&
-        pos.every(Number.isFinite) &&
-        free(pos) &&
-        clear(visitor.pos, pos)
-      ) {
-        stop();
-        visitor.trip = { room: null, pos: pos.slice(0, 2) };
-        visitor.path = [pos.slice(0, 2)];
-      }
-      return;
-    }
-
     if (
       action === "invite" &&
       Number.isInteger(i) &&

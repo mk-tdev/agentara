@@ -75,7 +75,7 @@ test("wade in from the beach, swim, float, and walk out again", () => {
   assert.ok(free(me.pos));
   assert.equal(s.people.filter((p) => p.room === "swim").length, 0);
 });
-test("jump off the end of every pier, and never into the alligators", () => {
+test("jump off the end of every pier, and climb out again", () => {
   for (const k of ["dock", "jetty"]) {
     const { me, act } = town(500);
     me.pos = spots[k].slice(0, 2);
@@ -86,7 +86,8 @@ test("jump off the end of every pier, and never into the alligators", () => {
     act("ashore");
     assert.equal(me.room, null, k + " has a way out");
   }
-  assert.ok(!swimmable([120, 80]));
+  // The whole lake is open, though the signs say who lives at the east end.
+  assert.ok(swimmable([120, 80]));
 });
 test("the island is dry, walkable, and only reached by water", () => {
   const { me, act, run } = town();

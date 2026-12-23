@@ -1,6 +1,6 @@
 import * as T from "three";
 import { weathered } from "./weather.js";
-import { moored } from "./water.js";
+import { rowboat, moorage } from "./craft.js";
 import { Kit, slab, prism } from "./kit.js";
 import {
   fountain,
@@ -611,40 +611,7 @@ export function makeProps(scene, materials, waves) {
   // Boats at the moorings, plus one under repair.
   const boat = (kit, x, z, a, color, l = 3.8, sail = false, y = 0.02) => {
     kit.place(x, y, z, a);
-    const rows = 11,
-      rim = 13,
-      pos = [],
-      uv = [],
-      idx = [];
-    for (let i = 0; i <= rows; i++) {
-      const t = i / rows,
-        w =
-          0.72 *
-          Math.pow(Math.sin(Math.min(1, t * 0.86 + 0.16) * PI), 0.62) *
-          (l / 3.8),
-        lift = 0.18 * Math.pow(Math.abs(t - 0.42) * 1.7, 2.2);
-      for (let j = 0; j <= rim; j++) {
-        const q = (j / rim) * PI;
-        pos.push(
-          -Math.cos(q) * w,
-          0.46 + lift - Math.pow(Math.sin(q), 0.7) * 0.62,
-          (t - 0.5) * l,
-        );
-        uv.push(t * l, (j / rim) * 1.8);
-        if (i && j) {
-          const c = i * (rim + 1) + j;
-          idx.push(c - rim - 2, c - 1, c, c - rim - 2, c, c - rim - 1);
-        }
-      }
-    }
-    const g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    kit.add("hull", g, 0, 0, 0, 0, 0, 0, color);
-    for (const q of [-0.2, 0.22])
-      kit.box("timber", 1.25 * (l / 3.8), 0.05, 0.28, 0, 0.32, q * l, 0xc59a6f);
+    rowboat(kit, { ...moorage(l), paint: color });
     if (sail) {
       kit.pole("beam", 0.045, l * 1.35, 0, l * 0.72, l * 0.08, 0xc59a6f);
       kit.pole("beam", 0.03, l * 0.55, 0, 0.95, -l * 0.17, 0xc59a6f, PI / 2);
@@ -686,16 +653,6 @@ export function makeProps(scene, materials, waves) {
   materials.hull = materials.timber.clone();
   materials.hull.side = T.DoubleSide;
   weathered(materials.hull);
-  // Each moored boat rides the water on its own.
-  const riding = moored.map(([x, z, a, color, l, sail]) => {
-    const own = new Kit();
-    boat(own, 0, 0, 0, color, l, sail);
-    const o = own.build(materials);
-    o.position.set(x, 0, z);
-    o.rotation.set(0, a, 0, "YXZ");
-    scene.add(o);
-    return { o, a, l, k: x * 0.7 + z };
-  });
   for (const [x, z, a, color, l] of beached)
     boat(kit, x, z, a, color, l, false, height(x, z) + 0.11);
 
@@ -973,15 +930,6 @@ export function makeProps(scene, materials, waves) {
     ready,
     herd,
     update(t, night, focus, camera, { dt, visitor, stir }) {
-      for (const { o, a, l, k } of riding) {
-        const slow = 4 / l;
-        o.position.y = 0.02 + Math.sin(t * 0.9 * slow + k) * 0.022;
-        o.rotation.set(
-          Math.sin(t * 0.75 * slow + k * 2) * 0.014,
-          a + Math.sin(t * 0.11 + k) * 0.06,
-          Math.sin(t * 1.05 * slow + k) * 0.032,
-        );
-      }
       for (let i = 0; i < drops.count; i++) {
         const p = (t * 0.9 + i * 0.618) % 1,
           a = (i % 8) * (PI / 4),

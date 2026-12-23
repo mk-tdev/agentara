@@ -9,7 +9,13 @@ import {
   pierAt,
   spots,
 } from "../src/map.js";
-import { ferryAt, ashore, places } from "../src/crossing.js";
+import {
+  ferryAt,
+  ashore,
+  places,
+  alongside,
+  farAshore,
+} from "../src/crossing.js";
 import {
   fleet,
   craft,
@@ -54,12 +60,12 @@ import {
   cabinHere,
   canGaze,
   canPaint,
-  cruise,
+  clearing,
+  drifting,
   driftLength,
   flyable,
   gazing,
   grounded,
-  landable,
   painting,
   rack,
   soaking,
@@ -195,6 +201,35 @@ export function leisure(s, stop, log) {
       }
     step(null, spot || near);
   }
+  // Whatever you are in the middle of, back on the square with everything
+  // put away. What you own, caught and pressed stays yours.
+  function restart() {
+    const boat = me.room === "lake" ? me.craft : null,
+      from = me.room;
+    s.fishing = s.toast = s.tea = s.sled = s.playing = s.bake = null;
+    s.riding = s.biking = s.reading = false;
+    s.easel = s.cabin = null;
+    s.warm = 0;
+    s.horse = { ...stable };
+    s.bike = { ...rack };
+    if (from === "balloon") s.balloon = { ...grounded };
+    const near = spots.plaza;
+    let spot = null;
+    for (let r = 0; r < 9 && !spot; r += 0.5)
+      for (let i = 0; i < 16 && !spot; i++) {
+        const c = [
+          near[0] + Math.sin(i * 0.393) * r,
+          near[1] + Math.cos(i * 0.393) * r,
+        ];
+        if (dry(c)) spot = c;
+      }
+    step(null, spot || near, 0);
+    if (boat != null) {
+      const { x, z, a } = fleet[boat];
+      s.craft[boat] = { x, z, a };
+    }
+    if (s.passenger != null) ashoreAgain([fleet[0].x, fleet[0].z]);
+  }
   const byFire = () => me.target === "campfire" && !!me.at && !me.room;
   // Paddlers count from the bell, on the town clock.
   const raceClock = () => (s.time % 1440) - 900;
@@ -240,7 +275,8 @@ export function leisure(s, stop, log) {
       const { x, z, d } = balloonAt(s);
       step("balloon", [x, z]);
       s.balloon = {
-        d: d > driftLength - 4 ? 0 : d,
+        d: d > driftLength - 6 ? 0 : d,
+        at: [x, z],
         y: height(x, z),
         heat: 0.3,
         state: "fly",
@@ -253,9 +289,13 @@ export function leisure(s, stop, log) {
       if (s.balloon.state === "land") s.balloon.state = "fly";
     },
     descend() {
-      const b = balloonAt(s);
-      if (me.room === "balloon" && landable([b.x, b.z]))
-        s.balloon.state = "land";
+      if (me.room !== "balloon" || s.balloon.state !== "fly") return;
+      const { x, z } = balloonAt(s);
+      Object.assign(s.balloon, {
+        at: [x, z],
+        to: clearing([x, z]) || [x, z],
+        state: "land",
+      });
     },
     cable() {
       const c = cabinHere(s, me);
@@ -479,7 +519,8 @@ export function leisure(s, stop, log) {
     },
     launch() {
       const i = boatNear(s, me.pos);
-      if (me.room || me.at || i < 0) return;
+      // From the shore, or over the side from the water.
+      if ((me.room && me.room !== "swim") || me.at || i < 0) return;
       const c = s.craft[i];
       step("lake", [c.x, c.z], c.a);
       me.craft = i;
@@ -513,12 +554,7 @@ export function leisure(s, stop, log) {
       s.people[friend].links[visitorId]++;
     },
     board() {
-      if (
-        me.room ||
-        ferryAt(s.time).leg !== "here" ||
-        distance(me.pos, ashore) > 9
-      )
-        return;
+      if (me.room || !alongside(ferryAt(s.time), me.pos)) return;
       const spot = places
         .toReversed()
         .find((c) => onDeck(c) && vacant(s, me, "ferry", c));
@@ -664,11 +700,13 @@ export function leisure(s, stop, log) {
       log(s, visitorId, `Landed ${name} of ${cm} cm`);
     },
     // At the pier, down the gangway. At the far shore, the crew runs you back.
-    disembark() {
+    disembark({ town }) {
       const { leg } = ferryAt(s.time);
       if (me.room !== "ferry" || !["here", "there"].includes(leg)) return;
-      const spot = dry(ashore) ? ashore : landfall(ashore, dry);
-      if (spot) step(null, spot, Math.PI);
+      // On the far side you may look round, or have the launch run you home.
+      const to = leg === "there" && !town ? farAshore : ashore,
+        spot = dry(to) ? to : landfall(to, dry);
+      if (spot) step(null, spot, to === ashore ? Math.PI : 0);
     },
   };
   // Real seconds until something bites. Dawn and dusk are best.
@@ -711,6 +749,7 @@ export function leisure(s, stop, log) {
     },
     dismount,
     park,
+    restart,
     // A cup of tea on the porch makes the whole valley take its time.
     get ease() {
       return (s.tea?.t > kettle && onPorch(me)) || soaking(me) ? 0.35 : 1;
@@ -791,32 +830,24 @@ export function leisure(s, stop, log) {
       }
       const fly = s.balloon;
       if (fly.state === "fly" || fly.state === "land") {
-        const { x, z } = balloonAt(s),
-          floor = height(x, z);
-        fly.heat += (0.16 - fly.heat) * (1 - Math.exp(-dt / 22));
-        if (fly.state === "fly") {
-          fly.d += dt * 3.1 * Math.min(1, Math.max(0.12, (fly.y - floor) / 24));
-          const up = cruise([x, z], fly.heat) - fly.y;
-          fly.y += Math.max(-1.6, Math.min(2.9, up * 0.22)) * dt;
-          if (fly.d >= driftLength - 5) {
-            fly.d = driftLength - 5;
-            fly.state = "land";
+        drifting(fly, dt);
+        const { x, z } = balloonAt(s);
+        if (fly.state === "rest") {
+          if (me.room === "balloon") {
+            alight([x, z]);
+            log(s, visitorId, "Came down in the balloon");
           }
-        } else {
-          fly.y -= Math.min(2.4, 0.5 + (fly.y - floor) * 0.12) * dt;
-          if (fly.y <= floor + 0.02) {
-            Object.assign(fly, { y: floor, state: "rest", heat: 0 });
-            if (me.room === "balloon") {
-              alight([x, z]);
-              log(s, visitorId, "Came down in the balloon");
-            }
-            fly.idle = s.time;
-          }
+          fly.idle = s.time;
         }
         if (me.room === "balloon") me.pos = [x, z];
-        else if (!s.inside && fly.state !== "rest") fly.state = "land";
+        else if (!s.inside && fly.state === "fly")
+          Object.assign(fly, {
+            at: [x, z],
+            to: clearing([x, z]),
+            state: "land",
+          });
       } else if (
-        fly.d &&
+        (fly.d || fly.at) &&
         distance(me.pos, [balloonAt(s).x, balloonAt(s).z]) > 70
       )
         s.balloon = { ...grounded };

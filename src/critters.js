@@ -6,7 +6,7 @@ import { geometry, pelt, sculpt } from "./sculpt.js";
 import { trees } from "./nature.js";
 import { snag, warrens, holt } from "./town.js";
 import { height } from "./terrain.js";
-import { footing, free, distance } from "./map.js";
+import { footing, firm, distance } from "./map.js";
 import { cue } from "./sound.js";
 const PI = Math.PI,
   damp = T.MathUtils.damp,
@@ -426,7 +426,7 @@ const threat = (h, list) =>
 export function makeCritters(scene, stir) {
   const all = new T.Group();
   scene.add(all);
-  const dry = (x, z) => free([x, z], 0.05) && height(x, z) > 0.5;
+  const dry = (x, z) => firm([x, z], 0.05) && height(x, z) > 0.5;
   // ------------------------------------------------------------- squirrels
   const redMold = cast(squirrelBody, 5, 6),
     brush = cast(squirrelTail, 4, 9);

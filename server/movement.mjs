@@ -5,10 +5,11 @@ import {
   navigation,
   ice,
   onRink,
+  firm,
+  reach,
 } from "../src/map.js";
-import { bounds } from "../src/town.js";
 import { deepAt } from "../src/water.js";
-import { roadAt } from "../src/terrain.js";
+import { roadAt, slope } from "../src/terrain.js";
 import {
   rooms,
   pathIn,
@@ -21,7 +22,11 @@ import {
 
 export const spacing = 0.72;
 const limit = ([x, z]) =>
-  Number.isFinite(x + z) && Math.abs(x) < 200 && z > bounds.north && z < 200;
+  Number.isFinite(x + z) &&
+  x > reach.west &&
+  x < reach.east &&
+  z > reach.north &&
+  z < reach.south;
 function others(s, p, key) {
   return s.people.filter(
     (q, i) =>
@@ -89,6 +94,8 @@ export function journey(p, room, pos) {
   resetMotion(p);
   p.trip = { room: room || null, pos: pos.slice(0, 2) };
   leg(p);
+  // Water all round, or a mountain in the way: stay put, and stop looking.
+  if (!p.path.length && !p.room && !firm(p.pos)) p.trip = null;
 }
 export function transfer(s, p, key) {
   const from = p.room;
@@ -148,7 +155,11 @@ export function steer(s, p, keys, dt, run = false) {
             : ice.on && onRink(...p.pos)
               ? 4.6
               : 3.2;
-  const travel = pace * (run ? (p.room === "swim" ? 1.6 : 2) : 1) * dt,
+  // Off the paths, a steep bank is a scramble rather than a wall.
+  const climb = p.room
+    ? 1
+    : Math.max(0.3, Math.min(1, 1.45 - 0.6 * slope(...p.pos)));
+  const travel = climb * pace * (run ? (p.room === "swim" ? 1.6 : 2) : 1) * dt,
     n = Math.ceil(travel / 0.06);
   for (let j = 0; j < n; j++) {
     const [x, z] = p.pos;
@@ -181,7 +192,12 @@ function avoid(s, p) {
           Math.min(distance(p.pos, q.pos), spacing + 0.02) - 0.000001,
       );
   // Limit temporary detours to a neighborhood of the blockage.
-  const search = navigation(valid, 0.25);
+  const search = navigation(valid, 0.25, [
+    reach.west,
+    reach.east,
+    reach.north,
+    reach.south,
+  ]);
   for (let i = 0; i < p.path.length; i++) {
     const q = p.path[i],
       d = distance(p.pos, q);

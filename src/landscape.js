@@ -19,7 +19,7 @@ import {
   local,
 } from "./town.js";
 import { height, streamLevel, fbm, slope, smooth, sheet } from "./terrain.js";
-import { trees, boulders, forest, random } from "./nature.js";
+import { trees, boulders, woods, forest, random } from "./nature.js";
 import { color, normal, paint, matte } from "./assets.js";
 import { parting } from "./gap.js";
 import { air, weathered } from "./weather.js";
@@ -208,7 +208,7 @@ vec2 p=vW.xz;vec3 wn=normalize(vWN);float up=wn.y;
 float far=smoothstep(60.,420.,length(vViewPosition));
 float near=1.-far;float n1=cloud(p*.021),n2=cloud(p*.11+31.),n3=vnoise(p*1.7);
 vec2 muv=(p-vec2(${area.x}.,${area.z}.))/vec2(${area.w}.,${area.h}.);
-vec3 m=(muv.x>0.&&muv.x<1.&&muv.y>0.&&muv.y<1.)?texture2D(tMask,muv).rgb:vec3(0.);
+vec3 m=(muv.x>0.&&muv.x<1.&&muv.y>0.&&muv.y<1.)?texture2D(tMask,muv).rgb:vec3(0.,0.,smoothstep(.38,.66,n1*.6+n2*.4)*.75*smoothstep(1.5,5.,vW.y));
 // Meadow: two scales of the same photo, tinted by drier and lusher patches.
 vec3 g=mix(texture2D(tGrass,p/2.6).rgb,texture2D(tGrass,p.yx/11.3).rgb,.35+.35*far);
 g=mix(vec3(dot(g,vec3(.3,.6,.1))),g,.8)*mix(vec3(.50,.92,.34),vec3(.92,1.10,.46),n1*.75+n2*.35)*.86;
@@ -728,45 +728,16 @@ vec4 worldPosition=modelMatrix*vec4(transformed*sc+instanceMatrix[3].xyz,1.);
     );
 };
 function makeTrees(renderer, scene) {
-  // Extend the woods up the slopes, well beyond where anyone can walk.
   const all = trees.map(([k, x, z, s, r]) => ({
-      k,
-      x,
-      z,
-      s,
-      r,
-      y: height(x, z) - 0.12,
-    })),
-    r = random(99);
-  for (let i = 0; i < 60000 && all.length < 21000; i++) {
-    const x = (r() - 0.5) * 1700,
-      z = -640 + r() * 1750;
-    if (
-      x > bounds.west - 5 &&
-      x < bounds.east + 5 &&
-      z > bounds.north - 5 &&
-      z < bounds.south + 20
-    )
-      continue;
-    const d = inland(x, z);
-    if (d < 5) continue;
-    const y = height(x, z);
-    if (y > 176 + fbm(x * 0.01, z * 0.01, 2) * 60 || slope(x, z) > 1.15)
-      continue;
-    if (
-      r() >
-      smooth(4, 60, d) * (0.25 + 1.1 * fbm(x * 0.012 + 5, z * 0.012, 3))
-    )
-      continue;
-    all.push({
-      k: r() < 0.6 ? "pine" : "spruce",
-      x,
-      z,
-      y: y - 0.4,
-      s: 0.75 + r() * 0.6,
-      r: r() * 6,
-    });
-  }
+    k,
+    x,
+    z,
+    s,
+    r,
+    y: height(x, z) - 0.12,
+  }));
+  for (const [k, x, z, s, r] of woods())
+    all.push({ k, x, z, s, r, y: height(x, z) - 0.4 });
   const m = new T.Matrix4(),
     q = new T.Quaternion(),
     up = new T.Vector3(0, 1, 0),
@@ -988,7 +959,44 @@ function makeGrass(mask, ground) {
   }
   g.setAttribute("spot", new T.InstancedBufferAttribute(spot, 3));
   g.instanceCount = count;
-  const eye = { value: new T.Vector2() };
+  // Beyond the town's own maps, a small one of the ground underfoot goes along
+  // with whoever is looking.
+  const eye = { value: new T.Vector2() },
+    n = 84,
+    home = new T.Vector4(area.x, area.z, area.w, area.h),
+    patch = { value: home.clone() },
+    under = { value: ground },
+    cover = { value: mask },
+    heights = new Uint16Array(n * n),
+    nearby = new T.DataTexture(heights, n, n, T.RedFormat, T.HalfFloatType),
+    bare = new T.DataTexture(new Uint8Array([0, 0, 90, 255]), 1, 1);
+  nearby.magFilter = nearby.minFilter = T.LinearFilter;
+  bare.needsUpdate = true;
+  const at = new T.Vector2(1e9, 0);
+  const follow = (x, z) => {
+    eye.value.set(x, z);
+    if (Math.abs(x) < 150 && z > area.z + 20 && z < area.z + area.h) {
+      patch.value.copy(home);
+      under.value = ground;
+      cover.value = mask;
+      at.x = 1e9;
+      return;
+    }
+    if (Math.hypot(x - at.x, z - at.y) > 8) {
+      at.set(Math.round(x), Math.round(z));
+      const u = at.x - n / 2,
+        v = at.y - n / 2;
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++)
+          heights[j * n + i] = T.DataUtils.toHalfFloat(
+            height(u + i + 0.5, v + j + 0.5),
+          );
+      nearby.needsUpdate = true;
+      patch.value.set(u, v, n, n);
+    }
+    under.value = nearby;
+    cover.value = bare;
+  };
   const mat = new T.MeshStandardMaterial({
     side: T.DoubleSide,
     roughness: 0.9,
@@ -1002,23 +1010,24 @@ function makeGrass(mask, ground) {
       feet,
       snowK: air.snowK,
       autumnK: air.autumnK,
-      tMask: { value: mask },
-      tGround: { value: ground },
+      plot: patch,
+      tMask: cover,
+      tGround: under,
     });
     s.vertexShader = s.vertexShader
       .replace(
         "#include <common>",
         `#include <common>
-attribute vec3 spot;uniform float wind;uniform vec2 eye;uniform vec2 feet[6];uniform float snowK,autumnK;uniform sampler2D tMask,tGround;varying vec3 vBlade;
+attribute vec3 spot;uniform vec4 plot;uniform float wind;uniform vec2 eye;uniform vec2 feet[6];uniform float snowK,autumnK;uniform sampler2D tMask,tGround;varying vec3 vBlade;
 ${noiseGLSL}`,
       )
       .replace(
         "#include <begin_vertex>",
         `vec2 b=spot.xy+floor((eye-spot.xy)/${span}.+.5)*${span}.;
-vec2 uv0=(b-vec2(${area.x}.,${area.z}.))/vec2(${area.w}.,${area.h}.);
+vec2 uv0=(b-plot.xy)/plot.zw;
 vec3 mk=texture2D(tMask,uv0).rgb;float gy=texture2D(tGround,uv0).r;
 float patchy=cloud(b*.11+31.),big=cloud(b*.021);
-vec2 du=vec2(1.5/${area.w}.,0.),dv=vec2(0.,1.5/${area.h}.);
+vec2 du=vec2(1.5/plot.z,0.),dv=vec2(0.,1.5/plot.w);
 float steep=length(vec2(texture2D(tGround,uv0+du).r-texture2D(tGround,uv0-du).r,texture2D(tGround,uv0+dv).r-texture2D(tGround,uv0-dv).r))/3.;
 float keep=step(max(mk.r,mk.g),.22)*step(.95,gy)*step(steep,.72)*step(gy+patchy*50.,190.)*step(mk.b*.8,spot.z)*step(uv0.x,1.)*step(0.,uv0.x);
 float fade=1.-smoothstep(${(span * 0.32).toFixed(1)},${(span * 0.49).toFixed(1)},distance(b,eye));
@@ -1049,7 +1058,7 @@ vBlade=mix(vBlade,petal,bloom*step(.17,position.y));`,
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   mesh.layers.set(1);
-  mesh.userData.eye = eye;
+  mesh.userData.follow = follow;
   return mesh;
 }
 export function makeLandscape(scene, renderer) {
@@ -1060,7 +1069,7 @@ export function makeLandscape(scene, renderer) {
     lake = makeLake(ground, waves),
     brook = makeStream(waves),
     grass = makeGrass(mask, ground),
-    woods = makeTrees(renderer, scene);
+    grove = makeTrees(renderer, scene);
   scene.add(
     terrain,
     lake,
@@ -1075,7 +1084,7 @@ export function makeLandscape(scene, renderer) {
   return {
     ground,
     area,
-    woods,
+    woods: grove,
     waves,
     lake,
     update(t, camera, focus, sky, close) {
@@ -1086,7 +1095,7 @@ export function makeLandscape(scene, renderer) {
           .join();
       if (look !== shot) {
         shot = look;
-        woods.photograph(y);
+        grove.photograph(y);
       }
 
       const u = lake.material.uniforms;
@@ -1099,9 +1108,9 @@ export function makeLandscape(scene, renderer) {
         .copy(glow.copy(scene.fog.color))
         .multiplyScalar(1.25 - sky.state.night * 0.4);
       brook.userData.flow.offset.set(0, -t * 0.32);
-      woods.update(close ? camera.position : focus);
+      grove.update(close ? camera.position : focus);
       grass.visible = close;
-      grass.userData.eye.value.set(focus.x, focus.z);
+      if (close) grass.userData.follow(focus.x, focus.z);
     },
   };
 }

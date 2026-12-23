@@ -2,7 +2,16 @@
 // flowers, the ice, the sled run, music and the oven. Shared by server and
 // browser.
 import { rink, porch, rail, sledRun, isle, campfire } from "./town.js";
-import { free, distance, onRink, ice, spots, clear, underfoot } from "./map.js";
+import {
+  free,
+  firm,
+  segment,
+  distance,
+  onRink,
+  ice,
+  spots,
+  underfoot,
+} from "./map.js";
 import { height } from "./terrain.js";
 import { random } from "./nature.js";
 import { seasonAt } from "./almanac.js";
@@ -66,9 +75,9 @@ export const patches = [];
       if (deep ? z > -78 : z < -96 && f.key !== "aster") continue;
       // In the grass, never in the middle of a path.
       if (underfoot(x, z) !== "grass") continue;
-      if (!free([x, z], 0.3) || Math.abs(x) + Math.abs(z) < 34) continue;
+      if (!firm([x, z], 0.3) || Math.abs(x) + Math.abs(z) < 34) continue;
       // Within a few steps of somewhere people can comfortably walk.
-      if (!clear([x, z], [x + 3, z]) || !clear([x, z], [x - 3, z])) continue;
+      if (![3, -3].every((d) => segment(firm, [x, z], [x + d, z]))) continue;
       const slope = Math.abs(height(x + 1, z) - height(x - 1, z));
       if (slope > 0.9 || patches.some((p) => distance(p.at, [x, z]) < 7))
         continue;

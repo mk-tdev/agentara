@@ -12,6 +12,16 @@ export const crossing = 40;
 const berth = [-0.5, shore(1) + 27 + 2.85],
   far = [38, 488];
 export const landing = far;
+// The pier on the far shore, and where to step off the boat onto it.
+export const farPier = {
+  key: "landing",
+  x: far[0] - 5.6,
+  w: 4,
+  from: far[1] - 8.7,
+  to: far[1] + 27,
+  deck: 1.1,
+};
+export const farAshore = [far[0] - 4.6, far[1] + 2];
 const bezier = (p, u) =>
   [0, 1].map(
     (k) =>
@@ -125,6 +135,12 @@ export const deck = 1.39,
     [-0.7, 6.5],
     [0.5, 6.7],
   ];
+// Whether the ferry can be boarded from here, at either end of its run.
+export const alongside = (f, pos) =>
+  (f.leg === "here" &&
+    Math.hypot(pos[0] - ashore[0], pos[1] - ashore[1]) < 9) ||
+  (f.leg === "there" &&
+    Math.hypot(pos[0] - farAshore[0], pos[1] - farAshore[1]) < 11);
 export const ashore = local([berth[0], berth[1], Math.PI / 2], ...plank);
 export const toWorld = (f, [x, z]) => local([f.x, f.z, f.a], x, z);
 export const toDeck = (f, [x, z]) => {

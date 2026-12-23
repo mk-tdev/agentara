@@ -36,6 +36,7 @@ import {
   Camera,
   Images,
   Leaf,
+  RotateCcw,
   Sun,
   Moon,
   Cloudy,
@@ -58,7 +59,6 @@ import {
   canGaze,
   canPaint,
   flyable,
-  landable,
   painting,
   soaking,
   starlit,
@@ -109,7 +109,7 @@ import { sound, setSound, wake, cue } from "./sound.js";
 import { start } from "./scene.js";
 import { Trails, isCheckpoint } from "./Trails.jsx";
 import { elevation } from "./hikes.js";
-import { ferryAt, nextBoat, boats, ashore, toWorld } from "./crossing.js";
+import { alongside, ferryAt, nextBoat, boats, toWorld } from "./crossing.js";
 import {
   folk,
   visitorId,
@@ -118,6 +118,7 @@ import {
   money,
   spots,
   distance,
+  onIsle,
 } from "./map.js";
 import "@fontsource-variable/overpass/index.css";
 import "./style.css";
@@ -894,6 +895,7 @@ function App() {
         if (k === (world.scope?.sky ? "c" : "t") && world.scope)
           return world.stepBack();
         if (world.option?.(k)) return k === " " && e.preventDefault();
+        if (k === "h") return world.restart();
         if (k === "v") world.toggleEye();
         if (k === "f") world.useDoor();
         if (k === "c") world.rest();
@@ -923,7 +925,7 @@ function App() {
           (me.at ||
             me.pose === "fish" ||
             me.pose === "float" ||
-            ["lake", "ferry", "balloon", "cable"].includes(me.room) ||
+            ["lake", "ferry", "cable"].includes(me.room) ||
             s.easel) &&
           // Something on the line is worth waking up for.
           (!s.fishing || s.fishing.state === "wait") &&
@@ -1015,9 +1017,11 @@ function App() {
         ? seatNear(s, vis)
         : null,
     dry = !vis.room && !resting,
-    canBoard =
-      inside && dry && ferry.leg === "here" && distance(vis.pos, ashore) < 9,
-    boat = inside && dry && !canBoard ? boatNear(s, vis.pos) : -1,
+    canBoard = inside && dry && alongside(ferry, vis.pos),
+    boat =
+      inside && !canBoard && (dry || (swimming && !world.goggles))
+        ? boatNear(s, vis.pos)
+        : -1,
     canLand =
       inside && (onLake || (swimming && !world.goggles)) && !!landfall(vis.pos),
     catching = inside && !vis.room ? s.fishing : null,
@@ -1029,8 +1033,7 @@ function App() {
     station = inside && dry && !riding ? cabinHere(s, vis) : null,
     sailing = onLake && fleet[vis.craft]?.kind === "sailboat",
     below = aloft ? balloonAt(s) : null,
-    canDescend =
-      aloft && s.balloon.state === "fly" && landable([below.x, below.z]);
+    canDescend = aloft && s.balloon.state === "fly";
   const move =
     s.sled || s.playing
       ? null
@@ -1039,7 +1042,7 @@ function App() {
           ? ["park", "Get off the bicycle"]
           : ["dismount", "Get down"]
         : canDescend
-          ? ["descend", "Come down here"]
+          ? ["descend", "Come down"]
           : basket && flyable(s.time, s.sky)
             ? ["balloon", "Climb into the balloon"]
             : station?.cabin != null
@@ -1059,12 +1062,15 @@ function App() {
                       : canLeave
                         ? [
                             "disembark",
-                            ferry.leg === "here"
-                              ? "Go ashore"
-                              : "Take the launch back to town",
+                            ferry.leg === "here" ? "Go ashore" : "Step ashore",
                           ]
                         : boat >= 0
-                          ? ["launch", "Take the " + fleet[boat].kind + " out"]
+                          ? [
+                              "launch",
+                              swimming
+                                ? "Climb into the " + fleet[boat].kind
+                                : "Take the " + fleet[boat].kind + " out",
+                            ]
                           : canLand
                             ? swimming
                               ? ["ashore", "Climb out"]
@@ -1281,6 +1287,21 @@ function App() {
               vis.pose === "float" ? "Swim again" : "Float on your back",
               () => pastime("float"),
             ],
+          canLeave &&
+            ferry.leg === "there" && [
+              "x",
+              "Take the launch back to town",
+              () => (
+                close(),
+                world.halt(),
+                action("disembark", { town: true }).then(() =>
+                  setTimeout(() => (world.settle(), refresh()), 90),
+                )
+              ),
+            ],
+          swimming &&
+            boat >= 0 &&
+            canLand && ["o", "Climb out", () => pastime("ashore")],
           dive && ["x", "Jump in", () => pastime("dive")],
           paddle && ["x", "Wade in", () => pastime("wade")],
           s.toast?.fish
@@ -1557,9 +1578,25 @@ function App() {
       world.first();
     }
     world.focus(visitorId);
+    if (!vis.room && onIsle(...vis.pos))
+      return notify("There is water all around. Take a boat, or swim.");
     if (!vis.room && door === k) action("door");
     else action("visit", { i: k });
   }
+  // From anywhere, in the middle of anything.
+  world.restart = async () => {
+    close();
+    setPack(false);
+    world.scope = world.finder = world.breathing = null;
+    world.goggles = false;
+    world.halt();
+    await action("restart");
+    setTimeout(() => {
+      world.first();
+      refresh();
+    }, 90);
+    notify("Back on the town square");
+  };
   function look(k) {
     world.peek(k);
     if (innerWidth < 760) close();
@@ -1916,9 +1953,10 @@ function App() {
                       ["Long walks", "Run time at 4×"],
                       ["Go somewhere", "Double-click, or click when walking"],
                       ["First person", "V"],
+                      ["Start over on the square", "H"],
                       ["Door", "F"],
                       ["Sit, get up", "C"],
-                      ["Boats, fishing, climbing out", "F"],
+                      ["Boats (also from the water), fishing", "F"],
                       ["Jump in, wade, float", "X"],
                       ["Marshmallow, tea, telescope, sauna, sleep", "T"],
                       ["Ride the horse, get down", "F"],
@@ -2191,8 +2229,10 @@ function App() {
                     {Math.round(
                       s.balloon.y - Math.max(0, height(below.x, below.z)),
                     )}{" "}
-                    m up. The breeze will carry you around and back to the
-                    meadow.
+                    m up.{" "}
+                    {s.balloon.state === "land"
+                      ? "Coming down on the nearest open ground. Light the burner to stay up."
+                      : "The breeze will carry you around and back to the meadow, or come down whenever you like."}
                   </span>
                 )}
                 {hanging && (
@@ -2290,6 +2330,16 @@ function App() {
           active={mapOpen}
           click={() => showMap(!mapOpen)}
         />
+        {inside && (
+          <button
+            className="again"
+            onClick={() => world.restart()}
+            title="Back to the town square, from anywhere (H)"
+          >
+            <RotateCcw size={16} />
+            Start over
+          </button>
+        )}
       </div>
       <div className="view">
         {inside && !world.scope && (

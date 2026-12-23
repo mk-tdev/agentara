@@ -28,7 +28,7 @@ const path = (list) =>
   "M" + list.map((p) => p.map((n) => n.toFixed(1)).join(" ")).join("L");
 const view = [bounds.west, -150, 304, 238],
   upper = [bounds.west, bounds.north, 304, 238],
-  water = [-450, 30, 900, 500],
+  water = [-490, -110, 980, 767],
   sheet = [bounds.west, bounds.north, 304, 460];
 // Height lines every 50 meters, traced on a coarse grid.
 const contours = [];
@@ -179,8 +179,21 @@ export function MapInset({ s, world }) {
       : visitor.room === "ferry"
         ? toWorld(ferry, visitor.pos)
         : location(visitor),
-    // Out on the lake, unfold a map of the whole of it.
-    far = focus[1] > 88;
+    // Out on the lake, unfold a map of the whole of it. Farther still, the
+    // map follows you, with the town always marked.
+    far = focus[1] > 88 || focus[1] < bounds.north || Math.abs(focus[0]) > 152,
+    // Always with room for both you and the town.
+    size = Math.max(980, Math.abs(focus[0]) * 1.4, Math.abs(focus[1]) * 1.8),
+    wide = !far
+      ? null
+      : Math.abs(focus[0]) < 440 && focus[1] > -60 && focus[1] < 620
+        ? water
+        : [
+            focus[0] / 2 - size / 2,
+            focus[1] / 2 - size * 0.39,
+            size,
+            size * 0.78,
+          ];
   const dot = (i) =>
     world.selected === i ? "#ffc917" : folk[i].tourist ? "#b4532a" : "#1f6f86";
   function navigate(e) {
@@ -258,7 +271,7 @@ export function MapInset({ s, world }) {
   }
   return (
     <svg
-      viewBox={(far ? water : focus[1] < -140 ? upper : view).join(" ")}
+      viewBox={(wide || (focus[1] < -140 ? upper : view)).join(" ")}
       onClick={navigate}
       role="img"
       aria-label="Town map. Select a point to go there."
@@ -266,10 +279,10 @@ export function MapInset({ s, world }) {
       {far && (
         <>
           <rect
-            x={water[0]}
-            y={water[1]}
-            width={water[2]}
-            height={water[3]}
+            x={wide[0]}
+            y={wide[1]}
+            width={wide[2]}
+            height={wide[3]}
             fill="#c9d9b8"
           />
           <ellipse
@@ -303,7 +316,7 @@ export function MapInset({ s, world }) {
         stroke="#1d2a30"
         strokeWidth="1.2"
       />
-      {about(s)
+      {(far ? [] : about(s))
         .map(([p, i]) => [
           ...(p.room === "ferry" ? toWorld(ferry, p.pos) : location(p)).slice(
             0,
@@ -331,7 +344,32 @@ export function MapInset({ s, world }) {
           d={path([visitor.pos, ...visitor.path])}
         />
       )}
-      {arrow(focus, far ? 11 : 4)}
+      {far && (
+        <g>
+          <circle
+            cx={plaza.x}
+            cy={plaza.z}
+            r="13"
+            fill="#c8472b"
+            stroke="#fff"
+            strokeWidth="5"
+          />
+          <text
+            x={plaza.x}
+            y={plaza.z - 26}
+            textAnchor="middle"
+            fontSize="38"
+            fontWeight="700"
+            fill="#1d2a30"
+            stroke="#fff"
+            strokeWidth="8"
+            paintOrder="stroke"
+          >
+            Town
+          </text>
+        </g>
+      )}
+      {arrow(focus, far ? 14 : 4)}
     </svg>
   );
 }
