@@ -1,0 +1,233 @@
+import { PGlite } from "@electric-sql/pglite";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { z } from "zod";
+import { products } from "../src/town.js";
+import { counter } from "../src/rooms.js";
+import { visitorId } from "../src/map.js";
+
+export async function openStore(path, locate) {
+  const db = new PGlite(path);
+  await db.exec(`
+ CREATE TABLE IF NOT EXISTS town(id int PRIMARY KEY, data jsonb NOT NULL);
+ CREATE TABLE IF NOT EXISTS wallets(id int PRIMARY KEY, cents int NOT NULL CHECK(cents>=0));
+ INSERT INTO wallets VALUES(0,8450),(1,6350),(2,12700),(3,3000) ON CONFLICT DO NOTHING;
+ CREATE TABLE IF NOT EXISTS cafe(id int PRIMARY KEY, milk int CHECK(milk>=0), beans int CHECK(beans>=0), revenue int);
+ INSERT INTO cafe VALUES(1,16,20,0) ON CONFLICT DO NOTHING;
+ CREATE TABLE IF NOT EXISTS sales(id text PRIMARY KEY,buyer int REFERENCES wallets, price int, at_minute int);
+ CREATE TABLE IF NOT EXISTS vendors(place text PRIMARY KEY, remaining int CHECK(remaining>=0), revenue int DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS purchases(id text PRIMARY KEY,place text REFERENCES vendors,buyer int REFERENCES wallets,price int,at_minute int,expires int);
+ CREATE INDEX IF NOT EXISTS pass_index ON purchases(place,buyer,expires);
+ CREATE TABLE IF NOT EXISTS wages(resident int REFERENCES wallets,day int,cents int,PRIMARY KEY(resident,day));
+ CREATE TABLE IF NOT EXISTS chats(id serial PRIMARY KEY, resident int, message text, reply text, at_minute int);
+ `);
+  // Wallet 3 belongs to the original visitor, including all historical receipts.
+  const walletId = (i) => (i === visitorId ? 3 : i >= 3 ? i + 1 : i);
+  await db.query(
+    "INSERT INTO wallets SELECT i, 4200+(i*739)%8200 FROM generate_series(4,$1::integer) AS i ON CONFLICT DO NOTHING",
+    [visitorId],
+  );
+  for (const [place, { stock }] of Object.entries(products))
+    await db.query(
+      "INSERT INTO vendors(place,remaining) VALUES($1,$2) ON CONFLICT DO NOTHING",
+      [place, stock],
+    );
+  async function balances(tx = db) {
+    const {
+      rows: [cafe],
+    } = await tx.query("SELECT * FROM cafe");
+    const { rows } = await tx.query("SELECT cents FROM wallets ORDER BY id");
+    const vendors = Object.fromEntries(
+      (await tx.query("SELECT * FROM vendors")).rows.map((r) => [r.place, r]),
+    );
+    const passes = (
+      await tx.query(
+        "SELECT place,MAX(expires) as expires FROM purchases WHERE buyer=3 AND expires IS NOT NULL GROUP BY place",
+      )
+    ).rows;
+    for (const { place, expires } of passes) vendors[place].expires = expires;
+    return {
+      cafe,
+      vendors,
+      wallets: rows.map((_, i) => rows[walletId(i)].cents),
+    };
+  }
+  const mcp = new McpServer({ name: "cove-coffee", version: "1.0.0" });
+  const result = (value) => ({
+    content: [{ type: "text", text: JSON.stringify(value) }],
+  });
+  mcp.registerTool(
+    "buy_latte",
+    {
+      description: "Order at the Cove Coffee counter",
+      inputSchema: {
+        buyer: z.number().int().min(0).max(visitorId),
+        order: z.string().uuid(),
+      },
+    },
+    async ({ buyer, order }) => {
+      return result(
+        await db.transaction(async (tx) => {
+          const { rows } = await tx.query("SELECT * FROM sales WHERE id=$1", [
+            order,
+          ]);
+          if (rows.length)
+            return rows[0].buyer === walletId(buyer)
+              ? { ...(await balances(tx)), repeat: true }
+              : { error: "Order already taken" };
+          const { pos, time, room } = locate(buyer);
+          if (!counter({ pos, room }, "coffee"))
+            return { error: "Walk closer to Cove Coffee" };
+          const { cafe, wallets } = await balances(tx);
+          if (!cafe.beans || !cafe.milk)
+            return { error: "Out of lattes until tomorrow" };
+          if (wallets[buyer] < 450)
+            return { error: "Not enough money for a latte" };
+          await tx.query("UPDATE wallets SET cents=cents-450 WHERE id=$1", [
+            walletId(buyer),
+          ]);
+          await tx.exec(
+            "UPDATE cafe SET milk=milk-1,beans=beans-1,revenue=revenue+450",
+          );
+          await tx.query("INSERT INTO sales VALUES($1,$2,450,$3)", [
+            order,
+            walletId(buyer),
+            Math.floor(time),
+          ]);
+          return balances(tx);
+        }),
+      );
+    },
+  );
+  mcp.registerTool(
+    "buy_local",
+    {
+      description:
+        "Purchase at a town business or check in using an active pass.",
+      inputSchema: {
+        buyer: z.number().int().min(0).max(visitorId),
+        order: z.string().uuid(),
+        place: z.enum(Object.keys(products)),
+      },
+    },
+    async ({ buyer, order, place }) =>
+      result(
+        await db.transaction(async (tx) => {
+          const account = walletId(buyer),
+            { price, days } = products[place];
+          const prior = (
+            await tx.query("SELECT buyer,place FROM purchases WHERE id=$1", [
+              order,
+            ])
+          ).rows[0];
+          if (prior)
+            return prior.buyer === account && prior.place === place
+              ? { ...(await balances(tx)), repeat: true }
+              : { error: "Order already used" };
+          const { pos, time, room } = locate(buyer),
+            minute = Math.floor(time);
+          if (!counter({ pos, room }, place))
+            return { error: "Walk to the entrance first" };
+          if (
+            days &&
+            (
+              await tx.query(
+                "SELECT 1 FROM purchases WHERE buyer=$1 AND place=$2 AND expires>$3",
+                [account, place, minute],
+              )
+            ).rows.length
+          )
+            return { ...(await balances(tx)), admitted: true };
+          const { vendors, wallets } = await balances(tx);
+          if (!vendors[place].remaining) return { error: "Sold out for today" };
+          if (wallets[buyer] < price) return { error: "Not enough money" };
+          await tx.query("UPDATE wallets SET cents=cents-$1 WHERE id=$2", [
+            price,
+            account,
+          ]);
+          await tx.query(
+            "UPDATE vendors SET remaining=remaining-1,revenue=revenue+$1 WHERE place=$2",
+            [price, place],
+          );
+          await tx.query("INSERT INTO purchases VALUES($1,$2,$3,$4,$5,$6)", [
+            order,
+            place,
+            account,
+            price,
+            minute,
+            days ? (Math.floor(minute / 1440) + days) * 1440 : null,
+          ]);
+          return balances(tx);
+        }),
+      ),
+  );
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "agentara", version: "1.0.0" });
+  await mcp.connect(b);
+  await client.connect(a);
+  return {
+    balances,
+    async pay(i, day) {
+      const id = walletId(i);
+      return db.transaction(async (tx) => {
+        const { rows } = await tx.query(
+          "INSERT INTO wages VALUES($1,$2,2500) ON CONFLICT DO NOTHING RETURNING cents",
+          [id, day],
+        );
+        if (rows.length)
+          await tx.query("UPDATE wallets SET cents=cents+2500 WHERE id=$1", [
+            id,
+          ]);
+        return { ...(await balances(tx)), paid: !!rows.length };
+      });
+    },
+    async buy(buyer, order, place = "coffee") {
+      const response = await client.callTool({
+        name: place === "coffee" ? "buy_latte" : "buy_local",
+        arguments: { buyer, order, ...(place === "coffee" ? {} : { place }) },
+      });
+      if (response.isError) throw Error("Order failed");
+      return JSON.parse(response.content[0].text);
+    },
+    async load() {
+      return (await db.query("SELECT data FROM town WHERE id=1")).rows[0]?.data;
+    },
+    async save(data) {
+      await db.query(
+        "INSERT INTO town VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+        [JSON.stringify(data)],
+      );
+    },
+    async record(i, message, reply, time) {
+      await db.query(
+        "INSERT INTO chats(resident,message,reply,at_minute) VALUES($1,$2,$3,$4)",
+        [i, message, reply, Math.floor(time)],
+      );
+    },
+    async history(i) {
+      return (
+        await db.query(
+          "SELECT message,reply,at_minute FROM chats WHERE resident=$1 ORDER BY id DESC LIMIT 16",
+          [i],
+        )
+      ).rows.reverse();
+    },
+    async restock() {
+      await db.transaction(async (tx) => {
+        await tx.exec("UPDATE cafe SET milk=16,beans=20");
+        for (const [place, { stock }] of Object.entries(products))
+          await tx.query("UPDATE vendors SET remaining=$1 WHERE place=$2", [
+            stock,
+            place,
+          ]);
+      });
+      return balances();
+    },
+    async close() {
+      await client.close();
+      await mcp.close();
+      await db.close();
+    },
+  };
+}
