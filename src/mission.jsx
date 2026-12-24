@@ -9,6 +9,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { profiles, spots, first, money } from "./map.js";
 import { portraitOf } from "./residents.js";
+import { Operations } from "./operations.jsx";
 import { Observation } from "./observation.jsx";
 import { providers, routeFor, pilot, tasks, routeKey } from "./pilot.js";
 import { Network, Today, Head, faceOf } from "./mission-life.jsx";
@@ -32,7 +33,9 @@ async function api(action, data = {}) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, ...data }),
-    signal: AbortSignal.timeout(action === "reset" ? 30000 : 6000),
+    signal: AbortSignal.timeout(
+      ["reset", "probe"].includes(action) ? 30000 : 6000,
+    ),
   });
   if (r.headers.get("x-valley-asleep")) location.reload();
   const value = await r.json();
@@ -1261,7 +1264,7 @@ function App() {
           <b>▽</b> Agentara
         </button>
         <small>{scope ? "Guest valley" : "Mission Control"}</small>
-        <nav>
+        <nav aria-label="Mission Control">
           {[
             "Valley",
             "Today",
@@ -1275,6 +1278,7 @@ function App() {
           ].map((k) => (
             <button
               key={k}
+              aria-current={screen === k ? "page" : undefined}
               className={screen === k ? "on" : ""}
               onClick={() => show(k)}
             >
@@ -1295,7 +1299,7 @@ function App() {
         <time>{time(data.time)}</time>
       </header>
       <div className="bar">
-        <small>
+        <small role="status">
           {error ||
             (asleep
               ? "Sync paused. Move to refresh."
@@ -1365,6 +1369,7 @@ function App() {
               )}
               {screen === "System" && (
                 <>
+                  <Operations {...{ data, api, update, i, pick }} />
                   <h2>Node.js / PostgreSQL</h2>
                   <p>
                     {data.ids.length} active residents · {data.used} calls · $

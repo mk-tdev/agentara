@@ -1,5 +1,7 @@
 # Mission Control · operator experience
 
+The [Phase 2E operator guide](local.md#owner-controls) lists the available controls and where to find them. Live provider checks require confirmation. Acknowledging an alert, browsing memory and comparing revisions are read-only with respect to resident activity.
+
 [Phase 2 plan](../../PHASE_2_IMPLEMENTATION_PLAN.md) · [50 residents](residents.md) · [Architecture](architecture.md) · [Launch](operations.md)
 
 The [current local console](local.md) runs at [/mission](http://127.0.0.1:4174/mission). The studies below describe the broader design target.

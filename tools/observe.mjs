@@ -20,16 +20,20 @@ assert.ok(
     Number.isInteger(seed) &&
     seed >= 0 &&
     seed <= 4294967295 &&
-    [7, 28].includes(days),
+    ([7, 28].includes(days) ||
+      (mode === "local" && size === 50 && days === 100)),
   "Use local|hybrid cohort seed days",
 );
 const paid = mode === "hybrid";
+const season = paid && days === 28 && size === 50;
+const maxCalls = season ? 700 : 120,
+  maxUSD = season ? 0.49 : 0.15;
 if (paid)
   assert.ok(
-    confirm === "--allow-120-calls-0.15-usd" &&
-      process.env.OPENAI_API_KEY &&
-      days === 7 &&
-      size === 5,
+    process.env.OPENAI_API_KEY &&
+      (season
+        ? confirm === "--allow-700-calls-0.49-usd"
+        : confirm === "--allow-120-calls-0.15-usd" && days === 7 && size === 5),
     "Hybrid runs require explicit opt-in and a key",
   );
 const wave = [
@@ -55,18 +59,20 @@ const wave = [
   45,
   46,
 ];
-const dir = paid ? ".pilot/observations" : ".pilot/observations-2e";
+const dir = paid ? ".pilot/observations" : ".pilot/observations-2e-final";
 await mkdir(dir, { recursive: true, mode: 0o700 });
 const tag = [mode, size, seed, days].join("-"),
   base = dir + "/" + tag;
 const utc = () => new Date().toISOString().slice(0, 10),
   date = utc();
+let allowance = maxCalls;
 const config = paid
   ? {
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
-      PHASE2_DAILY_USD: "0.15",
-      PHASE2_DAILY_CALLS: "120",
+      PHASE2_DAILY_USD: String(maxUSD),
+      PHASE2_DAILY_CALLS: String(maxCalls),
       canSpend: () => date === utc(),
+      trialCallCeiling: () => allowance,
     }
   : { PHASE2_DAILY_USD: "0" };
 const password = (await readFile(".pilot/db-password", "utf8")).trim();
@@ -120,7 +126,7 @@ try {
       {
         action: "configure",
         version: 0,
-        actor: "pilot",
+        actor: season ? "town" : "pilot",
         provider: "openai",
         model: "gpt-6-luna",
       },
@@ -140,6 +146,7 @@ try {
   let peak = 0,
     wet = 0;
   for (let d = 1; d <= days; d++) {
+    if (season) allowance = 160 + (d - 1) * 20;
     for (let k = 0; k < 1440; k++) {
       const begin = performance.now();
       sim.tick(1);
@@ -169,6 +176,11 @@ try {
             "interrupted",
           ].includes(p.status);
         r.revised ||= p.at !== r.at || p.revision > 1;
+        if (p.conversation) r.conversation = p.conversation;
+        if (p.revisions) {
+          r.revisions = p.revisions;
+          r.latestAt = p.at;
+        }
         if (
           r.status !== p.status ||
           r.metAt !== p.metAt ||
@@ -182,6 +194,18 @@ try {
           r.departed = p.departed;
           r.progress = p.progress;
           r.reason = p.reason;
+          if (p.status === "missed")
+            r.lastObserved = p.pair.map((i) => {
+              const q = s.people[i];
+              return {
+                i,
+                room: q.room,
+                last: q.last,
+                target: q.target,
+                pos: q.pos,
+                blocked: q.blocked,
+              };
+            });
           r.type = p.route ? "outing" : "pair";
         }
         r.status = p.status;
@@ -191,8 +215,8 @@ try {
     await a.save();
     const { money, attention } = a.overview();
     assert.ok(
-      money.committed <= (paid ? 0.15 : 0) &&
-        a.overview().used <= (paid ? 120 : 0),
+      money.committed <= (paid ? maxUSD : 0) &&
+        a.overview().used <= (paid ? maxCalls : 0),
     );
     const snap = {
       day: d,
@@ -253,6 +277,16 @@ try {
       `WITH firsts AS (SELECT DISTINCT ON (detail->>'conversation') actor,detail->>'text' AS words FROM pilot_events WHERE detail->>'kind'='message' AND actor=(detail->>'speaker')::int AND detail->>'conversation' IS NOT NULL ORDER BY detail->>'conversation',id) SELECT actor,count(*)::int n,count(distinct words)::int distinct_lines FROM firsts GROUP BY actor`,
     )
   ).rows;
+  if (season) {
+    const rows = (
+      await db.query(
+        "SELECT actor,minute,detail FROM pilot_events WHERE detail->>'conversation' IS NOT NULL OR detail->>'kind' IN ('proposal','plan','reflection','relationship') ORDER BY id",
+      )
+    ).rows;
+    await writeFile(base + ".social.json", JSON.stringify(rows), {
+      mode: 0o600,
+    });
+  }
   const p = [...plans.values()],
     count = (f) => p.filter(f).length;
   const enrolled = events.filter((e) => a.enabled.has(e.actor));
@@ -297,7 +331,7 @@ try {
   await writeFile(base + ".json", JSON.stringify(summary), { mode: 0o600 });
   console.log(tag, summary.proposals, summary.completed, summary.committed);
   assert.equal(enrolled.filter((e) => e.decisions).length, size);
-  if (days === 28) assert.equal(seasons.size, 4);
+  if (days >= 28) assert.equal(seasons.size, 4);
 } finally {
   await store.close();
 }

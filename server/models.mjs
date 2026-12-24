@@ -1,3 +1,4 @@
+import { zones, totals, exceeds } from "./operations.mjs";
 import { routeFor, pilot } from "../src/pilot.js";
 const endpoints = {
   openai: "https://api.openai.com/v1/chat/completions",
@@ -160,7 +161,27 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
   let spend = 0,
     stopped = false;
   const limit = Number.isSafeInteger(cap) && cap > 0 ? cap : 0;
-  const active = new Set();
+  // Offline experiments can pace a finite allowance over multiple days.
+  // The optional ceiling can only reduce the UTC account limit.
+  const availableCalls = () =>
+    Math.min(limit, env.trialCallCeiling?.() ?? limit);
+  const active = new Map();
+  const limited = new Set();
+  const currentLimits = () => routes.limits ?? {};
+  // applyRoutes replaces changed policies by reference. Retain at most one
+  // day of denials and reconsider after a reservation frees up funds.
+  let lastRules, lastDay;
+  const keyOf = (actor, task, provider) => {
+    const day = today();
+    if (lastRules !== routes.limits || lastDay !== day) {
+      limited.clear();
+      lastRules = routes.limits;
+      lastDay = day;
+    }
+    return [actor, task, provider].join("/");
+  };
+  const cooling = (actor, task, provider) =>
+    limited.size > 0 && limited.has(keyOf(actor, task, provider));
   let date = "",
     used = 0;
   const today = () => new Date().toISOString().slice(0, 10);
@@ -184,6 +205,7 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
       const route = resolveTask(i, task);
       return (
         route.provider !== "local" &&
+        !cooling(i, task, route.provider) &&
         !!(
           credential(route.provider) ||
           (route.backup && credential(route.backup.provider))
@@ -202,7 +224,9 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
           !limit ||
           outside(today()) >= budget ||
           (date === today() &&
-            (stopped || spend + outside(date) >= budget || used >= limit)),
+            (stopped ||
+              spend + outside(date) >= budget ||
+              used >= availableCalls())),
         countLimit: limit < 2147483647 ? limit : null,
       };
     },
@@ -221,6 +245,32 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
       used =
         (await db.query("SELECT calls FROM pilot_usage WHERE day=$1", [date]))
           .rows[0]?.calls ?? 0;
+    },
+    // A manual connectivity check uses the effective primary route. It never
+    // sends the resident's identity or context or attempts a backup.
+    async probe(i, task) {
+      const route = resolveTask(i, task);
+      if (route.provider === "local")
+        return { error: "Choose an enabled model route first." };
+      const answer = await this.attempt(
+        i,
+        "Check provider connectivity. Return a short acknowledgement.",
+        { check: true },
+        "probe:" + task,
+        null,
+        task,
+        route,
+        null,
+        true,
+      );
+      if (!answer.call) return { error: answer.reason };
+      const r = (
+        await db.query(
+          "SELECT status,provider,model,elapsed,cost::float8 AS usd,held::float8 AS held FROM pilot_calls WHERE id=$1",
+          [answer.call],
+        )
+      ).rows[0];
+      return { ...r, call: answer.call };
     },
     async ask(i, instructions, input, topic = "visitor", visitorId = null) {
       const task = taskFor(topic);
@@ -256,16 +306,34 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
       task,
       route,
       failure,
+      probe = false,
     ) {
       const check = task === "safety";
       const resolve = () =>
         failure ? resolveTask(i, task).backup : resolveTask(i, task);
       const { provider } = route;
       const local = (reason) => ({ via: "local", reason });
-      if (provider === "local" || env.canSpend?.() === false)
-        return local("Local policy");
+      const allowed = () =>
+        probe && env.canProbe ? env.canProbe() : env.canSpend?.() !== false;
+      if (provider === "local" || !allowed()) return local("Local policy");
       const key = credential(provider);
-      if (!key || !limit || active.has(i) || active.size >= 6)
+      const interactive = !probe && (task === "visitor" || task === "safety");
+      const otherProvider =
+        [...active.values()].filter((p) => p === provider).length >= 4 &&
+        Object.values(routes).some(
+          (r) =>
+            r?.provider &&
+            r.provider !== "local" &&
+            r.provider !== provider &&
+            credential(r.provider),
+        );
+      if (
+        !key ||
+        !limit ||
+        active.has(i) ||
+        active.size >= (interactive ? 6 : 5) ||
+        (!interactive && otherProvider)
+      )
         return local(
           !key
             ? "Missing credential"
@@ -287,7 +355,9 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
         Math.ceil(
           (bytes * Math.max(...prices.slice(0, 3)) + prices[3] * 250) * 10000,
         ) / 1e10;
-      active.add(i);
+      if (probe && reserve > 0.02)
+        return local("Probe exceeds $0.02. Check pricing.");
+      active.set(i, provider);
       try {
         const requestDay = today();
         const reservation = await db.transaction(async (tx) => {
@@ -301,6 +371,17 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
               [requestDay],
             )
           ).rows[0];
+          const limits = currentLimits();
+          const keys = zones(i, task, provider).filter((key) => limits[key]);
+          if (keys.length) {
+            const usedBy = await totals(tx, requestDay);
+            if (
+              keys.some((key) => exceeds(limits[key], usedBy[key], reserve))
+            ) {
+              limited.add(keyOf(i, task, provider));
+              return { limited: true };
+            }
+          }
           if (
             balance.blocked ||
             Number(balance.usd) + reserve + outside(requestDay) > budget
@@ -312,12 +393,12 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
           }
           const { rows } = await tx.query(
             "INSERT INTO pilot_usage(day,calls) VALUES($1,1) ON CONFLICT(day) DO UPDATE SET calls=pilot_usage.calls+1 WHERE pilot_usage.calls<$2 RETURNING calls",
-            [requestDay, limit],
+            [requestDay, availableCalls()],
           );
           if (!rows.length) return null;
           const call = (
             await tx.query(
-              "INSERT INTO pilot_calls(day,actor,provider,model,topic,request,visitor_id,task,failover) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id::text AS id",
+              "INSERT INTO pilot_calls(day,actor,provider,model,topic,request,visitor_id,task,failover,held) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id::text AS id",
               [
                 requestDay,
                 i,
@@ -331,6 +412,7 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
                 visitorId,
                 task,
                 failure ?? null,
+                reserve,
               ],
             )
           ).rows[0];
@@ -343,6 +425,7 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
           return { ...call, calls: rows[0].calls, usd: held.usd };
         });
         if (!reservation) return local("Daily limit");
+        if (reservation.limited) return local("Scoped daily limit");
         date = requestDay;
         spend = Number(reservation.usd);
         stopped = !!reservation.blocked;
@@ -353,7 +436,7 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
         const changed = () =>
           resolve() !== route || (vault && key !== vault.get(provider));
         const result =
-          changed() || env.canSpend?.() === false
+          changed() || !allowed()
             ? { status: "route changed" }
             : await request(route, key, instructions, input, post).catch(
                 (e) => ({
@@ -380,6 +463,7 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
               "UPDATE pilot_spend SET usd=usd-$2+$3 WHERE day=$1 RETURNING usd",
               [requestDay, reserve, result.usd],
             );
+            if (result.usd < reserve) limited.clear();
             spend = Number(settled.usd);
           }
         });

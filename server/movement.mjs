@@ -3,6 +3,7 @@ import {
   spots,
   visitorId,
   navigation,
+  segment,
   ice,
   onRink,
   firm,
@@ -255,6 +256,82 @@ function dodge(s, p) {
   // Over 45 they may squeeze by; over 65 they would look for another route.
   p.blocked = 60;
 }
+// A narrow aisle can have no route around a standing neighbor. Let an
+// available resident find a nearby recess and walk there, without buying
+// anything a second time or displacing seated people and visitors.
+export function giveWay(s, p, available) {
+  const room = rooms[p.room],
+    next = p.path[0];
+  if (!room || !next || p.blocked % 10 !== 3) return;
+  for (let i = 0; i < visitorId; i++) {
+    const q = s.people[i];
+    if (
+      q === p ||
+      q.room !== p.room ||
+      q.trip ||
+      q.pose ||
+      q.wait <= 0 ||
+      distance(p.pos, q.pos) > 1.05 ||
+      distance(q.pos, next) >= distance(p.pos, next) ||
+      !available(i)
+    )
+      continue;
+    const crowd = others(s, q, p.room);
+    const valid = (pos, pad = 0) =>
+      room.valid(pos, pad) &&
+      crowd.every((other) => distance(other.pos, pos) >= spacing);
+    const path = navigation(valid, 0.25, [
+      -room.w / 2,
+      room.w / 2,
+      -room.d / 2,
+      room.d / 2,
+    ]);
+    const freeOfAisle = (point) =>
+      segment((x) => distance(x, point) > spacing + 0.16, p.pos, next) &&
+      distance(point, room.entry) > 1.1;
+    for (let r = 1; r <= 4.1; r += 0.5)
+      for (let n = 0; n < 16; n++) {
+        const angle = (n * Math.PI) / 8;
+        const pos = [
+          q.pos[0] + r * Math.cos(angle),
+          q.pos[1] + r * Math.sin(angle),
+        ];
+        if (!valid(pos, 0.07) || !freeOfAisle(pos)) continue;
+        const steps = path(q.pos, pos);
+        if (
+          !steps.length ||
+          distance(steps.at(-1), pos) > 0.2 ||
+          steps.length > 6
+        )
+          continue;
+        resetMotion(q);
+        q.trip = { room: p.room, pos, yielding: true };
+        q.path = steps;
+        return;
+      }
+  }
+}
+// At an outdoor rendezvous the destination is an area. If the last
+// unoccupied point is already in it, stop there instead of pushing through
+// someone for a particular coordinate. Attendance is checked independently.
+export function approachMeeting(s, p, spot) {
+  if (!spot || !p.trip || p.trip.room || p.blocked < 3) return false;
+  if (p.room) {
+    const entry = rooms[p.room]?.entry;
+    if (entry && doorNear(p, 1.98) === p.room && line(p.room, p.pos, entry)) {
+      // Let advance() use the normal door and find a vacant place outside.
+      p.path = [];
+    } else if (entry && p.blocked % 6 === 3) avoid(s, p);
+    return false;
+  }
+  if (distance(p.pos, spot) < 4 && line(null, p.pos, spot)) {
+    resetMotion(p);
+    return true;
+  }
+  if (p.blocked % 6 === 3) avoid(s, p);
+  return false;
+}
+
 export function advance(s, p, amount) {
   if (!p.trip) return false;
   const start = p.pos;

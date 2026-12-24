@@ -120,10 +120,14 @@ See [operator instructions](docs/phase-2/local.md#observation-and-validation) an
 
 - [x] Compare unattended local runs against the Phase 2D season using the same start, seed and observer. Report attendance, final completion, cancellations, disruptions and misses independently. Recheck the first-day missed appointments without forcing them to recur.
 - [x] Test delayed decisions, route conflicts, consent, privacy, recovery, the existing valley and maximum guest count. Rehearse deployment and rollback against an isolated copy.
-- [ ] Follow-up validation includes the remaining travel delays, the unverified Market Square encounter, spontaneous revisions, the 100-day capacity gates, independent long hybrid trials with separate spend authorization, and live non-OpenAI adapters when available. Keep synthetic tests distinct from spontaneous behavior.
-- [ ] Follow-up console work includes provider probes, revision comparison and rollback, memory correction tools, granular inference budgets, operational alerts and accessibility checks. Broader visitor itineraries, indoor activities, group dialogue, additional errands and deeper tourist agency are separate extensions.
+- [x] Trace the Market Square encounter and indoor and dock delays, verify actual travel, observe voluntary revisions and complete two independently authorized 28-day hybrid trials. OpenAI ran live. Claude, Gemini and Ollama used offline tests pending credentials.
+- [x] Ship confirmed provider checks, prompt and route comparison and restoration, memory review, scoped limits, operational alerts and focused accessibility checks. See [owner controls](docs/phase-2/local.md#owner-controls).
+- [x] Run a 100-day local world, the million-entry 1× test, concurrent guest worlds, the burst, recovery and isolation checks.
+- [ ] Record the full 30-minute 4× result and the final-build repeat of the 100-day observation. The [release record](docs/phase-2/commitments.md#release-evidence-at-handoff) distinguishes completed tests from interim readings.
 
-**24 December 2026** · In the [repeat 28-day season and two independent weeks](docs/phase-2/commitments.md), all 50 residents made decisions. The season recorded 389 verified meetings across 476 accepted commitments. Of those meetings, 362 outings finished and 27 ended early. Seven appointments were missed, 72 were cancelled due to weather and eight remained open. Provider spending was $0. The live-provider follow-up remains open.
+**24 December 2026** · All 50 residents made decisions. The final 28-day local season recorded 404 verified meetings across 467 accepted commitments, eight revised outings and one miss. Two independent hybrid seasons produced 93 OpenAI conversations. All seven conversation-originated agreements led to verified meetings. The check and trials cost an estimated $0.527123405. [Read the evidence and limitations](docs/phase-2/commitments.md#follow-up-observations).
+
+Broader visitor itineraries, indoor activities, group dialogue, additional errands and deeper tourist agency remain separate extensions.
 
 **Beyond Phase 2.** Track expanded inventory and independent business services via MCP, multi-day favors and larger economic or household changes separately from these gates. See [scope](#13-scope-and-decisions-to-revisit) and the [feature roadmap](features.md).
 

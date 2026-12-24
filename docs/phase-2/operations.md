@@ -155,3 +155,9 @@ The 24 December 2026 runtime archive has SHA-256 `2b0bfff42274d0218b34e940f08885
 The [public results](validation.md) contain aggregate metrics. The operator holds the evidence index locally at `.pilot/observations/README.md` on the validation workstation. Follow its relative links to each daily series and the five-person journal samples. The private test, usage and load logs live under `.pilot/release-2d/`. These files are deliberately excluded from Git, release archives and HTTP routes. The live owner console only queries its own database. It never imports trial events.
 
 The runtime archive SHA-256 is `3d8314b7b5dd674f3e2e5ec2ef8d15c9c14c4f13ebb7d454d5d8d6b61303054f`. The valley JavaScript and CSS hashes match Phase 2C. The owner client and Node service changed. The database update adds two nullable call fields and three operator tables. The previous image can reopen the save. After any rollback, verify the idle timer, keep the shared clock paused and carry forward all external trial commitments for the same UTC date before resuming. Use the [rollback procedure](../../deploy/gcp/README.md#offline-release-and-rollback).
+
+### Phase 2E follow-up
+
+The [observations and capacity measurements](commitments.md#follow-up-observations) separate local, live OpenAI and synthetic tests. Local operator evidence is indexed at `.pilot/final2e/README.md`. Release archive SHA-256 is `25b61b206e4a73f61518e2b4e2bc2f48c6b4215365805dd371d837da460bf6f7`. The unminified player bundle and player CSS matched the prior release. The minifier renamed symbols.
+
+Use `VERIFY_OPERATIONS=1` with the existing GCP read-only checks for this build. Preserve the external UTC trial commitment when rolling back. The previous service cannot enforce the new granular limits or memory reviews. Keep inference stopped on the previous build until those constraints have been reviewed.

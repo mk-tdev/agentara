@@ -1,5 +1,6 @@
 import {
   canAttend,
+  closeGap,
   working,
   here,
   fits,
@@ -42,6 +43,7 @@ import { wetOut, weekday, dayName } from "../src/almanac.js";
 import { asleep, dayOff, log, purchaseText } from "./simulation.mjs";
 import { pilot, routeFor } from "../src/pilot.js";
 import { initialize, checkpoint, policy } from "./control.mjs";
+import { reviews } from "./reviews.mjs";
 import { gateway } from "./models.mjs";
 import {
   everydayIntent,
@@ -163,6 +165,7 @@ export async function society(
   await hydrate(db, m);
   ground(m);
   const book = await promptBook(db);
+  const reviewed = await reviews(db);
   const generation = crypto.randomUUID();
   function state(i) {
     return contextFor(i, s, m, discussionFacts(i, s.time));
@@ -193,15 +196,22 @@ export async function society(
     // The town's primary visitor counter does not belong to a guest.
     if (task === "visitor")
       life.visitorEncounters = turn.visitor?.timesMet ?? 0;
+    const view = reviewed.context(
+      i,
+      m.people[i].journal,
+      archive ?? [],
+      turn,
+      task === "visitor" ? audience(task, other) : null,
+    );
     return assemble(
       book,
       i,
       task,
       life,
-      m.people[i].journal,
-      turn,
+      view.j,
+      view.turn,
       other,
-      archive,
+      view.archive,
     );
   }
   function ask(i, task, turn, topic, other) {
@@ -491,6 +501,94 @@ export async function society(
       "Agreed to meet at " + spots[p.where][2] + " at " + clock(p.at) + ".",
     );
   }
+  // A chance encounter can reveal a better opening for a local pair. Each
+  // evaluates the change separately, while the original booking stays active.
+  function reconsider(p, t) {
+    if (
+      p.status !== "confirmed" ||
+      p.conversation ||
+      p.route ||
+      p.departed ||
+      p.at - t <= 70 ||
+      !p.pair.every((i) => local(i) && available(i, t)) ||
+      !canHear(...p.pair)
+    ) {
+      delete p.suggestion;
+      return;
+    }
+    const eligible = (i, at) => {
+      const mind = m.people[i],
+        extra = mind.margin ?? 0;
+      const finish = Math.max(t, mind.leisure?.end ?? t);
+      return (
+        finish + travel(i, location(s.people[i]), p.where) + extra <= at &&
+        canAttend(s, [i], p.where, at, t) &&
+        at + 30 <= p.at
+      );
+    };
+    if (p.suggestion) {
+      const { at, by, revision } = p.suggestion;
+      delete p.suggestion;
+      if (revision !== p.revision || !eligible(by, at)) return;
+      const other = p.pair.find((i) => i !== by);
+      if (!eligible(other, at)) {
+        both(
+          p,
+          "decision",
+          "Kept the original time after comparing availability.",
+          { by: other, via: "local" },
+        );
+        return;
+      }
+      p.revisions = [
+        ...(p.revisions ?? []),
+        {
+          at: p.at,
+          where: p.where,
+          activity: p.activity,
+          revision,
+          changed: t,
+        },
+      ].slice(-12);
+      p.at = at;
+      p.revision++;
+      both(
+        p,
+        "plan",
+        "Moved the existing meeting to " + clock(at) + " by mutual agreement.",
+        { by: other, via: "local", previous: revision },
+      );
+      return;
+    }
+    if (
+      !p.revision ||
+      !p.sent ||
+      t - p.sent < 30 ||
+      (p.reviewedAt != null && t - p.reviewedAt < 60) ||
+      wetOut(t, s.sky)
+    )
+      return;
+    p.reviewedAt = t;
+    for (const i of p.pair) {
+      const at =
+        Math.ceil(
+          (t +
+            travel(i, location(s.people[i]), p.where) +
+            (m.people[i].margin ?? 0) +
+            10) /
+            10,
+        ) * 10;
+      if (!eligible(i, at)) continue;
+      p.suggestion = { by: i, at, revision: p.revision };
+      both(
+        p,
+        "proposal",
+        "Considered an earlier opening at " + clock(at) + ".",
+        { by: i, via: "local", offeredAt: at },
+      );
+      return;
+    }
+  }
   function update(p) {
     const t = now(),
       [a, b] = p.pair;
@@ -518,7 +616,8 @@ export async function society(
             spots[p.finish][2] +
             ".",
         );
-      }
+      } else if (!p.pair.some((i) => working(i, t)))
+        closeGap(s, p, p.finish, t);
       return;
     }
     if (t > p.at + 24)
@@ -539,6 +638,7 @@ export async function society(
       }
       return;
     }
+    reconsider(p, t);
     p.margin ??= Object.fromEntries(
       p.pair.map((i) => [i, m.people[i].margin ?? 0]),
     );
@@ -566,7 +666,14 @@ export async function society(
       const person = s.people[i];
       return !occupied(i) && here(person, p.where) && person.last === p.where;
     });
-    if (arrived && t >= p.at - 5 && nearPerson(s.people[a], s.people[b], 5)) {
+    if (arrived && !p.pair.some((i) => working(i, t)))
+      closeGap(s, p, p.where, t);
+    if (
+      arrived &&
+      !p.pair.some((i) => working(i, t)) &&
+      t >= p.at - 5 &&
+      nearPerson(s.people[a], s.people[b], 5)
+    ) {
       mark(
         p,
         "met",
@@ -1374,6 +1481,8 @@ export async function society(
     convene,
     generation,
     editPrompt: book.edit,
+    probe: (i, task) => model.probe(i, task),
+    reviewMemory: (d) => reviewed.edit(d, m.people[d.actor].journal, save),
     inspect(i) {
       const journal = m.people[i].journal;
       return {
@@ -1390,6 +1499,7 @@ export async function society(
           evidence: b.evidence ?? [],
         })),
         journal,
+        reviews: reviewed.inspect(i),
         recentLimit,
         budget,
         preview: build(i, "visitor", {}),
@@ -1464,6 +1574,15 @@ export async function society(
       }
       return false;
     },
+    canYield(i) {
+      return (
+        !working(i, now()) &&
+        !current(i) &&
+        !occupied(i) &&
+        !dialogue.active(i) &&
+        !gathering(i)
+      );
+    },
     rendezvous(i, k) {
       const p = current(i);
       return (
@@ -1480,6 +1599,7 @@ export async function society(
     purchased,
     forget(actor, guest) {
       const channel = guest ? "visitor-" + guest : "visitor";
+      reviewed.forget(actor, channel);
       const journal = m.people[actor]?.journal;
       if (journal) {
         journal.recent = journal.recent.filter((e) => e.channel !== channel);
@@ -1504,6 +1624,10 @@ export async function society(
       );
       return save(async (tx) => {
         const args = [actor, guest];
+        await tx.query(
+          "DELETE FROM pilot_reviews WHERE actor=$1 AND channel=$2",
+          [actor, channel],
+        );
         await tx.query(
           `UPDATE pilot_calls SET request=NULL WHERE actor=$1 AND topic='visitor' AND
           (visitor_id=$2 OR id::text IN (SELECT detail->>'call' FROM pilot_events WHERE actor=$1

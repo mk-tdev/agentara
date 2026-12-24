@@ -69,6 +69,23 @@ if (process.env.VERIFY_OBSERVATION === "1") {
   assert.equal(accounting.status, 200);
   assert.ok(Array.isArray(accounting.data.totals));
 }
+if (process.env.VERIFY_OPERATIONS === "1") {
+  for (const action of ["operations", "versions", "promptHistory"]) {
+    assert.equal((await request({ action })).status, 401);
+    const result = await request(
+      { action, actor: 49, part: "identity" },
+      login.cookie,
+    );
+    assert.equal(result.status, 200);
+    if (action === "operations") {
+      assert.ok(result.data.checkpoint);
+      assert.ok(Array.isArray(result.data.rows));
+    } else if (action === "versions") {
+      assert.equal(result.data.versions[0].version, data.version);
+      assert.deepEqual(result.data.versions[0].settings, data.settings);
+    } else assert.ok(Array.isArray(result.data.revisions));
+  }
+}
 if (process.env.VERIFY_LIVING_MINDS === "1") {
   assert.ok(data.attention);
   for (const actor of data.ids) {
@@ -76,6 +93,8 @@ if (process.env.VERIFY_LIVING_MINDS === "1") {
     assert.equal(mind.status, 200);
     assert.ok(mind.data.ambitions.goal);
     assert.ok(Array.isArray(mind.data.journal.evidence));
+    if (process.env.VERIFY_OPERATIONS === "1")
+      assert.ok(Array.isArray(mind.data.reviews));
   }
 }
 await request({ action: "logout" }, login.cookie);

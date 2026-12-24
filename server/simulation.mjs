@@ -12,6 +12,8 @@ import {
 import {
   journey,
   finishVisit,
+  approachMeeting,
+  giveWay,
   prepare,
   resetMotion,
   advance,
@@ -1283,9 +1285,19 @@ export function simulation(s, store, social) {
       if (p.trip) {
         if (social?.waitForPartner(i)) continue;
         const info = profiles[i];
+        const yielding = p.trip.yielding;
         const round = p.trip.round,
           errand = p.trip.errand;
-        if (advance(s, p, dt * speed * pacing(p, info))) {
+        if (p.room && p.blocked % 10 === 3 && social?.rendezvous?.(i, p.target))
+          giveWay(s, p, (k) => !engaged(k) && social.canYield?.(k));
+        const stopped =
+          p.blocked >= 3 &&
+          !round &&
+          !errand &&
+          social?.rendezvous?.(i, p.target) &&
+          approachMeeting(s, p, spots[p.target]);
+        if (stopped || advance(s, p, dt * speed * pacing(p, info))) {
+          if (yielding) continue;
           if (errand) {
             p.wait = 4;
             p.last = "";

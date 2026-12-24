@@ -17,11 +17,11 @@ export async function resetWorld(db, store, live, command) {
   const next = fresh(582, randomBytes(4).readUInt32LE());
   await db.transaction(async (tx) => {
     await tx.exec(
-      "TRUNCATE town,chats,wages,sales,purchases,pending_resident_orders,pending_guest_orders,wallets,vendors,cafe,allowance_cycle,guests,pilot_state,pilot_events,pilot_annotations,pilot_runs RESTART IDENTITY",
+      "TRUNCATE town,chats,wages,sales,purchases,pending_resident_orders,pending_guest_orders,wallets,vendors,cafe,allowance_cycle,guests,pilot_state,pilot_events,pilot_annotations,pilot_runs,pilot_reviews RESTART IDENTITY",
     );
     if (command.scope === "all") {
       await tx.exec(
-        "TRUNCATE pilot_routes,pilot_prompts,pilot_credentials,pilot_calls,pilot_usage,pilot_invoices RESTART IDENTITY",
+        "TRUNCATE pilot_routes,pilot_versions,pilot_prompts,pilot_credentials,pilot_calls,pilot_usage,pilot_invoices RESTART IDENTITY",
       );
       await tx.exec("INSERT INTO pilot_routes(id,settings) VALUES(1,'{}')");
     } else {

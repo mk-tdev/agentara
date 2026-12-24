@@ -1,11 +1,11 @@
 // Shared preparation for resident pairs, multi-stop outings and visitor bookings.
 // Only navigation changes here. A departure is never proof of attendance.
 import { profiles, spots, distance } from "../src/map.js";
-import { location, rooms } from "../src/rooms.js";
+import { location, rooms, nearPerson, line } from "../src/rooms.js";
 import { minutes } from "../src/hikes.js";
 import { weekday } from "../src/almanac.js";
 import { asleep, dayOff } from "./simulation.mjs";
-import { resetMotion } from "./movement.mjs";
+import { journey, opening, resetMotion } from "./movement.mjs";
 
 export function working(i, t) {
   const p = profiles[i],
@@ -131,6 +131,32 @@ export function prepareTravel(s, p, i, t, occupied, record) {
     log("attendance", "Reached " + spots[p.where][2] + ".");
   }
   return p.where;
+}
+// Two people can be inside the same plaza radius on opposite sides of it.
+// Seek a free spot with line of sight. Only physical arrival can count.
+export function closeGap(s, p, where, t) {
+  if (rooms[where] || p.regroupAt > t) return;
+  const [a, b] = p.pair.map((i) => s.people[i]);
+  if (!here(a, where) || !here(b, where) || nearPerson(a, b, 5)) return;
+  p.regroupAt = t + 3;
+  // If the first person was boxed in, let the other try next.
+  const order = p.lastApproach === p.pair[1] ? [a, b] : [b, a];
+  for (const who of order) {
+    const other = who === a ? b : a;
+    const midpoint = other.pos.map((v, j) => (v + spots[where][j]) / 2);
+    const target = opening(s, who, null, midpoint, 1.6);
+    if (
+      !target ||
+      !line(null, target, other.pos) ||
+      distance(target, other.pos) >= 5
+    )
+      continue;
+    p.lastApproach = who === a ? p.pair[0] : p.pair[1];
+    journey(who, null, target);
+    who.target = where;
+    who.status = "Looking for a meeting partner";
+    return;
+  }
 }
 export function finishTravel(s, p, t, occupied) {
   for (const i of p.members ?? p.pair) {

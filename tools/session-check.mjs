@@ -8,9 +8,10 @@ import { createServer } from "node:net";
 import { setTimeout as wait } from "node:timers/promises";
 import { visitorId } from "../src/map.js";
 
+const soak = process.env.PHASE2_LOAD === "soak";
 test(
   "shared visit, owner-only restart, isolated guest lives and provider keys",
-  { timeout: process.env.PHASE2_LOAD ? 160000 : 90000 },
+  { timeout: soak ? 480000 : process.env.PHASE2_LOAD ? 160000 : 90000 },
   async (t) => {
     const database = process.env.PHASE2_TEST_DATABASE_URL;
     assert.ok(
@@ -190,7 +191,7 @@ test(
       },
       400,
     );
-    if (process.env.PHASE2_LOAD === "1") {
+    if (soak || process.env.PHASE2_LOAD === "1") {
       const live = await Promise.all(
         ["/", ...worlds.map((w) => w.path)].map((path) => visitor(path)),
       );
@@ -199,7 +200,17 @@ test(
       await main("speed", { speed: 1 });
       const before = await sample();
       const start = performance.now();
-      await wait(16000);
+      const duration = soak ? 300000 : 16000;
+      const frames = await Promise.all(
+        live.map(async (v) => {
+          let n = 0;
+          while (performance.now() - start < duration) {
+            await v.frame();
+            n++;
+          }
+          return n;
+        }),
+      );
       const after = await sample();
       const elapsed = performance.now() - start;
       const stats = after.map((w, i) => {
@@ -210,10 +221,12 @@ test(
         const prev = before[i].telemetry;
         return {
           ...w.telemetry,
+          frames: frames[i],
           rate: ((w.telemetry.ticks - prev.ticks) * 1000) / elapsed,
           delays: w.telemetry.late - prev.late,
         };
       });
+      assert.ok(stats.every((s) => s.frames > 0 && s.rate > 0));
       t.diagnostic("load " + JSON.stringify(stats));
       live.forEach((v) => v.close());
       await main("speed", { speed: 0 });
@@ -290,6 +303,16 @@ test(
       version: 0,
     });
     assert.equal((await b.admin()).version, 0);
+    assert.equal((await a.admin("versions")).versions.length, 2);
+    assert.equal((await b.admin("versions")).versions.length, 1);
+    await a.admin("setLimit", {
+      version: 1,
+      target: "task/visitor",
+      calls: 0,
+      usd: null,
+    });
+    assert.equal((await b.admin()).settings.limits, undefined);
+    assert.equal((await main()).settings.limits, undefined);
     assert.equal((await main()).credentials.openai, "environment");
     await a.admin("reset", {
       scope: "all",
@@ -297,6 +320,10 @@ test(
       generation: original.generation,
     });
     assert.equal((await a.admin()).speed, 0);
+    assert.deepEqual(
+      (await a.admin("versions")).versions.map((r) => r.version),
+      [0],
+    );
     assert.equal((await main()).generation, initial.generation);
     await post(a.path + "end", {}, a.cookie);
     assert.equal((await fetch(url + a.path)).status, 410);

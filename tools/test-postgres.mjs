@@ -14,16 +14,18 @@ try {
   try {
     execFileSync(
       process.execPath,
-      process.argv[2] === "--legacy"
-        ? ["tools/import-check.mjs", ...process.argv.slice(3)]
-        : [
-            "--test",
-            process.argv.includes("--sessions")
-              ? "tools/session-check.mjs"
-              : process.argv.includes("--recovery")
-                ? "tests/recovery.test.mjs"
-                : "tests/society.test.mjs",
-          ],
+      ["--pressure", "--crash", "--pool-check"].includes(process.argv[2])
+        ? ["tools/" + process.argv[2].slice(2) + ".mjs"]
+        : process.argv[2] === "--legacy"
+          ? ["tools/import-check.mjs", ...process.argv.slice(3)]
+          : [
+              "--test",
+              process.argv.includes("--sessions")
+                ? "tools/session-check.mjs"
+                : process.argv.includes("--recovery")
+                  ? "tests/recovery.test.mjs"
+                  : "tests/society.test.mjs",
+            ],
       {
         stdio: "inherit",
         env: { ...process.env, PHASE2_TEST_DATABASE_URL: url + database },

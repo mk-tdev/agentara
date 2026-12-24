@@ -111,6 +111,7 @@ const env = guestWorld
   : phase2
     ? await phaseEnvironment()
     : null;
+if (env) env.canProbe = () => !failed && !closing && !resetting;
 if (env) env.canSpend = () => s.speed > 0 && watching() && !failed;
 const shared = !!site || phase2;
 let idle = false;
@@ -408,6 +409,10 @@ const server = http.createServer(async (req, res) => {
         }
         if (
           ![
+            "operations",
+            "versions",
+            "promptHistory",
+            "reviewHistory",
             "observe",
             "export",
             "compare",

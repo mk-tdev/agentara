@@ -6,8 +6,19 @@ import { fresh, simulation } from "../server/simulation.mjs";
 import { society } from "../server/society.mjs";
 import { openStore } from "../server/store.mjs";
 import { control } from "../server/control.mjs";
-import { prepareTravel, fits, departure } from "../server/commitments.mjs";
-import { journey } from "../server/movement.mjs";
+import {
+  prepareTravel,
+  fits,
+  departure,
+  closeGap,
+} from "../server/commitments.mjs";
+import { nearPerson } from "../src/rooms.js";
+import {
+  journey,
+  advance,
+  giveWay,
+  approachMeeting,
+} from "../server/movement.mjs";
 
 function place(q, key, x = 0) {
   Object.assign(q, {
@@ -202,4 +213,89 @@ test("a local invitation cannot move a resident into a shift when the other pers
   assert.equal(plan.status, "declined");
   assert.equal(plan.at, 14030);
   assert.equal(plan.metAt, undefined);
+});
+
+test("opposite edges of Market Square require an actual approach", () => {
+  const s = fresh(950, 55);
+  const [a, b] = [s.people[0], s.people[23]];
+  for (const q of [a, b]) place(q, "plaza");
+  a.pos = [-0.1, 15];
+  b.pos = [1.4, 9.6];
+  const p = { pair: [0, 23] };
+  assert.equal(nearPerson(a, b, 5), false);
+  closeGap(s, p, "plaza", s.time);
+  assert.deepEqual(
+    [a.pos, b.pos],
+    [
+      [-0.1, 15],
+      [1.4, 9.6],
+    ],
+  );
+  const first = a.trip ? a : b;
+  assert.ok(first.trip);
+  // A failed first approach should give the other person a chance.
+  first.trip = null;
+  first.path = [];
+  closeGap(s, p, "plaza", s.time + 3);
+  const walker = a.trip ? a : b;
+  assert.notEqual(first, walker);
+  assert.ok(walker.trip);
+  assert.equal(p.metAt, undefined);
+  for (let i = 0; i < 60 && walker.trip; i++) advance(s, walker, 0.15);
+  assert.ok(nearPerson(a, b, 5));
+  journey(walker, null, spots.plaza);
+  walker.blocked = 3;
+  assert.equal(approachMeeting(s, walker, spots.pitch), false);
+  assert.ok(walker.trip);
+  assert.equal(approachMeeting(s, walker, spots.plaza), true);
+  assert.equal(walker.trip, null);
+});
+
+test("an available patron can walk clear of a narrow aisle without a second arrival", () => {
+  const s = fresh(950, 55);
+  const [q, patron] = [s.people[14], s.people[26]];
+  Object.assign(q, {
+    room: "lunch",
+    pos: [3.5, 4.5],
+    path: [[0, 4.35]],
+    blocked: 3,
+  });
+  Object.assign(patron, {
+    room: "lunch",
+    pos: [2.72, 4.65],
+    trip: null,
+    wait: 51,
+    pose: null,
+  });
+  giveWay(s, q, () => false);
+  assert.equal(patron.trip, null);
+  patron.pose = "sit";
+  giveWay(s, q, (i) => i === 26);
+  assert.equal(patron.trip, null);
+  patron.pose = null;
+  giveWay(s, q, (i) => i === 26);
+  assert.deepEqual(patron.pos, [2.72, 4.65]);
+  assert.ok(patron.trip?.yielding);
+  advance(s, patron, 0.1);
+  assert.ok(distance(patron.pos, [2.72, 4.65]) <= 0.10001);
+  for (let k = 0; k < 60 && patron.trip; k++) advance(s, patron, 0.15);
+  assert.equal(patron.trip, null);
+  assert.ok(distance(q.pos, patron.pos) > 1);
+  assert.equal(patron.wait, 51);
+});
+
+test("a proposed earlier time lapses if the other resident leaves before deciding", async (t) => {
+  const { s, a, plan } = await fixture(t);
+  place(s.people[0], "park");
+  place(s.people[18], "park", 1);
+  Object.assign(plan, { sent: s.time - 50, revision: 1, at: 1100 });
+  a.step();
+  assert.ok(plan.suggestion);
+  assert.equal(plan.at, 1100);
+  place(s.people[18], "pitch");
+  s.time++;
+  a.step();
+  assert.equal(plan.suggestion, undefined);
+  assert.equal(plan.at, 1100);
+  assert.equal(plan.revision, 1);
 });

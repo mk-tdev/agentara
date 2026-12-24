@@ -1,3 +1,4 @@
+import { operationsSchema, commands, operate, publish } from "./operations.mjs";
 import { observe, observationSchema } from "./observation.mjs";
 import { providers, routeKey, tasks, routeFor } from "../src/pilot.js";
 import { tariff, visitorRoute } from "./models.mjs";
@@ -22,6 +23,7 @@ export async function initialize(db) {
  ALTER TABLE pilot_calls ADD COLUMN IF NOT EXISTS request jsonb;
  ALTER TABLE pilot_calls ADD COLUMN IF NOT EXISTS visitor_id int;
  ${observationSchema}
+ ${operationsSchema}
  CREATE TABLE IF NOT EXISTS pilot_spend(day date PRIMARY KEY, usd numeric(20,10) NOT NULL, blocked boolean NOT NULL DEFAULT false);
  INSERT INTO pilot_spend(day,usd,blocked) SELECT day,coalesce(sum(cost),0),bool_or(cost IS NULL) FROM pilot_calls GROUP BY day ON CONFLICT DO NOTHING;
  CREATE TABLE IF NOT EXISTS pilot_prompts(
@@ -60,6 +62,7 @@ export const policy = async (db) =>
     .rows[0];
 
 export async function control(db, data, live) {
+  if (commands.has(data.action)) return operate(db, data, live);
   const { action, actor, before, provider, model, version } = data;
   if (
     [
@@ -131,13 +134,15 @@ export async function control(db, data, live) {
   if (action === "localOnly") {
     if (typeof data.enabled !== "boolean" || !Number.isSafeInteger(version))
       return { error: "Invalid setting" };
-    const { rows } = await db.query(
-      "UPDATE pilot_routes SET version=version+1,settings=jsonb_set(settings,'{localOnly}',to_jsonb($1::boolean)) WHERE id=1 AND version=$2 RETURNING version,settings",
-      [data.enabled, version],
+    const { settings } = await policy(db);
+    settings.localOnly = data.enabled;
+    return publish(
+      db,
+      live,
+      version,
+      settings,
+      data.enabled ? "Pause inference" : "Allow inference",
     );
-    if (!rows.length) return { error: "Settings changed. Refresh and retry." };
-    live.applyRoutes(rows[0]);
-    return rows[0];
   }
   if (action === "routing") {
     if (!Number.isInteger(actor) || actor < 0 || actor >= 50)
@@ -145,7 +150,7 @@ export async function control(db, data, live) {
     const { settings, credentials, money, guestWorld } = live.overview();
     const last = (
       await db.query(
-        "SELECT DISTINCT ON(task) task,provider,model,started FROM pilot_calls WHERE task IS NOT NULL AND actor=$1 AND status='ok' ORDER BY task,id DESC",
+        "SELECT DISTINCT ON(task) task,provider,model,started FROM pilot_calls WHERE task IS NOT NULL AND actor=$1 AND status='ok' AND topic NOT LIKE 'probe:%' ORDER BY task,id DESC",
         [actor],
       )
     ).rows;
@@ -253,14 +258,7 @@ export async function control(db, data, live) {
         model: provider === "local" ? "" : model,
         ...(prices && provider !== "local" ? { prices } : {}),
       };
-    const { rows } = await db.query(
-      "UPDATE pilot_routes SET settings=$1,version=version+1 WHERE id=1 AND version=$2 RETURNING version,settings",
-      [JSON.stringify(routes.settings), version],
-    );
-    if (!rows.length)
-      return { error: "Settings changed. Reload before saving." };
-    live?.applyRoutes(rows[0]);
-    return rows[0];
+    return publish(db, live, version, routes.settings, "Route · " + key);
   }
   if (action === "history") {
     if (

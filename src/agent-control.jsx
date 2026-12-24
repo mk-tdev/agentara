@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { clock, profiles, spots } from "./map.js";
 import { providers, routeFor } from "./pilot.js";
 import "./agent-control.css";
+import { PromptHistory, Review } from "./operations.jsx";
 
 const titles = {
   identity: "Personal identity",
@@ -138,6 +139,19 @@ function Editor({ mind, api, i, refresh, editing }) {
           });
           say("");
         }}
+      />
+      {dirty && draft.revision !== revision && (
+        <p role="alert">
+          A new revision was published. Compare before proceeding.{" "}
+          <button onClick={() => write(null)}>Discard draft</button>
+        </p>
+      )}
+      <PromptHistory
+        key={[i, shared, part, revision].join("/")}
+        {...{ api, revision, value, part, refresh, dirty }}
+        actor={shared ? -1 : i}
+        activeDraft={body}
+        base={shared ? field.defaultText : field.base}
       />
       <div className="save-actions">
         <button
@@ -347,7 +361,7 @@ function Context({ mind }) {
   );
 }
 
-function Memory({ mind, pick, i }) {
+function Memory({ mind, pick, i, api, refresh, generation }) {
   const j = mind.journal;
   return (
     <>
@@ -368,9 +382,37 @@ function Memory({ mind, pick, i }) {
               </small>
             )}
             {e.correctedBy && <small>See also #{e.correctedBy}</small>}
+            <Review
+              {...{ api, generation, refresh }}
+              actor={i}
+              entry={e}
+              prior={mind.reviews?.find((r) => r.experience === e.id)}
+            />
           </div>
         ))}
       </details>
+      {mind.reviews
+        ?.filter(
+          (r) =>
+            r.mode !== "restore" &&
+            !j.evidence.some((e) => e.id === r.experience),
+        )
+        .map((prior) => (
+          <div key={prior.experience} className="contact">
+            <small>
+              #{prior.experience} · Archived experience ·{" "}
+              {channel(prior.channel)}
+            </small>
+            <Review
+              {...{ api, generation, refresh, prior }}
+              actor={i}
+              entry={{
+                id: prior.experience,
+                note: "Original archived experience",
+              }}
+            />
+          </div>
+        ))}
       <h2>Condensed memories</h2>
       <p>
         Older experiences are condensed locally when the recent buffer fills.
@@ -621,6 +663,7 @@ export function AgentControl({ i, data, api, pick, Face, editing }) {
           {["Prompts", "Goals", "Context", "Memory", "Requests"].map((k) => (
             <button
               key={k}
+              aria-pressed={k === tab}
               className={k === tab ? "on" : ""}
               onClick={() => view(k)}
             >
@@ -634,7 +677,12 @@ export function AgentControl({ i, data, api, pick, Face, editing }) {
         </div>
         {tab === "Goals" && mind.ambitions && <LivingMind mind={mind} />}
         {tab === "Context" && <Context mind={mind} />}
-        {tab === "Memory" && <Memory {...{ mind, pick, i }} />}
+        {tab === "Memory" && (
+          <Memory
+            {...{ mind, pick, i, api, refresh }}
+            generation={data.generation}
+          />
+        )}
         {tab === "Requests" && <Requests {...{ api, i, refId }} />}
       </article>
       <aside className="mind-status">

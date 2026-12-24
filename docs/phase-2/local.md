@@ -106,7 +106,26 @@ Residents can redirect a journey as a meeting approaches. A pair meeting needs b
 
 **Observe → Compare** and numeric exports distinguish attended plans, completed routes, misses and cancellations by plan ID within the selected dates. Attendance and completion can fall on different days. New counters start with structured events recorded from Phase 2E onward. **Today** can still recognize older journal entries. A resident remembers their own wait. A private delay in the owner view does not tell a neighbor what happened.
 
-See [the repeat season](commitments.md) for validation, including how to reproduce the local run.
+If both people reach different edges of the same gathering place, one can approach a vacant point with a clear line of sight. If blocked, the other can try. An available person standing in a narrow indoor aisle can step aside. A move to clear the way never triggers a second purchase. A crowd can still delay a meeting.
+
+Local pairs can reconsider an existing appointment if they are within earshot and still free before departure. One may suggest an earlier opening that allows for the journey. Both calendars and the proposal revision are rechecked when the other replies. Separation, conflicting duties or a stale proposal leave the original appointment in force. Model conversations keep their own negotiation path.
+
+See [the observation report](commitments.md) for results and reproduction commands.
+
+### Owner controls
+
+Select a resident in the roster. The same tools apply to all 50 people. A guest host can administer only their own temporary world. Anyone joining by invitation gets the visitor experience.
+
+| Where | What the owner can do |
+|---|---|
+| **System → Check a provider** | Inspect the effective primary route for a task. Confirm one billable test without sending resident or visitor context. It works with the clock paused. The emergency inference stop still takes priority. No retry or fallback. A reservation above $0.02 is refused. The test counts toward that resident, task, provider and world budget. |
+| **System → Daily limits** | Set calls, dollars or both for a provider, task, person or person and task. Blank removes that extra limit. Zero disables that scope. Every applicable limit must admit the next reservation. Failed and interrupted calls retain unresolved amounts. Unpriced historical attempts prevent new spending under a matching dollar limit. All counters use UTC. |
+| **System → Policy revisions** | Compare routes and limits with a saved version. Restore as a new revision. Credentials, usage and an active inference stop survive. History begins at the settings present on upgrade. Saving a stale version fails. |
+| **Agent control → Prompts → Compare and restore prompts** | View an earlier layer, compare it with the current layer and publish a restoration. Finish the current draft first. Revision zero removes the override. |
+| **Agent control → Memory → Review memory** | Preview an attributed correction of up to 240 characters, exclude an experience or restore original recall. This changes future retrieval for that person within the original audience. Original receipts, transcripts and relationship scores stay intact. The review remains accessible after compaction. Clearing a visitor’s history removes its private reviews. |
+| **System** | Check the last database save and active alerts for stalled checkpoints, slow ticks, residents waiting for decisions, failed routes and daily limits. Acknowledge an alert locally while investigating. Acknowledgement lasts for the open view and does not clear the condition. |
+
+Both reset scopes clear memory reviews. Resetting everything clears policy history as well. Operator inspection alone does not start model requests. Keep a backup before changing a live world.
 
 ### Master reset
 

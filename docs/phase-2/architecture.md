@@ -130,7 +130,9 @@ For each request record actor, task, event cutoff, template and persona versions
 
 ## Capacity hypothesis and proof
 
-These numbers are test inputs and acceptance goals. No throughput result has been measured.
+The figures below are sizing assumptions. See [the Phase 2E measurements](commitments.md#capacity-and-recovery) for the separate 100-day simulation, million-entry test and burst workload.
+
+The active routing policy stays in `pilot_routes`. Each publication writes its version to `pilot_versions` in the same transaction. Prompt history stays in `pilot_prompts`. A review in `pilot_reviews` references a journal number, audience and time. Digests link prior extracts to the reviewed experience. The original event remains in `pilot_events`. The gateway checks the global ledger and scoped usage under the same spend lock. `pilot_calls.held` records each initial reservation when cost is unknown. The lock is released before calling a provider.
 
 - Fifty residents at 20 ticks per second imply 1,000 resident updates per second before tourists and the visitor. With all 63 people present the upper count is 1,260. Keep these in RAM. The renderer can interpolate between updates.
 - Budget for **200 indexed life entries per resident per simulated day** as a sizing example. That is 10,000 entries per valley day, 280,000 per 28-day year and one million over 100 days. A shared event may produce multiple entries.

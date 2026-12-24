@@ -215,7 +215,7 @@ function fold(j, e) {
           ? 2
           : 1;
   a.highlights = a.highlights.filter((x) => x.line !== line);
-  a.highlights.push({ at: e.at, line, score });
+  a.highlights.push({ id: e.id, at: e.at, line, score });
   if (a.highlights.length > 5) {
     const scores = a.highlights.slice(0, -2).map((x) => x.score);
     a.highlights.splice(scores.indexOf(Math.min(...scores)), 1);
@@ -230,7 +230,13 @@ export function remember(j, minute, d) {
       : d.kind === "message"
         ? name(d.speaker) + ": " + d.text
         : (valid(d.other) ? "With " + name(d.other) + " · " : "") + d.text;
-  const item = { at: minute, channel: channel(d), kind: d.kind, note };
+  const item = {
+    id: j.count,
+    at: minute,
+    channel: channel(d),
+    kind: d.kind,
+    note,
+  };
   indexExperience(j, item, d);
   j.recent.push(item);
   j.size += bytes(item);
