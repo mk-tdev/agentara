@@ -889,8 +889,211 @@ main.today {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.society-log details {border-bottom:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
-.society-log summary {cursor:pointer;font:12px/1.6 var(--mono)}
-.society-log b {text-transform:uppercase;color:var(--red);font:700 11px/1.6 var(--mono)}
-.society-log button {margin:4px;font:11px var(--mono);padding:6px;border:1px solid var(--line)}
-.society-log p {font-size:14px}
+.society-log details {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.society-log summary {
+  cursor: pointer;
+  font: 12px/1.6 var(--mono);
+}
+.society-log b {
+  text-transform: uppercase;
+  color: var(--red);
+  font: 700 11px/1.6 var(--mono);
+}
+.society-log button {
+  margin: 4px;
+  font: 11px var(--mono);
+  padding: 6px;
+  border: 1px solid var(--line);
+}
+.society-log p {
+  font-size: 14px;
+}
+
+/* Owner observation console */
+.routes {
+  padding: 15px 0;
+  overflow-wrap: anywhere;
+}
+.routes summary {
+  cursor: pointer;
+  color: var(--sea);
+}
+header nav {
+  min-width: 0;
+  gap: clamp(5px, 1.15vw, 22px);
+  overflow-x: auto;
+  justify-content: safe center;
+}
+header nav button {
+  flex-shrink: 0;
+}
+.observation {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  background: var(--ink);
+  padding: 0 2vw 16px;
+}
+.obsbar,
+.observation .filters,
+.register form,
+.trace .refs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.obsbar {
+  justify-content: space-between;
+  min-height: 52px;
+  border-bottom: 1px solid #39505b;
+}
+.obsbar nav {
+  height: 50px;
+  gap: 18px;
+}
+.observation small,
+.observation label,
+.register th {
+  font: 12px/1.6 var(--mono);
+  color: var(--muted);
+}
+.observation .filters {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 86px auto auto;
+  margin: 14px 0;
+}
+.observation button:not(.primary):hover,
+.trace button:not(.primary),
+.register td button,
+.observation .obsbar .on {
+  color: var(--sea);
+}
+.observation .primary {
+  padding: 10px 16px;
+  width: auto;
+  margin: 0;
+}
+.archive {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
+  min-height: 0;
+  flex: 1;
+  gap: 2vw;
+}
+.archive section,
+.trace,
+.register {
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.archive section > button {
+  display: grid;
+  grid-template-columns: 122px 1fr;
+  width: 100%;
+  text-align: left;
+  padding: 13px 18px;
+  border-bottom: 1px solid #2d434f;
+  border-left: 3px solid transparent;
+}
+.archive section > button[aria-pressed="true"] {
+  background: #223b44;
+  border-left-color: var(--sea);
+}
+.archive section > button b {
+  font-size: 16px;
+}
+.trace,
+.register {
+  color: var(--paper);
+  padding: 22px;
+  background: #0d1921;
+}
+.trace h2,
+.trace p,
+.trace .refs,
+.register p {
+  margin: 12px 0;
+}
+.trace .refs {
+  border-block: 1px solid #314652;
+  padding: 14px 0;
+}
+.trace textarea {
+  display: block;
+  background: var(--ink);
+  color: white;
+  border: 1px solid #38505b;
+  padding: 10px;
+  width: 100%;
+  margin: 6px 0 14px;
+  font: inherit;
+}
+.register {
+  margin-top: 16px;
+}
+.register form {
+  align-items: end;
+  gap: 20px;
+  border-block: 1px solid #314652;
+  padding: 16px 0;
+}
+.register input {
+  display: block;
+  max-width: 220px;
+}
+.register table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.register td,
+.register th {
+  border-bottom: 1px solid #314652;
+  padding: 10px;
+  text-align: right;
+  white-space: nowrap;
+}
+.register td:first-child,
+.register th:first-child {
+  text-align: left;
+  text-transform: capitalize;
+}
+.register select {
+  min-width: 145px;
+  max-width: 270px;
+}
+@media (max-width: 850px) {
+  .observation .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .archive {
+    display: flex;
+    flex-direction: column;
+    min-height: 480px;
+    height: 75dvh;
+    flex: none;
+  }
+  .archive section,
+  .trace {
+    flex: 1;
+  }
+  .obsbar {
+    min-height: auto;
+    flex-shrink: 0;
+    gap: 2px;
+  }
+  .obsbar small {
+    font-size: 10px;
+  }
+  .archive section > button {
+    grid-template-columns: 90px 1fr;
+    padding: 8px;
+  }
+}

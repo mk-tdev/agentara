@@ -1,6 +1,6 @@
 # Agentara Phase 2 — A society in the valley
 
-- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Phase 2B](#phase-2b--living-minds) has passed release checks for all 50 residents. [Phase 2C](#phase-2c--living-society) adds shared plans, communication, handoffs and ferry-party memory. [Start the local society](docs/phase-2/local.md).
+- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Phase 2B](#phase-2b--living-minds) has passed release checks for all 50 residents. [Phase 2C](#phase-2c--living-society) adds shared plans, communication, handoffs and ferry-party memory. [Phase 2D](#phase-2d--observation-and-validation) adds owner observation, task routing and bounded validation. [Start the local society](docs/phase-2/local.md).
 - **Current target** · All 50 residents in 23 households, with a separate five-person test mode. Ferry parties retain their schedules and can remember local advice. Cohorts below are validation milestones.
 - **Storage** · Docker PostgreSQL 16 locally and on the [GCP host](deploy/gcp/README.md). The original game stays on its own PGlite save. The Cloud Run gateway wakes the host on demand. AWS is an alternative only.
 
@@ -38,7 +38,7 @@ Covers 2.0, 2.8 and the infrastructure gates in 2.9. The [release record](docs/p
 | Public access | Verified | Tested owner access, session revocation, visitor history deletion, guest limits, stale links, credential rotation with fixtures, and cross-valley isolation. See [retention and recovery](docs/phase-2/operations.md#data-access-and-retention). |
 | Release and deployment | Release checks passed | Clean build, 185 regression tests, five PostgreSQL scenarios, legacy import, logical restore, the permanent valley plus ten temporary valleys and a GCP rehearsal. Keep the previous image and private snapshot for rollback. |
 
-**Boundary.** Replay runs against controlled inputs in isolated experiments. Production does not record visitor sessions for replay. A checkpoint restores the last durable movement state. Uncommitted interactions can stop mid-conversation. The recovery path retains outstanding charges and never repeats inference to fill a gap. The longer population and behavioral trials remain in Phase 2D.
+**Boundary.** Replay runs against controlled inputs in isolated experiments. Production does not record visitor sessions for replay. A checkpoint restores the last durable movement state. Uncommitted interactions can stop mid-conversation. The recovery path retains outstanding charges and never repeats inference to fill a gap. The longer trials are documented in the [Phase 2D report](docs/phase-2/validation.md).
 
 **Exit criteria.** No unauthorized disclosure, duplicate charge, lost confirmed purchase, unintended inference, save corruption or change to guest ownership. Record the tested commit, migration, backup reference, elapsed restore time and rollback procedure in the [operations checklist](docs/phase-2/operations.md). Re-run the incident test after every fix.
 
@@ -90,12 +90,14 @@ Two of three letters reached a door and were read. Two reports reached recipient
 
 ### Phase 2D — Observation and validation
 
-Completes 2.8 and the remaining 2.9 acceptance gates.
+See [operator instructions](docs/phase-2/local.md#observation-and-validation) and [measurements, privacy boundaries and limitations](docs/phase-2/validation.md). The following release checks cover all 50 residents. Optional extensions in the design sections below remain separate.
 
-- [ ] Extend Mission Control with causal timelines, alternatives considered, message provenance, plan revisions, group routes, favor outcomes, searchable history, comparative runs, owner notes and redacted exports.
-- [ ] Add task-level routing, explicit failover, hot-switch tests and provider parity fixtures. Reconcile estimated and billed spend, display unknown charges, and monitor per-resident usage and the global ceiling. Any unattended experiment requires a separate explicit opt-in and stop limits.
-- [ ] Run the [seven-day pilot](#how-to-judge-whether-the-society-feels-alive) on several recorded seeds with local and hybrid runs. Check all five life records and the 10- and 25-resident cohorts before signing off the full roster.
-- [ ] Run the 28-day seasonal test with all 50, restart, weather, privacy, spending and recovery checks. Measure real-time tick latency against 50 ms, database growth, memory, failure rates, active streams and peak load with ten guests plus the main valley. Publish aggregate results and link protected evidence separately.
+- [x] Extend Mission Control with causal timelines, alternatives considered, message provenance, plan revisions, group routes, favor outcomes, searchable history, comparative runs, owner notes and redacted exports.
+- [x] Add task-level routing, explicit failover, hot-switch tests and provider parity fixtures. Reconcile estimated and billed spend, display unknown charges, and monitor per-resident usage and the global ceiling. Any unattended experiment requires a separate explicit opt-in and stop limits.
+- [x] Run the [seven-day pilot](#how-to-judge-whether-the-society-feels-alive) on several recorded seeds with local and hybrid runs. Check all five life records and the 10- and 25-resident cohorts before signing off the full roster.
+- [x] Run the 28-day seasonal test with all 50, restart, weather, privacy, spending and recovery checks. Measure real-time tick latency against 50 ms, database growth, memory, failure rates, active streams and peak load with ten guests plus the main valley. Publish aggregate results and link protected evidence separately.
+
+**Observed on 24 December 2026.** All nine independent runs passed the cohort and midpoint reload checks. The three hybrid pilot weeks used 360 OpenAI calls for an estimated $0.13056215. They produced 10 conversations, 54 lines and 13 relationship updates. All three accepted plans ended without a verified meeting. The local 50-person season produced 197 verified meetings or completed outings. No encounters or outcomes were assigned. The short eleven-world test registered 10 callbacks above 50 ms in 3,300 samples. Longer load monitoring, direct invoice integration and more evidence of spontaneous plan revisions remain follow-ups.
 
 **Baseline.** The archived Day 3 run recorded 50 residents with successful calls, 35 speakers, 33 conversations, 188 lines, two mutual friendships and zero new confirmed plans from those conversations. The estimated run cost was $0.16217. Reassess on fresh runs after each behavioral change.
 

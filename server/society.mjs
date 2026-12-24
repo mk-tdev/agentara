@@ -31,7 +31,7 @@ import { wetOut, weekday, dayName } from "../src/almanac.js";
 import { asleep, dayOff, log, purchaseText } from "./simulation.mjs";
 import { pilot, routeFor } from "../src/pilot.js";
 import { initialize, checkpoint, policy } from "./control.mjs";
-import { gateway, visitorRoute } from "./models.mjs";
+import { gateway } from "./models.mjs";
 import {
   everydayIntent,
   screen,
@@ -207,13 +207,21 @@ export async function society(
     };
     return task === "visitor" ? run() : queue.dispatch(i, run);
   }
-  const ids = small
-    ? pilot
-    : [
-        ...pilot,
-        ...profiles.map((_, i) => i).filter((i) => !pilot.includes(i)),
-      ];
+  const ids = Array.isArray(small)
+    ? [...small]
+    : small
+      ? pilot
+      : [
+          ...pilot,
+          ...profiles.map((_, i) => i).filter((i) => !pilot.includes(i)),
+        ];
   const enabled = new Set(ids);
+  if (
+    ![5, 10, 25, 50].includes(ids.length) ||
+    enabled.size !== ids.length ||
+    ids.some((i) => !Number.isInteger(i) || !profiles[i])
+  )
+    throw Error("Invalid resident cohort");
   const routes = await policy(db),
     vault = await credentials(db, env),
     model = gateway(db, routes.settings, env, post, vault);
@@ -517,14 +525,7 @@ export async function society(
     if (typeof topic !== "string" || !topic.trim() || topic.length > 240)
       return { error: "Enter a topic up to 240 characters." };
     if (!permittedText(topic)) return { error: "Choose a safe topic." };
-    if (
-      pilot.some(
-        (i) =>
-          !enabled.has(i) ||
-          routeFor(routes.settings, i).provider === "local" ||
-          !vault.get(routeFor(routes.settings, i).provider),
-      )
-    )
+    if (pilot.some((i) => !enabled.has(i) || !model.hasRoute(i, "discussion")))
       return { error: "Set a model and credential for all five first." };
     if (model.money.blocked || model.limit - model.used < 10)
       return { error: "This discussion needs ten remaining calls." };
@@ -613,11 +614,9 @@ export async function society(
       })
       .finally(() => jobs.delete(c.id));
   }
-  const local = (i) => {
-    const { provider } = routeFor(routes.settings, i);
-    return model.money.blocked || provider === "local" || !vault.get(provider);
-  };
-  if (!small)
+  const local = (i, task = "conversation") =>
+    model.money.blocked || !model.hasRoute(i, task);
+  if (ids.length > 5)
     commons = community({
       s,
       m,
@@ -866,7 +865,7 @@ export async function society(
         const mind = m.people[i];
         return (
           !queue.busy(i) &&
-          !local(i) &&
+          !local(i, "leisure") &&
           available(i, t) &&
           ((commons?.pending(i) && !(mind.choiceAt > t - 6)) ||
             (!(mind.nextChoice > t) &&
@@ -1015,7 +1014,7 @@ export async function society(
       reason &&
       suggestion.kind === "interest" &&
       available(i, now()) &&
-      local(i)
+      local(i, "leisure")
     )
       deliberate(i, mind, now(), place, null, record, true);
     alternatives(mind, suggestion, place);
@@ -1181,6 +1180,7 @@ export async function society(
       attention: queue.summary(),
       credentials: vault.status(),
       generation,
+      guestWorld: !!env.guestWorld,
       circle: m.circle,
       suggestedModel:
         env.OPENAI_MODEL && /^gpt-[a-z0-9.-]+$/.test(env.OPENAI_MODEL)
@@ -1206,8 +1206,13 @@ export async function society(
     };
   }
   function applyRoutes(next) {
-    for (const k of Object.keys(routes.settings)) delete routes.settings[k];
-    Object.assign(routes.settings, next.settings);
+    // Keep in-flight work valid when only somebody else's route changed.
+    const toggle = routes.settings.localOnly !== next.settings.localOnly;
+    for (const k of Object.keys(routes.settings))
+      if (!Object.hasOwn(next.settings, k)) delete routes.settings[k];
+    for (const [k, v] of Object.entries(next.settings))
+      if (toggle || JSON.stringify(routes.settings[k]) !== JSON.stringify(v))
+        routes.settings[k] = v;
     routes.version = next.version;
   }
   let writing = Promise.resolve(),
@@ -1345,7 +1350,7 @@ export async function society(
           args,
         );
         await tx.query(
-          "DELETE FROM pilot_events WHERE actor=$1 AND detail->>'kind'='visitor' AND coalesce((detail->>'guest')::int,0)=$2",
+          "WITH removed AS (DELETE FROM pilot_events WHERE actor=$1 AND detail->>'kind'='visitor' AND coalesce((detail->>'guest')::int,0)=$2 RETURNING id) DELETE FROM pilot_annotations WHERE event IN (SELECT id FROM removed)",
           args,
         );
         await tx.query(
@@ -1379,13 +1384,7 @@ export async function society(
       closing = true;
     },
     useSimulation(i) {
-      const r = routes.settings;
-      const choice = visitorRoute(r, i, env);
-      return (
-        model.money.blocked ||
-        choice.provider === "local" ||
-        !vault.get(choice.provider)
-      );
+      return local(i, "visitor");
     },
     localChat(i, message, reply, v = s) {
       invitations.delete(whose(v));
@@ -1436,7 +1435,7 @@ export async function society(
       };
       if (!offline) await screen(model, i, turn, "message");
       const recalled =
-        routeFor(routes.settings, i).provider !== "local" &&
+        routeFor(routes.settings, i, "visitor").provider !== "local" &&
         m.people[i].journal.summaries["visitor" + (guest ? "-" + guest : "")]
           ? await recallVisitor(db, i, message, guest)
           : [];

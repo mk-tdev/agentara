@@ -1,4 +1,6 @@
-import { providers } from "../src/pilot.js";
+import { observe, observationSchema } from "./observation.mjs";
+import { providers, routeKey, tasks, routeFor } from "../src/pilot.js";
+import { tariff, visitorRoute } from "./models.mjs";
 import { today } from "./today.mjs";
 
 export async function initialize(db) {
@@ -19,6 +21,7 @@ export async function initialize(db) {
  CREATE INDEX IF NOT EXISTS pilot_calls_day ON pilot_calls(day,id DESC);
  ALTER TABLE pilot_calls ADD COLUMN IF NOT EXISTS request jsonb;
  ALTER TABLE pilot_calls ADD COLUMN IF NOT EXISTS visitor_id int;
+ ${observationSchema}
  CREATE TABLE IF NOT EXISTS pilot_spend(day date PRIMARY KEY, usd numeric(20,10) NOT NULL, blocked boolean NOT NULL DEFAULT false);
  INSERT INTO pilot_spend(day,usd,blocked) SELECT day,coalesce(sum(cost),0),bool_or(cost IS NULL) FROM pilot_calls GROUP BY day ON CONFLICT DO NOTHING;
  CREATE TABLE IF NOT EXISTS pilot_prompts(
@@ -58,6 +61,17 @@ export const policy = async (db) =>
 
 export async function control(db, data, live) {
   const { action, actor, before, provider, model, version } = data;
+  if (
+    [
+      "observe",
+      "annotate",
+      "compare",
+      "capture",
+      "reconcile",
+      "export",
+    ].includes(action)
+  )
+    return observe(db, data, live);
   if (action === "savePrompt") return live.editPrompt(data);
   if (action === "mind" || action === "requests") {
     if (!Number.isInteger(actor) || actor < 0 || actor >= 50)
@@ -114,6 +128,59 @@ export async function control(db, data, live) {
     ).rows.reverse();
     return { calls, totals, distribution, messages, notes };
   }
+  if (action === "localOnly") {
+    if (typeof data.enabled !== "boolean" || !Number.isSafeInteger(version))
+      return { error: "Invalid setting" };
+    const { rows } = await db.query(
+      "UPDATE pilot_routes SET version=version+1,settings=jsonb_set(settings,'{localOnly}',to_jsonb($1::boolean)) WHERE id=1 AND version=$2 RETURNING version,settings",
+      [data.enabled, version],
+    );
+    if (!rows.length) return { error: "Settings changed. Refresh and retry." };
+    live.applyRoutes(rows[0]);
+    return rows[0];
+  }
+  if (action === "routing") {
+    if (!Number.isInteger(actor) || actor < 0 || actor >= 50)
+      return { error: "Unknown resident" };
+    const { settings, credentials, money, guestWorld } = live.overview();
+    const last = (
+      await db.query(
+        "SELECT DISTINCT ON(task) task,provider,model,started FROM pilot_calls WHERE task IS NOT NULL AND actor=$1 AND status='ok' ORDER BY task,id DESC",
+        [actor],
+      )
+    ).rows;
+    return {
+      tasks: Object.keys(tasks).map((task) => {
+        const r = ["visitor", "safety"].includes(task)
+          ? visitorRoute(settings, actor, { guestWorld }, task)
+          : routeFor(settings, actor, task);
+        const key = Object.keys(settings).find((k) => settings[k] === r);
+        const state = (x) =>
+          x.provider === "local"
+            ? "Local"
+            : !tariff(x.provider, x.model, x.prices)?.some((v) => v > 0)
+              ? "Needs pricing"
+              : credentials[x.provider] === "missing"
+                ? "Missing key"
+                : "Configured";
+        return {
+          task,
+          source:
+            key == null
+              ? "Default"
+              : (key.split(":")[0] === "pilot"
+                  ? "Pilot"
+                  : key.split(":")[0] === "town"
+                    ? "Town"
+                    : "Personal") + (key.includes(":") ? " task" : " default"),
+          route: r,
+          status: money.blocked ? "Local only" : state(r),
+          backup: r.backup ? state(r.backup) : undefined,
+          last: last.find((v) => v.task === task),
+        };
+      }),
+    };
+  }
   if (action === "configure") {
     if (
       (actor !== "town" &&
@@ -123,7 +190,11 @@ export async function control(db, data, live) {
       typeof provider !== "string"
     )
       return { error: "Invalid scope" };
-    const inherit = provider === "inherit" && actor !== "town";
+    const task = data.task ?? "";
+    if (typeof task !== "string" || (task && !Object.hasOwn(tasks, task)))
+      return { error: "Unknown task" };
+    const key = routeKey(actor, task);
+    const inherit = provider === "inherit" && (actor !== "town" || !!task);
     if (!inherit && !Object.hasOwn(providers, provider))
       return { error: "Invalid provider" };
     if (
@@ -143,9 +214,41 @@ export async function control(db, data, live) {
         !prices.every((v) => Number.isFinite(v) && v >= 0 && v <= 10000))
     )
       return { error: "Check all four USD rates." };
-    if (inherit) delete routes.settings[actor];
+    const b = data.backup;
+    if (
+      b != null &&
+      (inherit ||
+        provider === "local" ||
+        !Object.hasOwn(providers, b.provider) ||
+        typeof b.provider !== "string" ||
+        b.provider === "local" ||
+        typeof b.model !== "string" ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,99}$/.test(b.model) ||
+        /^(sk-|AIza|Bearer)/i.test(b.model) ||
+        (b.provider === provider && b.model === model) ||
+        (b.prices !== undefined &&
+          (!Array.isArray(b.prices) ||
+            b.prices.length !== 4 ||
+            !b.prices.every(
+              (v) => Number.isFinite(v) && v >= 0 && v <= 10000,
+            ) ||
+            !b.prices.some(Boolean))))
+    )
+      return { error: "Check backup provider, model and pricing." };
+    if (b && !tariff(b.provider, b.model, b.prices)?.some((v) => v > 0))
+      return { error: "Set backup pricing before enabling failover." };
+    if (inherit) delete routes.settings[key];
     else
-      routes.settings[actor] = {
+      routes.settings[key] = {
+        ...(b
+          ? {
+              backup: {
+                provider: b.provider,
+                model: b.model,
+                ...(b.prices ? { prices: b.prices } : {}),
+              },
+            }
+          : {}),
         provider,
         model: provider === "local" ? "" : model,
         ...(prices && provider !== "local" ? { prices } : {}),

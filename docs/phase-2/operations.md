@@ -132,7 +132,7 @@ The 24 December 2026 application build is [e51a7d6](https://github.com/mk-tdev/a
 | Rollback | The first candidate lacked file read permissions. The health check failed and the original container was successfully restored on the rehearsal VM. The rebuilt image checks readable files under its unprivileged UID during the build. Keep the stopped container named `agentara-pre2a` during the rollback window. Follow the [GCP release procedure](../../deploy/gcp/README.md#offline-release-and-rollback). |
 | Cost and privacy | No paid inference was needed. Comparisons used aggregate digests of plans, history, routes, credentials, wallets, sales, inventory and spend. Private evidence and backups remain outside the repository. |
 
-The longer seven-day pilot, 28-day seasonal comparison and sustained traffic study belong to Phase 2D. The rehearsal used the scheduled idle behavior and existing Cloud Run gateway configuration. The gateway did not require a new build.
+See [Phase 2D](validation.md) for the seven-day pilot, 28-day season and peak concurrency sample. The rehearsal used the scheduled idle behavior and existing Cloud Run gateway configuration. The gateway did not require a new build.
 
 ### Phase 2B release rehearsal
 
@@ -149,3 +149,9 @@ The 24 December 2026 runtime archive has SHA-256 `2b0bfff42274d0218b34e940f08885
 - The build and 227 tests passed. Additional PostgreSQL runs covered the writer lease, legacy import, the permanent host plus ten guests and logical recovery of 20 tables in 278 ms. The browser check used a temporary local database with inference disabled. The [independent week](../../PHASE_2_IMPLEMENTATION_PLAN.md#phase-2c--living-society) reports failures and successes separately from the controlled outing.
 - A PostgreSQL copy on a network-isolated GCP container was checked on Phase 2B, Phase 2C, Phase 2B again and Phase 2C again. All 50 resident records passed the owner check on both versions. The clock, plan status, settings, history and financial comparisons matched throughout.
 - For deployment follow the [GCP release procedure](../../deploy/gcp/README.md#offline-release-and-rollback). Keep the pre-release private database archive and previous container. After any new community writes, verify the latest save on an isolated copy before rolling back. A previous image will not run the new calendar.
+
+### Phase 2D evidence
+
+The [public results](validation.md) contain aggregate metrics. The operator holds the evidence index locally at `.pilot/observations/README.md` on the validation workstation. Follow its relative links to each daily series and the five-person journal samples. The private test, usage and load logs live under `.pilot/release-2d/`. These files are deliberately excluded from Git, release archives and HTTP routes. The live owner console only queries its own database. It never imports trial events.
+
+The runtime archive SHA-256 is `3d8314b7b5dd674f3e2e5ec2ef8d15c9c14c4f13ebb7d454d5d8d6b61303054f`. The valley JavaScript and CSS hashes match Phase 2C. The owner client and Node service changed. The database update adds two nullable call fields and three operator tables. The previous image can reopen the save. After any rollback, verify the idle timer, keep the shared clock paused and carry forward all external trial commitments for the same UTC date before resuming. Use the [rollback procedure](../../deploy/gcp/README.md#offline-release-and-rollback).

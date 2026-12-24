@@ -47,6 +47,24 @@ if (process.env.VERIFY_SOCIETY === "1") {
     assert.ok(Array.isArray(data.community[field]));
   assert.ok(data.community.visits);
 }
+if (process.env.VERIFY_OBSERVATION === "1") {
+  assert.equal((await request({ action: "observe" })).status, 401);
+  assert.equal(data.telemetry.streams, 0);
+  for (const action of ["observe", "compare", "export", "routing"]) {
+    const check = await request({ action, actor: 16 }, login.cookie);
+    assert.equal(check.status, 200);
+    if (action === "export")
+      assert.ok(Object.values(check.data.metrics).every(Number.isInteger));
+    if (action === "routing") assert.equal(check.data.tasks.length, 5);
+    if (action === "observe") assert.ok(Array.isArray(check.data.events));
+  }
+  const accounting = await request(
+    { action: "observe", costs: true },
+    login.cookie,
+  );
+  assert.equal(accounting.status, 200);
+  assert.ok(Array.isArray(accounting.data.totals));
+}
 if (process.env.VERIFY_LIVING_MINDS === "1") {
   assert.ok(data.attention);
   for (const actor of data.ids) {

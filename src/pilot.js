@@ -7,7 +7,22 @@ export const providers = {
   ollama: "Ollama Cloud",
   gemini: "Google Gemini",
 };
-export const routeFor = (routes, i) =>
-  routes[i] ??
-  (pilot.includes(i) ? routes.pilot : undefined) ??
-  routes.town ?? { provider: "local", model: "" };
+export const tasks = {
+  leisure: "Personal decisions",
+  conversation: "Resident conversations",
+  discussion: "Group discussions",
+  visitor: "Visitor chat",
+  safety: "Visitor safety",
+};
+export const routeKey = (scope, task) =>
+  task ? scope + ":" + task : String(scope);
+export function routeFor(routes, i, task) {
+  for (const scope of [i, ...(pilot.includes(i) ? ["pilot"] : []), "town"]) {
+    const found =
+      routes[routeKey(scope, task)] ??
+      (task === "safety" ? routes[routeKey(scope, "visitor")] : undefined) ??
+      routes[scope];
+    if (found) return found;
+  }
+  return { provider: "local", model: "" };
+}

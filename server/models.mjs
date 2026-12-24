@@ -1,4 +1,4 @@
-import { routeFor } from "../src/pilot.js";
+import { routeFor, pilot } from "../src/pilot.js";
 const endpoints = {
   openai: "https://api.openai.com/v1/chat/completions",
   anthropic: "https://api.anthropic.com/v1/messages",
@@ -124,11 +124,30 @@ export function estimate(provider, model, u, prices) {
 }
 
 // Only the permanent pilot supports the original direct-chat fallback.
-export function visitorRoute(routes, i, env) {
-  return !env.guestWorld && !routes[i] && !routes.town && routes.pilot
+export function visitorRoute(routes, i, env, task = "visitor") {
+  const direct = routeFor(routes, i, task);
+  return !env.guestWorld &&
+    ![i, "town"].some(
+      (scope) =>
+        routes[scope] ||
+        routes[scope + ":visitor"] ||
+        routes[scope + ":" + task],
+    ) &&
+    routes.pilot &&
+    !pilot.includes(i)
     ? routes.pilot
-    : routeFor(routes, i);
+    : direct;
 }
+const taskFor = (topic) =>
+  topic.startsWith("safety:")
+    ? "safety"
+    : topic === "visitor"
+      ? "visitor"
+      : topic.startsWith("leisure:")
+        ? "leisure"
+        : topic.startsWith("circle:")
+          ? "discussion"
+          : "conversation";
 
 // Reserve first, including failed requests. Restarting the world cannot reset usage.
 export function gateway(db, routes, env = process.env, post = fetch, vault) {
@@ -152,7 +171,25 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
     const value = Number(env.PHASE2_TRIAL_USD);
     return Number.isFinite(value) && value >= 0 ? value : budget;
   };
+  const resolveTask = (i, task) =>
+    routes.localOnly
+      ? { provider: "local" }
+      : ["visitor", "safety"].includes(task)
+        ? visitorRoute(routes, i, env, task)
+        : routeFor(routes, i, task);
+  const credential = (provider) =>
+    vault ? vault.get(provider) : env[provider.toUpperCase() + "_API_KEY"];
   return {
+    hasRoute(i, task) {
+      const route = resolveTask(i, task);
+      return (
+        route.provider !== "local" &&
+        !!(
+          credential(route.provider) ||
+          (route.backup && credential(route.backup.provider))
+        )
+      );
+    },
     limit,
     get money() {
       return {
@@ -160,6 +197,7 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
         committed: (date === today() ? spend : 0) + outside(today()),
         trial: outside(today()),
         blocked:
+          routes.localOnly === true ||
           !budget ||
           !limit ||
           outside(today()) >= budget ||
@@ -185,21 +223,48 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
           .rows[0]?.calls ?? 0;
     },
     async ask(i, instructions, input, topic = "visitor", visitorId = null) {
-      const check = topic.startsWith("safety:");
-      // A directly addressed visitor turn can borrow the pilot route unless
-      // a town or personal route explicitly overrides it. No background use.
+      const task = taskFor(topic);
+      const route = resolveTask(i, task);
+      const attempt = (candidate, failure) =>
+        this.attempt(
+          i,
+          instructions,
+          input,
+          topic,
+          visitorId,
+          task,
+          candidate,
+          failure,
+        );
+      const first = await attempt(route);
+      if (
+        !route.backup ||
+        !/^(Missing credential|network error|timeout|HTTP (429|5\d\d))$/.test(
+          first.reason,
+        ) ||
+        resolveTask(i, task) !== route
+      )
+        return first;
+      return attempt(route.backup, first.call ?? "missing key");
+    },
+    async attempt(
+      i,
+      instructions,
+      input,
+      topic,
+      visitorId,
+      task,
+      route,
+      failure,
+    ) {
+      const check = task === "safety";
       const resolve = () =>
-        check || topic === "visitor"
-          ? visitorRoute(routes, i, env)
-          : routeFor(routes, i);
-      const route = resolve(),
-        { provider } = route;
+        failure ? resolveTask(i, task).backup : resolveTask(i, task);
+      const { provider } = route;
       const local = (reason) => ({ via: "local", reason });
       if (provider === "local" || env.canSpend?.() === false)
         return local("Local policy");
-      const key = vault
-        ? vault.get(provider)
-        : env[provider.toUpperCase() + "_API_KEY"];
+      const key = credential(provider);
       if (!key || !limit || active.has(i) || active.size >= 6)
         return local(
           !key
@@ -252,7 +317,7 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
           if (!rows.length) return null;
           const call = (
             await tx.query(
-              "INSERT INTO pilot_calls(day,actor,provider,model,topic,request,visitor_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text AS id",
+              "INSERT INTO pilot_calls(day,actor,provider,model,topic,request,visitor_id,task,failover) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id::text AS id",
               [
                 requestDay,
                 i,
@@ -264,6 +329,8 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
                   input: check ? { side: input.side, redacted: true } : input,
                 }),
                 visitorId,
+                task,
+                failure ?? null,
               ],
             )
           ).rows[0];

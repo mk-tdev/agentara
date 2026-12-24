@@ -373,34 +373,45 @@ const server = http.createServer(async (req, res) => {
         if (guestWorld && (action === "login" || action === "logout"))
           return send({}, 403);
         if (guestWorld && ["configure", "credential"].includes(action)) {
-          const provider = data.provider;
-          if (
-            ![
-              "openai",
-              "anthropic",
-              "gemini",
-              ...(action === "configure" ? ["inherit", "local"] : []),
-            ].includes(provider)
-          )
-            return send({ error: "Unknown provider." }, 400);
-          if (
-            action === "configure" &&
-            !["inherit", "local"].includes(provider)
-          ) {
-            if (social.overview().credentials[provider] !== "vault")
-              return send(
-                { error: "Save your key for this provider first." },
-                400,
-              );
-            if (!data.prices && !tariff(provider, data.model))
-              return send(
-                { error: "Set custom pricing for this model before starting." },
-                400,
-              );
+          for (const candidate of [
+            data,
+            ...(data.backup ? [data.backup] : []),
+          ]) {
+            const provider = candidate.provider;
+            if (
+              ![
+                "openai",
+                "anthropic",
+                "gemini",
+                ...(action === "configure" ? ["inherit", "local"] : []),
+              ].includes(provider)
+            )
+              return send({ error: "Unknown provider." }, 400);
+            if (
+              action === "configure" &&
+              !["inherit", "local"].includes(provider)
+            ) {
+              if (social.overview().credentials[provider] !== "vault")
+                return send(
+                  { error: "Save your key for this provider first." },
+                  400,
+                );
+              if (!candidate.prices && !tariff(provider, candidate.model))
+                return send(
+                  {
+                    error: "Set custom pricing for this model before starting.",
+                  },
+                  400,
+                );
+            }
           }
         }
         if (
           ![
+            "observe",
+            "export",
+            "compare",
+            "routing",
             "overview",
             "history",
             "requests",
@@ -456,6 +467,7 @@ const server = http.createServer(async (req, res) => {
             guestWorld,
             idle,
             guestCount: worlds?.count,
+            telemetry: telemetry(),
           });
         if (guestWorld && result.credentials) delete result.credentials.ollama;
         if (data.action === "overview") result.authenticated = !!owner;
@@ -786,14 +798,36 @@ const caretaker = setInterval(() => {
   for (const { res } of clients) res.write(": \n\n");
   if (!resetting && !closing) guests.sweep().catch(failClosed);
 }, 20000);
+const durations = [];
+let ticks = 0,
+  late = 0,
+  lastFrameTime = 0;
+function telemetry() {
+  const ordered = [...durations].sort((a, b) => a - b);
+  return {
+    streams: clients.size,
+    rss: process.memoryUsage.rss(),
+    ticks,
+    late,
+    samples: ordered.length,
+    p95: ordered[Math.floor(ordered.length * 0.95)] ?? 0,
+    peak: ordered.at(-1) ?? 0,
+    over: ordered.filter((x) => x > 50).length,
+  };
+}
 let frame = 0;
 const tick = setInterval(() => {
   if (watching() && !failed) {
+    const start = performance.now();
+    if (lastFrameTime && start - lastFrameTime > 75) late++;
+    lastFrameTime = start;
     sim.tick(0.05);
-    if (!clients.size) return;
-    if (++frame % 20 === 0) broadcast();
-    else if (frame % 2 === 0) motion();
-  }
+    if (clients.size) {
+      if (++frame % 20 === 0) broadcast();
+      else if (frame % 2 === 0) motion();
+    }
+    durations[ticks++ % 300] = performance.now() - start;
+  } else lastFrameTime = 0;
 }, 50);
 const checkpoint = setInterval(() => {
   if (watching() && !failed) {

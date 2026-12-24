@@ -9,7 +9,8 @@ import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { profiles, spots, first, money } from "./map.js";
 import { portraitOf } from "./residents.js";
-import { providers, routeFor, pilot } from "./pilot.js";
+import { Observation } from "./observation.jsx";
+import { providers, routeFor, pilot, tasks, routeKey } from "./pilot.js";
 import { Network, Today, Head, faceOf } from "./mission-life.jsx";
 import { awake, onRest } from "./rest.js";
 import { AgentControl } from "./agent-control.jsx";
@@ -505,26 +506,72 @@ function Identity({ i, data, pick, open }) {
     </aside>
   );
 }
+function Routing({ data, i }) {
+  const [rows, set] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    api("routing", { actor: i })
+      .then((r) => alive && set(r.tasks))
+      .catch(() => alive && set([]));
+    return () => {
+      alive = false;
+    };
+  }, [i, data.version, data.money.blocked, JSON.stringify(data.credentials)]);
+  return (
+    <details className="routes">
+      <summary>Effective routes · {name(i)}</summary>
+      {rows.map(({ task, route, source, status, backup, last }) => (
+        <p key={task}>
+          <b>
+            {tasks[task]} · {source}
+          </b>
+          <br />
+          {providers[route.provider]} {route.model} · {status}
+          {backup && (
+            <>
+              <br />
+              Backup · {providers[route.backup.provider]} {route.backup.model} ·{" "}
+              {backup}
+            </>
+          )}
+          <br />
+          {last
+            ? "Last success · " +
+              last.model +
+              " · " +
+              new Date(last.started).toLocaleString()
+            : "No successful call recorded for this task"}
+        </p>
+      ))}
+      <p>
+        Negotiation happens in conversation. Reflection and movement use local
+        rules.
+      </p>
+    </details>
+  );
+}
 function Policy({ data, i, update, initial = i }) {
   const [scope, setScope] = useState(initial),
-    current = data.settings[scope] ?? {
+    [task, setTask] = useState(""),
+    current = data.settings[routeKey(scope, task)] ?? {
       provider: scope === "town" ? "local" : "inherit",
       model: "",
     };
   const [provider, set] = useState(current.provider),
     [model, type] = useState(current.model),
     [msg, say] = useState("");
+  const [backup, setBackup] = useState(current.backup ?? null);
   const [version, rev] = useState(data.version);
   const [prices, rate] = useState(current.prices?.map(String));
   const remote = !["local", "inherit"].includes(provider);
-  function change(target) {
+  function change(target, next = task) {
     setScope(target);
-    set(
-      data.settings[target]?.provider ??
-        (target === "town" ? "local" : "inherit"),
-    );
-    type(data.settings[target]?.model ?? "");
-    rate(data.settings[target]?.prices?.map(String));
+    setTask(next);
+    const chosen = data.settings[routeKey(target, next)];
+    set(chosen?.provider ?? (target === "town" && !next ? "local" : "inherit"));
+    type(chosen?.model ?? "");
+    rate(chosen?.prices?.map(String));
+    setBackup(chosen?.backup ?? null);
     say("");
   }
   async function save(e) {
@@ -533,6 +580,11 @@ function Policy({ data, i, update, initial = i }) {
     try {
       const r = await api("configure", {
         actor: scope,
+        task,
+        backup:
+          remote && backup
+            ? { ...backup, prices: backup.prices?.map(Number) }
+            : undefined,
         version,
         provider,
         model: model.trim(),
@@ -564,6 +616,17 @@ function Policy({ data, i, update, initial = i }) {
         </select>
       </label>
       <label>
+        Task
+        <select value={task} onChange={(e) => change(scope, e.target.value)}>
+          <option value="">All tasks</option>
+          {Object.entries(tasks).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
         Provider
         <select
           value={provider}
@@ -580,7 +643,9 @@ function Policy({ data, i, update, initial = i }) {
             say("");
           }}
         >
-          {scope !== "town" && <option value="inherit">Inherit default</option>}
+          {(scope !== "town" || task) && (
+            <option value="inherit">Inherit default</option>
+          )}
           {Object.entries(providers)
             .filter(([k]) => !data.guestWorld || k !== "ollama")
             .map(([k, v]) => (
@@ -636,6 +701,106 @@ function Policy({ data, i, update, initial = i }) {
             ))}
           </span>
         )}
+        {remote && (
+          <>
+            <label>
+              On provider outage
+              <select
+                value={backup?.provider ?? ""}
+                onChange={(e) => {
+                  const provider = e.target.value;
+                  setBackup(
+                    provider
+                      ? {
+                          provider,
+                          model:
+                            {
+                              openai: data.suggestedModel,
+                              anthropic: "claude-haiku-4-5-20251001",
+                              gemini: "gemini-3.1-flash-lite",
+                            }[provider] ?? "",
+                        }
+                      : null,
+                  );
+                }}
+              >
+                <option value="">Use local fallback</option>
+                {Object.entries(providers)
+                  .filter(
+                    ([p]) =>
+                      p !== "local" && (!data.guestWorld || p !== "ollama"),
+                  )
+                  .map(([p, v]) => (
+                    <option key={p} value={p}>
+                      Retry once via {v}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {backup && (
+              <>
+                <label>
+                  Backup model ID
+                  <input
+                    value={backup.model}
+                    maxLength={100}
+                    required
+                    onChange={(e) =>
+                      setBackup({
+                        ...backup,
+                        model: e.target.value,
+                        prices: undefined,
+                      })
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="row"
+                  onClick={() =>
+                    setBackup({
+                      ...backup,
+                      prices: backup.prices ? undefined : ["", "", "", ""],
+                    })
+                  }
+                >
+                  {backup.prices ? "Remove" : "Set"} backup rates
+                </button>
+                {backup.prices && (
+                  <span className="rates">
+                    USD per million tokens{" "}
+                    {["Input", "Cached", "Cache write", "Output"].map(
+                      (v, i) => (
+                        <label key={v}>
+                          {v}
+                          <input
+                            required
+                            type="number"
+                            step="any"
+                            min="0"
+                            max="10000"
+                            value={backup.prices[i]}
+                            onChange={(e) =>
+                              setBackup({
+                                ...backup,
+                                prices: backup.prices.map((x, k) =>
+                                  i === k ? e.target.value : x,
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                      ),
+                    )}
+                  </span>
+                )}
+                The backup receives the same request on a missing key, timeout,
+                network error, rate limit or server failure. Both calls count
+                against the cap.{" "}
+              </>
+            )}
+          </>
+        )}
         {scope === "pilot"
           ? "Kenji, Kofi, Petra, Mei and Mateo. Personal overrides stay in effect."
           : scope === "town"
@@ -646,6 +811,14 @@ function Policy({ data, i, update, initial = i }) {
             data.money.budget +
             " across town per UTC day. Set rates for unpriced models."
           : "External calls disabled on server."}
+      </p>
+      <p>
+        {scope === "town" ? "Town" : scope === "pilot" ? "Pilot" : name(i)} ·{" "}
+        {tasks[task] ?? "All tasks"} · {providers[provider] ?? "Inherit"}{" "}
+        {remote && model}{" "}
+        {remote &&
+          backup &&
+          " → " + providers[backup.provider] + " " + backup.model}
       </p>
       <button className="primary">
         Save{" "}
@@ -858,12 +1031,14 @@ function Record({ data, i, pick, update, show }) {
         <button className="primary" onClick={() => show("Agent control")}>
           Edit prompts and context ›
         </button>
+        <Routing data={data} i={i} />
         <Policy key={i} i={i} data={data} update={update} />
       </aside>
     </main>
   );
 }
 function screenFromHash() {
+  if (location.hash === "#observe") return "Observe";
   return location.hash === "#agents"
     ? "Agent control"
     : location.hash === "#conversations"
@@ -986,6 +1161,7 @@ function App() {
             "Residents",
             "Agent control",
             "Conversations",
+            "Observe",
             "Network",
             "Plans",
             "System",
@@ -1046,6 +1222,8 @@ function App() {
           />
           <AgentControl key={i} {...{ i, api, data, pick, Face, editing }} />
         </main>
+      ) : screen === "Observe" ? (
+        <Observation key={data.generation} {...{ data, api, pick }} />
       ) : screen === "Conversations" ? (
         <Conversations {...{ data, api, pick, show }} />
       ) : screen === "Today" ? (
@@ -1112,6 +1290,29 @@ function App() {
                       ? "Local simulation"
                       : "Budget available"}
                   </p>
+                  <button
+                    className="primary"
+                    onClick={async () => {
+                      try {
+                        update(
+                          await api("localOnly", {
+                            enabled: !data.settings.localOnly,
+                            version: data.version,
+                          }),
+                        );
+                      } catch (e) {
+                        notice(e.message);
+                      }
+                    }}
+                  >
+                    {data.settings.localOnly
+                      ? "Allow configured AI routes"
+                      : "Stop paid inference"}
+                  </button>
+                  <p>
+                    Local life continues. Requests already sent may still incur
+                    costs.
+                  </p>
                   <p>
                     Town default ·{" "}
                     {providers[routeFor(data.settings, "town").provider]}
@@ -1165,7 +1366,11 @@ function App() {
                         chat.
                       </p>
                       <Credentials {...{ data, api, update }} />
-                      <Policy key={i} initial="town" {...{ data, i, update }} />
+                      <Policy
+                        key={i + "-" + data.settings.localOnly}
+                        initial="town"
+                        {...{ data, i, update }}
+                      />
                     </>
                   )}
                   <h2>Visitors</h2>
@@ -1190,7 +1395,7 @@ function App() {
                   {!scope && (
                     <>
                       <Policy
-                        key={i}
+                        key={i + "-" + data.settings.localOnly}
                         initial="pilot"
                         {...{ data, i, update }}
                       />

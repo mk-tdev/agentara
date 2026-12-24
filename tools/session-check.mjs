@@ -10,7 +10,7 @@ import { visitorId } from "../src/map.js";
 
 test(
   "shared visit, owner-only restart, isolated guest lives and provider keys",
-  { timeout: 90000 },
+  { timeout: process.env.PHASE2_LOAD ? 160000 : 90000 },
   async (t) => {
     const database = process.env.PHASE2_TEST_DATABASE_URL;
     assert.ok(
@@ -169,13 +169,55 @@ test(
     };
     const [a, b] = await Promise.all([create(), create()]);
     // Fill the remaining slots while the permanent server keeps responding.
-    for (let j = 0; j < 8; j++) await create();
+    const worlds = [a, b];
+    for (let j = 0; j < 8; j++) worlds.push(await create());
     assert.equal((await main()).guestCount, 10);
     await post("/sessions", {}, "", 429);
     await control(a.path, "")("overview", {}, 403);
     await control(a.path, b.cookie)("overview", {}, 403);
     await control("/", a.cookie)("overview", {}, 401);
     await post(a.path + "end", {}, masterCookie, 403);
+    await control(a.path, b.cookie)("observe", {}, 403);
+    await control("/", "")("export", {}, 401);
+    await a.admin(
+      "configure",
+      {
+        actor: "town",
+        task: "conversation",
+        version: 0,
+        provider: "local",
+        backup: { provider: "ollama", model: "bad" },
+      },
+      400,
+    );
+    if (process.env.PHASE2_LOAD === "1") {
+      const live = await Promise.all(
+        ["/", ...worlds.map((w) => w.path)].map((path) => visitor(path)),
+      );
+      const admins = [main, ...worlds.map((w) => w.admin)];
+      const sample = async () => Promise.all(admins.map((run) => run()));
+      await main("speed", { speed: 1 });
+      const before = await sample();
+      const start = performance.now();
+      await wait(16000);
+      const after = await sample();
+      const elapsed = performance.now() - start;
+      const stats = after.map((w, i) => {
+        assert.equal(w.ids.length, 50);
+        assert.equal(w.telemetry.streams, 1);
+        assert.equal(w.used, 0);
+        assert.ok(w.time > before[i].time);
+        const prev = before[i].telemetry;
+        return {
+          ...w.telemetry,
+          rate: ((w.telemetry.ticks - prev.ticks) * 1000) / elapsed,
+          delays: w.telemetry.late - prev.late,
+        };
+      });
+      t.diagnostic("load " + JSON.stringify(stats));
+      live.forEach((v) => v.close());
+      await main("speed", { speed: 0 });
+    }
     const original = await a.admin();
     assert.equal(original.ids.length, 50);
     assert.equal(original.speed, 1);
