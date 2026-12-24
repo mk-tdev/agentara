@@ -170,7 +170,8 @@ for (const line of ties.trim().split("\n")) {
 }
 export const visitorId = profiles.length;
 export const visitorAvatar = "Male_Adult_20";
-// Who you can be. None of them live here already.
+// Who you can be. None of them live here, though a few look like people who
+// come over on the ferry. New ones go at the end: visitors keep the number.
 export const looks = [
   ["Male_Adult_20", "man"],
   ["Wood_Male_01", "man"],
@@ -180,4 +181,14 @@ export const looks = [
   ["Female_Adult_09", "woman"],
   ["Female_Adult_14", "woman"],
   ["Female_Adult_10", "woman"],
+  ["Male_Adult_08", "man"],
+  ["Business_Male_05", "man"],
+  ["Male_Adult_02", "man"],
+  ["Male_Adult_14", "man"],
+  ["Sports_Male_04", "man"],
+  ["Female_Adult_03_b", "woman"],
+  ["Female_Adult_17", "woman"],
+  ["Female_Party_01", "woman"],
 ].map(([avatar, gender]) => ({ avatar, gender, size: 1 }));
+export const portraitOf = (look) =>
+  "/assets/people/look-" + String(look || 0).padStart(2, "0") + ".webp";

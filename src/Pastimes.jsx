@@ -2,7 +2,7 @@
 // breath, a loaf in the oven, and a look in the mirror.
 import React, { useEffect, useState } from "react";
 import { note, swell, calm } from "./sound.js";
-import { looks } from "./delights.js";
+import { Looks } from "./Visitors.jsx";
 const low = "asdfghjkl",
   high = "qwertyuiop",
   names = [..."ASDFGHJKL", "U", "I", "O", "P"];
@@ -87,30 +87,11 @@ export function Breathe({ world, where, stop }) {
     </div>
   );
 }
-export function Mirror({ s, world, act }) {
-  const [faces, set] = useState(null);
-  useEffect(() => {
-    let on = true;
-    world.faces().then((f) => on && set(f));
-    return () => {
-      on = false;
-    };
-  }, []);
+export function Mirror({ s, act }) {
   return (
     <>
       <h3>You</h3>
-      <div className="looks" role="group" aria-label="Who to be">
-        {looks.map((l, k) => (
-          <button
-            key={l.avatar}
-            aria-label={"Person " + (k + 1)}
-            aria-pressed={(s.look || 0) === k}
-            onClick={() => act("look", { avatar: l.avatar })}
-          >
-            {faces ? <img src={faces[k]} alt="" /> : <i />}
-          </button>
-        ))}
-      </div>
+      <Looks look={s.look} pick={(avatar) => act("look", { avatar })} />
       <label className="check">
         Coat
         <select

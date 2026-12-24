@@ -483,8 +483,12 @@ export function simulation(s, store, social) {
       if (action === "restart" && s.inside) return pastimes.restart();
       if (s.sled) return;
       if (action === "speed" && [0, 1, 2, 4].includes(speed)) s.speed = speed;
-      if (!s.inside) return;
-      if (s.chat == null) pastimes.act(data);
+      // You choose who to be before you walk in.
+      if (!s.inside && action !== "look") return;
+      if (s.chat == null) {
+        const refused = pastimes.act(data);
+        if (typeof refused === "string") return refused;
+      }
       // Out on the water there is nowhere to walk to.
       const adrift = atSea(visitor);
       if (action === "talk" && engaged(i, player))

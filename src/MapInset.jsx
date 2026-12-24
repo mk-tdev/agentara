@@ -194,8 +194,21 @@ export function MapInset({ s, world }) {
             size,
             size * 0.78,
           ];
+  // Everyone from town, and whoever else is visiting.
+  const seen = [
+    ...about(s),
+    ...s.people.flatMap((p, i) =>
+      p.guest && p.room !== "away" ? [[p, i]] : [],
+    ),
+  ];
   const dot = (i) =>
-    world.selected === i ? "#ffc917" : folk[i].tourist ? "#b4532a" : "#1f6f86";
+    s.people[i].guest
+      ? "#a02c6d"
+      : world.selected === i
+        ? "#ffc917"
+        : folk[i].tourist
+          ? "#b4532a"
+          : "#1f6f86";
   function navigate(e) {
     const svg = e.currentTarget,
       { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(
@@ -251,7 +264,7 @@ export function MapInset({ s, world }) {
           />
         ))}
         <rect x="-.8" y={d / 2 - 0.15} width="1.6" height=".4" fill="#ffc917" />
-        {about(s).map(
+        {seen.map(
           ([p, i]) =>
             p.room === key && (
               <circle
@@ -316,7 +329,7 @@ export function MapInset({ s, world }) {
         stroke="#1d2a30"
         strokeWidth="1.2"
       />
-      {(far ? [] : about(s))
+      {(far ? seen.filter(([p]) => p.guest) : seen)
         .map(([p, i]) => [
           ...(p.room === "ferry" ? toWorld(ferry, p.pos) : location(p)).slice(
             0,
@@ -329,7 +342,7 @@ export function MapInset({ s, world }) {
             key={i}
             cx={x}
             cy={z}
-            r={world.selected === i ? 5 : 2.6}
+            r={world.selected === i || s.people[i].guest ? 5 : 2.6}
             fill={dot(i)}
             stroke="#fff"
             strokeWidth="1"

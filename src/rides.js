@@ -12,6 +12,7 @@ import {
   cabinCount,
   cableYaw,
   cabinPlan,
+  clearance,
   drifting,
   mast,
   rack,
@@ -123,162 +124,8 @@ export function makeRides(scene, materials) {
     }),
   };
   mats.wicker.map.repeat.set(3.2, 3.2);
-  // ------------------------------------------------------------ the balloon
-  const balloon = new T.Group(),
-    tilt = new T.Group(),
-    glow = { value: 0 },
-    silk = new T.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.62,
-      side: T.DoubleSide,
-    });
-  silk.onBeforeCompile = (s) => {
-    s.uniforms.glow = glow;
-    s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vUp;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nvUp=position.y;",
-      );
-    // Daylight comes through the cloth, and so does the flame.
-    s.fragmentShader = s.fragmentShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nvarying float vUp;uniform float glow;",
-      )
-      .replace(
-        "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*(.05+glow*vec3(1.5,.85,.4)*exp(-vUp*.13));",
-      );
-  };
-  const bag = new T.Mesh(envelope(), silk),
-    lift = 4.1;
-  bag.position.y = lift;
-  bag.castShadow = true;
-  const kit = new Kit();
-  kit.place(0, 0, 0);
-  const W = 1.55,
-    D = 1.3,
-    H = 1.06;
-  kit.box("wicker", W, 0.07, D, 0, 0.09, 0, 0xffffff);
-  for (const s of [-1, 1]) {
-    kit.box("wicker", W, H, 0.06, 0, H / 2 + 0.06, (s * D) / 2, 0xffffff);
-    kit.box("wicker", 0.06, H, D, (s * W) / 2, H / 2 + 0.06, 0, 0xffffff);
-    kit.pole(
-      "leaf",
-      0.052,
-      W + 0.1,
-      0,
-      H + 0.08,
-      (s * D) / 2,
-      0x6b3d22,
-      0,
-      PI / 2,
-    );
-    kit.pole(
-      "leaf",
-      0.052,
-      D + 0.1,
-      (s * W) / 2,
-      H + 0.08,
-      0,
-      0x6b3d22,
-      PI / 2,
-    );
-    kit.box("beam", W + 0.12, 0.08, 0.09, 0, 0.04, s * 0.42, 0x8a6a48);
-    for (const u of [-1, 1]) {
-      // Uprights to the burner frame, and lines on up to the mouth.
-      kit.pole(
-        "leaf",
-        0.028,
-        1.32,
-        (u * W) / 2.15,
-        H + 0.7,
-        (s * D) / 2.15,
-        0x5a3520,
-      );
-      const from = new T.Vector3((u * W) / 2.15, 2.4, (s * D) / 2.15),
-        to = new T.Vector3(u * 0.78, lift + 0.05, s * 0.72);
-      kit.add(
-        "metal",
-        new T.TubeGeometry(new T.LineCurve3(from, to), 1, 0.009, 5),
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0x555555,
-      );
-    }
-    kit.pole("metal", 0.022, W, 0, 2.4, (s * D) / 2.15, 0x8b8f92, 0, PI / 2);
-    kit.pole("metal", 0.022, D, (s * W) / 2.15, 2.4, 0, 0x8b8f92, PI / 2);
-    kit.pole(
-      "metal",
-      0.13,
-      0.72,
-      s * 0.56,
-      0.52,
-      0.44,
-      0xa7a9a6,
-      0,
-      0,
-      0.13,
-      16,
-    );
-  }
-  kit.pole("metal", 0.02, D * 0.95, 0, 2.4, 0, 0x8b8f92, PI / 2);
-  kit.pole("metal", 0.13, 0.3, 0, 2.52, 0, 0xb9bcbb, 0, 0, 0.16, 18);
-  tilt.add(kit.build(mats), bag);
-  balloon.add(tilt);
-  const flame = new T.Mesh(
-    new T.ConeGeometry(0.24, 2.1, 16, 6, true).translate(0, 1.05, 0),
-    new T.ShaderMaterial({
-      uniforms: { k: { value: 0 }, t: { value: 0 } },
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-      side: T.DoubleSide,
-      vertexShader:
-        "varying float v;uniform float t,k;void main(){v=position.y/2.1;vec3 p=position;p.xz*=1.+.25*sin(t*34.+v*9.);p.x+=.1*v*sin(t*21.+v*6.);p.y*=.55+.6*k;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}",
-      fragmentShader:
-        "varying float v;uniform float k;void main(){vec3 c=mix(vec3(.35,.55,1.6),vec3(2.2,1.1,.3),smoothstep(.05,.4,v));gl_FragColor=vec4(c*k*(1.-v)*1.3,1.);}",
-    }),
-  );
-  flame.position.y = 2.62;
-  tilt.add(flame);
-  scene.add(balloon);
-  // Three ropes to pegs, for while it waits.
-  const tether = new Kit();
-  tether.place(0, 0, 0);
-  for (let i = 0; i < 3; i++) {
-    const a = i * 2.1 + 0.4,
-      from = new T.Vector3(Math.sin(a) * 0.85, 1.05, Math.cos(a) * 0.75),
-      to = new T.Vector3(Math.sin(a) * 4.2, 0.05, Math.cos(a) * 4.2);
-    tether.add(
-      "cloth",
-      new T.TubeGeometry(new T.LineCurve3(from, to), 1, 0.014, 5),
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0xcbb98f,
-    );
-    tether.pole("beam", 0.03, 0.35, to.x, 0.1, to.z, 0x8a6a48);
-  }
-  const ropes = tether.build(mats);
-  scene.add(ropes);
-  const air = {
-    y: null,
-    x: 0,
-    z: 0,
-    heat: 0,
-    fire: 0,
-    burnt: 0,
-    sway: 0,
-  };
+  const first = flight(scene, mats),
+    own = cycle(scene, mats);
   // ---------------------------------------------------------- the cable car
   const works = new Kit();
   const wheels = [];
@@ -437,7 +284,335 @@ export function makeRides(scene, materials) {
     cars = Array.from({ length: cabinCount }, (_, i) => car(colors[i % 5]));
   let lifted = null,
     clack = 0;
-  // ------------------------------------------------------------ the bicycle
+  const stand = new Kit();
+  stand.place(bikeRack[0], footing(...bikeRack), bikeRack[1], bikeRack[2]);
+  for (const u of [-0.35, 0.35, 1.05])
+    stand.add(
+      "metal",
+      new T.TorusGeometry(0.32, 0.022, 8, 24, PI),
+      u,
+      0.32,
+      0.62,
+      0,
+      PI / 2,
+      0,
+      0x4d5653,
+    );
+  stand.box("metal", 1.7, 0.04, 0.04, 0.35, 0.02, 0.62, 0x4d5653);
+  scene.add(stand.build(mats));
+  // Whatever other visitors have out, made when it is first needed.
+  const more = [];
+  return {
+    air: first.air,
+    cars,
+    bike: own.ride,
+    basket: first.basket,
+    // Someone on the downhill bench of cabin `i`, or their bag beside them.
+    cabin(i, out, bag, place = 0) {
+      const o = cars[i];
+      if (!o) return null;
+      o.updateMatrixWorld(true);
+      out.set(...(bag ? cabinPlan.bag : cabinPlan.seat));
+      // Two benches, face to face, and two places on each.
+      if (place > 1 && !bag) out.x -= 0.5;
+      if (place % 2) out.set(-out.x, out.y, -out.z);
+      return o.localToWorld(out);
+    },
+    // Seated passengers face up the line, into the cabin.
+    cabinYaw: cableYaw + cabinPlan.face,
+    update(t, dt, s) {
+      const paused = !s.speed;
+      // One balloon stands in the meadow, however many people could take it.
+      const home = balloonAt(s),
+        crowded =
+          home.state === "rest" &&
+          s.people[50].room !== "balloon" &&
+          s.people.some(({ gear }) => {
+            const b = gear?.balloon && balloonAt(gear);
+            return (
+              b &&
+              b.state !== "rest" &&
+              Math.hypot(b.x - home.x, b.z - home.z) < clearance
+            );
+          });
+      first.update(t, dt, s, crowded);
+      // Cabins.
+      const now = s.lift || 0;
+      if (lifted == null || Math.abs(now - lifted) > 4) lifted = now;
+      lifted += dt;
+      lifted += (now - lifted) * (1 - Math.exp(-dt * 0.8));
+      cars.forEach((o, i) => {
+        const q = cabinAt(lifted, i),
+          moving = q.q > 9 && q.q < 87 ? 1 : 0.2;
+        o.position.set(q.x, q.y, q.z);
+        o.rotation.set(
+          Math.sin(t * 0.9 + i) * 0.012 * moving,
+          cableYaw,
+          Math.sin(t * 0.7 + i * 2) * 0.02 * moving,
+          "YXZ",
+        );
+      });
+      wheels.forEach((w, i) => (w.rotation.y += dt * 1.1 * (i ? -1 : 1)));
+      const mine =
+        s.cabin != null && s.people[50].room === "cable"
+          ? cabinAt(lifted, s.cabin)
+          : null;
+      if (mine) {
+        const past = mine.up ? mine.u > cable.over : mine.u < cable.over;
+        if (clack !== past && mine.q > 10 && mine.q < 86)
+          cue("clack", mine.x, mine.z);
+        clack = past;
+      }
+      return paused;
+    },
+    wheelOut: own.wheelOut,
+    carry: own.carry,
+    // The balloon and bicycle of the visitor at place `i`.
+    lend(i, gear, t, dt, me) {
+      const kit = (more[i] ??= {}),
+        b = gear?.balloon && balloonAt(gear),
+        mine = balloonAt(me),
+        // Two at rest on the same spot would only be a tangle.
+        flying =
+          b &&
+          (b.state !== "rest" ||
+            Math.hypot(b.x - mine.x, b.z - mine.z) > clearance / 3);
+      if (flying) kit.flight ??= flight(scene, mats);
+      if (gear?.bike) kit.cycle ??= cycle(scene, mats);
+      kit.flight?.show(!!flying);
+      kit.cycle?.show(!!gear?.bike);
+      if (flying) kit.flight.update(t, dt, gear);
+      return kit;
+    },
+  };
+}
+// ------------------------------------------------------------ the balloon
+function flight(scene, mats) {
+  const balloon = new T.Group(),
+    tilt = new T.Group(),
+    glow = { value: 0 },
+    silk = new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.62,
+      side: T.DoubleSide,
+    });
+  silk.onBeforeCompile = (s) => {
+    s.uniforms.glow = glow;
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vUp;")
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvUp=position.y;",
+      );
+    // Daylight comes through the cloth, and so does the flame.
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying float vUp;uniform float glow;",
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*(.05+glow*vec3(1.5,.85,.4)*exp(-vUp*.13));",
+      );
+  };
+  const bag = new T.Mesh(envelope(), silk),
+    lift = 4.1;
+  bag.position.y = lift;
+  bag.castShadow = true;
+  const kit = new Kit();
+  kit.place(0, 0, 0);
+  const W = 1.55,
+    D = 1.3,
+    H = 1.06;
+  kit.box("wicker", W, 0.07, D, 0, 0.09, 0, 0xffffff);
+  for (const s of [-1, 1]) {
+    kit.box("wicker", W, H, 0.06, 0, H / 2 + 0.06, (s * D) / 2, 0xffffff);
+    kit.box("wicker", 0.06, H, D, (s * W) / 2, H / 2 + 0.06, 0, 0xffffff);
+    kit.pole(
+      "leaf",
+      0.052,
+      W + 0.1,
+      0,
+      H + 0.08,
+      (s * D) / 2,
+      0x6b3d22,
+      0,
+      PI / 2,
+    );
+    kit.pole(
+      "leaf",
+      0.052,
+      D + 0.1,
+      (s * W) / 2,
+      H + 0.08,
+      0,
+      0x6b3d22,
+      PI / 2,
+    );
+    kit.box("beam", W + 0.12, 0.08, 0.09, 0, 0.04, s * 0.42, 0x8a6a48);
+    for (const u of [-1, 1]) {
+      // Uprights to the burner frame, and lines on up to the mouth.
+      kit.pole(
+        "leaf",
+        0.028,
+        1.32,
+        (u * W) / 2.15,
+        H + 0.7,
+        (s * D) / 2.15,
+        0x5a3520,
+      );
+      const from = new T.Vector3((u * W) / 2.15, 2.4, (s * D) / 2.15),
+        to = new T.Vector3(u * 0.78, lift + 0.05, s * 0.72);
+      kit.add(
+        "metal",
+        new T.TubeGeometry(new T.LineCurve3(from, to), 1, 0.009, 5),
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0x555555,
+      );
+    }
+    kit.pole("metal", 0.022, W, 0, 2.4, (s * D) / 2.15, 0x8b8f92, 0, PI / 2);
+    kit.pole("metal", 0.022, D, (s * W) / 2.15, 2.4, 0, 0x8b8f92, PI / 2);
+    kit.pole(
+      "metal",
+      0.13,
+      0.72,
+      s * 0.56,
+      0.52,
+      0.44,
+      0xa7a9a6,
+      0,
+      0,
+      0.13,
+      16,
+    );
+  }
+  kit.pole("metal", 0.02, D * 0.95, 0, 2.4, 0, 0x8b8f92, PI / 2);
+  kit.pole("metal", 0.13, 0.3, 0, 2.52, 0, 0xb9bcbb, 0, 0, 0.16, 18);
+  tilt.add(kit.build(mats), bag);
+  balloon.add(tilt);
+  const flame = new T.Mesh(
+    new T.ConeGeometry(0.24, 2.1, 16, 6, true).translate(0, 1.05, 0),
+    new T.ShaderMaterial({
+      uniforms: { k: { value: 0 }, t: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      side: T.DoubleSide,
+      vertexShader:
+        "varying float v;uniform float t,k;void main(){v=position.y/2.1;vec3 p=position;p.xz*=1.+.25*sin(t*34.+v*9.);p.x+=.1*v*sin(t*21.+v*6.);p.y*=.55+.6*k;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}",
+      fragmentShader:
+        "varying float v;uniform float k;void main(){vec3 c=mix(vec3(.35,.55,1.6),vec3(2.2,1.1,.3),smoothstep(.05,.4,v));gl_FragColor=vec4(c*k*(1.-v)*1.3,1.);}",
+    }),
+  );
+  flame.position.y = 2.62;
+  tilt.add(flame);
+  scene.add(balloon);
+  // Three ropes to pegs, for while it waits.
+  const tether = new Kit();
+  tether.place(0, 0, 0);
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.1 + 0.4,
+      from = new T.Vector3(Math.sin(a) * 0.85, 1.05, Math.cos(a) * 0.75),
+      to = new T.Vector3(Math.sin(a) * 4.2, 0.05, Math.cos(a) * 4.2);
+    tether.add(
+      "cloth",
+      new T.TubeGeometry(new T.LineCurve3(from, to), 1, 0.014, 5),
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0xcbb98f,
+    );
+    tether.pole("beam", 0.03, 0.35, to.x, 0.1, to.z, 0x8a6a48);
+  }
+  const ropes = tether.build(mats);
+  scene.add(ropes);
+  const air = {
+    y: null,
+    x: 0,
+    z: 0,
+    heat: 0,
+    fire: 0,
+    burnt: 0,
+    sway: 0,
+  };
+  let risen = 1;
+  return {
+    air,
+    show(on) {
+      if (!on) ropes.visible = false;
+      if (balloon.visible && !on) air.y = null;
+      balloon.visible = on;
+    },
+    // How high the basket floor is, for whoever rides.
+    basket: (out) => out.set(air.x, air.y + 0.13, air.z),
+    update(t, dt, s, folded = false) {
+      // It goes away flat, and fills again when there is room.
+      risen = folded ? 0 : Math.min(1, risen + dt / 5);
+      tilt.visible = !folded;
+      bag.scale.set(
+        0.25 + 0.75 * risen,
+        Math.max(0.05, risen) ** 0.6,
+        0.25 + 0.75 * risen,
+      );
+      // The balloon flies here between word from the server.
+      const b = balloonAt(s),
+        flying = b.state === "fly" || b.state === "land";
+      if (air.word !== s.balloon) {
+        air.word = s.balloon;
+        air.now = { ...b };
+      }
+      if (flying) drifting(air.now, dt);
+      const at = balloonAt({ balloon: air.now });
+      if (air.y == null || Math.hypot(at.x - air.x, at.z - air.z) > 40)
+        Object.assign(air, { x: at.x, y: at.y, z: at.z });
+      const e = 1 - Math.exp(-dt * 5);
+      air.x += (at.x - air.x) * e;
+      air.z += (at.z - air.z) * e;
+      air.y += ((flying ? at.y : height(at.x, at.z)) - air.y) * e;
+      air.y = Math.max(air.y, height(air.x, air.z));
+      if (b.heat > air.heat + 0.05) {
+        air.fire = 1.7;
+        cue("burner", air.x, air.z, 1);
+      } else if (!flying && (air.burnt -= dt) < 0) {
+        air.burnt = 26 + Math.random() * 24;
+        air.fire = 0.9;
+        cue("burner", air.x, air.z, 0.6);
+      }
+      air.heat = b.heat;
+      air.fire = Math.max(0, air.fire - dt);
+      const k = Math.min(1, air.fire * 3) * (0.85 + 0.15 * Math.sin(t * 40));
+      flame.material.uniforms.k.value = k;
+      flame.material.uniforms.t.value = t;
+      flame.visible = k > 0.01;
+      glow.value = damp(glow.value, k * 0.55, 7, dt);
+      balloon.position.set(air.x, air.y, air.z);
+      tilt.rotation.set(
+        Math.sin(t * 0.31) * 0.012,
+        0,
+        Math.sin(t * 0.23 + 1) * 0.014,
+      );
+      if (!flying)
+        bag.rotation.set(Math.sin(t * 0.5) * 0.02, 0, Math.cos(t * 0.4) * 0.02);
+      ropes.visible = !flying;
+      ropes.position.set(air.x, air.y, air.z);
+      if (flying && (air.sway -= dt) < 0) {
+        air.sway = 5 + Math.random() * 7;
+        cue("wicker", air.x, air.z);
+      }
+      if (folded) ropes.visible = false;
+    },
+  };
+}
+// ------------------------------------------------------------ the bicycle
+function cycle(scene, mats) {
   const bike = new T.Group(),
     body = new T.Group(),
     fork = new T.Group(),
@@ -741,22 +916,6 @@ export function makeRides(scene, materials) {
   body.add(fork, crank);
   bike.add(body);
   scene.add(bike);
-  const stand = new Kit();
-  stand.place(bikeRack[0], footing(...bikeRack), bikeRack[1], bikeRack[2]);
-  for (const u of [-0.35, 0.35, 1.05])
-    stand.add(
-      "metal",
-      new T.TorusGeometry(0.32, 0.022, 8, 24, PI),
-      u,
-      0.32,
-      0.62,
-      0,
-      PI / 2,
-      0,
-      0x4d5653,
-    );
-  stand.box("metal", 1.7, 0.04, 0.04, 0.35, 0.02, 0.62, 0x4d5653);
-  scene.add(stand.build(mats));
   const ride = {
     x: rack.x,
     z: rack.z,
@@ -775,96 +934,8 @@ export function makeRides(scene, materials) {
     knees = new T.Vector3(),
     toes = new T.Vector3();
   return {
-    air,
-    cars,
-    bike: ride,
-    // How high the basket floor or the cabin floor is, for whoever rides.
-    basket: (out) => out.set(air.x, air.y + 0.13, air.z),
-    // Someone on the downhill bench of cabin `i`, or their bag beside them.
-    cabin(i, out, bag) {
-      const o = cars[i];
-      if (!o) return null;
-      o.updateMatrixWorld(true);
-      return o.localToWorld(out.set(...(bag ? cabinPlan.bag : cabinPlan.seat)));
-    },
-    // Seated passengers face up the line, into the cabin.
-    cabinYaw: cableYaw + cabinPlan.face,
-    update(t, dt, s) {
-      const paused = !s.speed;
-      // The balloon flies here between word from the server.
-      const b = balloonAt(s),
-        flying = b.state === "fly" || b.state === "land";
-      if (air.word !== s.balloon) {
-        air.word = s.balloon;
-        air.now = { ...b };
-      }
-      if (flying) drifting(air.now, dt);
-      const at = balloonAt({ balloon: air.now });
-      if (air.y == null || Math.hypot(at.x - air.x, at.z - air.z) > 40)
-        Object.assign(air, { x: at.x, y: at.y, z: at.z });
-      const e = 1 - Math.exp(-dt * 5);
-      air.x += (at.x - air.x) * e;
-      air.z += (at.z - air.z) * e;
-      air.y += ((flying ? at.y : height(at.x, at.z)) - air.y) * e;
-      air.y = Math.max(air.y, height(air.x, air.z));
-      if (b.heat > air.heat + 0.05) {
-        air.fire = 1.7;
-        cue("burner", air.x, air.z, 1);
-      } else if (!flying && (air.burnt -= dt) < 0) {
-        air.burnt = 26 + Math.random() * 24;
-        air.fire = 0.9;
-        cue("burner", air.x, air.z, 0.6);
-      }
-      air.heat = b.heat;
-      air.fire = Math.max(0, air.fire - dt);
-      const k = Math.min(1, air.fire * 3) * (0.85 + 0.15 * Math.sin(t * 40));
-      flame.material.uniforms.k.value = k;
-      flame.material.uniforms.t.value = t;
-      flame.visible = k > 0.01;
-      glow.value = damp(glow.value, k * 0.55, 7, dt);
-      balloon.position.set(air.x, air.y, air.z);
-      tilt.rotation.set(
-        Math.sin(t * 0.31) * 0.012,
-        0,
-        Math.sin(t * 0.23 + 1) * 0.014,
-      );
-      if (!flying)
-        bag.rotation.set(Math.sin(t * 0.5) * 0.02, 0, Math.cos(t * 0.4) * 0.02);
-      ropes.visible = !flying;
-      ropes.position.set(air.x, air.y, air.z);
-      if (flying && (air.sway -= dt) < 0) {
-        air.sway = 5 + Math.random() * 7;
-        cue("wicker", air.x, air.z);
-      }
-      // Cabins.
-      const now = s.lift || 0;
-      if (lifted == null || Math.abs(now - lifted) > 4) lifted = now;
-      lifted += dt;
-      lifted += (now - lifted) * (1 - Math.exp(-dt * 0.8));
-      cars.forEach((o, i) => {
-        const q = cabinAt(lifted, i),
-          moving = q.q > 9 && q.q < 87 ? 1 : 0.2;
-        o.position.set(q.x, q.y, q.z);
-        o.rotation.set(
-          Math.sin(t * 0.9 + i) * 0.012 * moving,
-          cableYaw,
-          Math.sin(t * 0.7 + i * 2) * 0.02 * moving,
-          "YXZ",
-        );
-      });
-      wheels.forEach((w, i) => (w.rotation.y += dt * 1.1 * (i ? -1 : 1)));
-      const mine =
-        s.cabin != null && s.people[50].room === "cable"
-          ? cabinAt(lifted, s.cabin)
-          : null;
-      if (mine) {
-        const past = mine.up ? mine.u > cable.over : mine.u < cable.over;
-        if (clack !== past && mine.q > 10 && mine.q < 86)
-          cue("clack", mine.x, mine.z);
-        clack = past;
-      }
-      return paused;
-    },
+    ride,
+    show: (on) => (bike.visible = on),
     // Before the rider is placed: where the bicycle is this frame.
     wheelOut(dt, s, rider, speed, angle) {
       const to = rider || s.bike || rack,

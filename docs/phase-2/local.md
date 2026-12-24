@@ -64,10 +64,14 @@ Neither option touches the separate embedded save, environment files, backups, b
 
 Every browser is its own visitor, with a name, look, wallet, album, stamps and private conversations. Visitors see each other in the 3D valley, in the People list and on the Mission Control map.
 
-- Residents, shops, weather, the clock, boats, the ferry and town events are shared. A resident talks to one visitor at a time. A boat in use cannot be taken by someone else. The horse, bicycle, balloon and Biscuit the dog are separate for each visitor, so others do not see you riding them. Visitors cannot chat with each other yet.
+- Residents, shops, weather, the clock, boats, the ferry and town events are shared. A resident talks to one visitor at a time. A boat in use cannot be taken by someone else. Biscuit the dog follows each visitor separately, and only they see him do it.
 - Residents remember each visitor separately. What one visitor says is never put in another visitor's prompt.
 - Time, season and weather can be changed only while one visitor is present. Sleeping until morning works once every visitor is in bed.
 - The first browser on this computer keeps the original visitor and everything it has collected. Other browsers start fresh with $100. A visitor who closes the page gives up their place after a minute and can return later as the same person.
+
+Visitors can write to each other from **People**, by selecting someone, or with E when standing close. A line goes to one person or to everyone. It appears above the speaker's head and in the open conversation. These lines are kept in server memory only: the last 60 of each conversation, until either person has been gone for a minute. They are never written to the database, sent to a model or shown in Mission Control. A visitor can send 8 lines in 15 seconds, up to 300 letters each, and can mute anyone. Muting lasts between visits, and the muted person is not told.
+
+Each visitor has a horse, a bicycle and a balloon of their own. Others see them while they are in use or left somewhere. A balloon cannot take off within 45 meters of another one in the air. A cable car cabin has four places.
 
 ### Settings for a published valley
 

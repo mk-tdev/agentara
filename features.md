@@ -99,6 +99,9 @@ Status: **in progress**. See [how to run it](docs/phase-2/local.md).
 - Mission Control: real faces, a live map, a web of relationships, a daily summary, transcripts, prompts and costs
 - The town rests while nobody is looking, so an open tab does not spend money overnight
 - Many visitors at once, each with a name, wallet and private conversations
+- Sixteen people to choose from when you arrive, and any time in Settings
+- Visitors talk to each other, privately or all together, and can mute someone
+- Visitors see each other on the horse, on the bicycle, in the balloon and in the cable car
 
 ### What we want
 
@@ -149,8 +152,7 @@ These exist today and can be reused or replaced.
 
 ### Ideas for many visitors
 
-- Visitors talk to each other, face to face
-- See each other on horseback, on the bicycle and in the balloon
+- Two visitors in one balloon basket
 - Residents introduce visitors who would get along
 
 ## Inbox

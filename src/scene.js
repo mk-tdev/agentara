@@ -48,6 +48,7 @@ import { makeSigns } from "./signs.js";
 import { makeQuiet } from "./quiet.js";
 import { attire } from "./clothes.js";
 import { makePack, laden } from "./pack.js";
+import { portraitOf } from "./residents.js";
 import { looks, freeze, kettle, onPorch } from "./delights.js";
 import { deepAt, hull, hulls, fend, lidAt } from "./water.js";
 import { band } from "./gatherings.js";
@@ -434,6 +435,11 @@ export async function start(world, progress) {
         Object.assign(old, { easel, reading });
         for (const [k, x, z, a] of data.boats ?? [])
           if (old.craft?.[k]) Object.assign(old.craft[k], { x, z, a });
+        Object.assign(old, { bench: data.bench });
+        data.gear?.forEach((g, k) => {
+          const p = old.people[folk.length + k];
+          if (p?.guest) p.gear = p.room === "away" ? null : g;
+        });
         Object.assign(old.people[visitorId], { trip, path });
       } else {
         const p = old?.people[visitorId];
@@ -450,14 +456,42 @@ export async function start(world, progress) {
   });
   // Other visitors come after everybody who belongs to the valley. Each has a
   // figure made for them when they arrive.
-  const bodies = [];
+  const bodies = [],
+    kits = [],
+    herd = [];
+  // Whatever another visitor rides, or has left standing somewhere.
+  function lend(i, p, m, dt, t) {
+    const gear = roomKey || !p || p.room === "away" ? null : p.gear;
+    if (gear?.horse) herd[i] ??= makeHorse(scene, materials);
+    herd[i]?.show(!!gear?.horse);
+    const kit = rides.lend(i, gear, t, dt, world.state),
+      at = { x: m.x, z: m.z, a: p?.angle };
+    if (gear?.horse)
+      herd[i].update(dt, t, gear, gear.riding && !p.room && at, m.speed);
+    if (gear?.bike)
+      kit.cycle.wheelOut(
+        dt,
+        gear,
+        gear.biking && !p.room && at,
+        m.speed,
+        p.angle,
+      );
+    return kit;
+  }
+  // What somebody just said, above their head for as long as it takes to read.
+  world.hear = (i, text) => {
+    const m = marks[i];
+    if (!m) return;
+    m.said = text;
+    m.until = performance.now() + Math.min(12000, 3500 + text.length * 70);
+  };
   function welcome(data) {
     for (let i = folk.length; i < data.people.length; i++) {
       const p = data.people[i];
       if (!p.guest || p.room === "away") continue;
       smooth[i] ??= { x: 0, z: 0, y: 0, fresh: true, speed: 0 };
       marks[i] ??= { el: el("name", p.name), on: false };
-      if (marks[i].el.textContent !== p.name) marks[i].el.textContent = p.name;
+      marks[i].name = p.name;
       if (bodies[i] === p.look) continue;
       const look = (bodies[i] = p.look);
       makePerson(visitorId, looks[look]).then(async (next) => {
@@ -470,7 +504,7 @@ export async function start(world, progress) {
         smooth[i].fresh = true;
         people[i] = next;
         scene.add(next.root);
-        world.avatars[i] = (await faces([look]))[0];
+        world.avatars[i] = portraitOf(look);
         world.changed?.();
       });
     }
@@ -699,7 +733,8 @@ export async function start(world, progress) {
     let best = null,
       near = 1e9;
     people.forEach((p, i) => {
-      if (!folk[i] || !p.root.visible || !marks[i].on) return;
+      if (!(folk[i] || world.state?.people[i]?.guest)) return;
+      if (!p.root.visible || !marks[i].on) return;
       const { sx, sy, size } = marks[i];
       const dx = Math.abs(x - sx),
         dy = y - sy;
@@ -1349,27 +1384,9 @@ export async function start(world, progress) {
     old.root.parent?.remove(old.root);
     people[visitorId] = next;
     scene.add(next.root);
-    world.avatars[visitorId] = (await faces([k]))[0];
+    world.avatars[visitorId] = portraitOf(k);
     world.changed?.();
   }
-  // Portraits of everyone you could be, taken once they are asked for.
-  const sitting = new Map();
-  async function faces(list) {
-    const out = [];
-    for (const k of list) {
-      if (!sitting.has(k))
-        sitting.set(
-          k,
-          makePerson(visitorId, looks[k]).then(async (p) => {
-            await settled();
-            return portraits(renderer, [p], sky.state.env)[0];
-          }),
-        );
-      out.push(await sitting.get(k));
-    }
-    return out;
-  }
-  world.faces = () => faces(looks.map((_, k) => k));
   const shift = new T.Vector2(),
     lately = { inside: false, room: null, seated: false, leg: null };
   function frame(now) {
@@ -1468,13 +1485,16 @@ export async function start(world, progress) {
         m = smooth[i],
         other = !!p?.guest;
       if (!p) {
+        if (i >= folk.length) lend(i, null, m, dt, t);
         q.root.visible = marks[i].on = false;
         return;
       }
       const show =
         (i !== visitorId || s.inside) &&
         !["inn", "away"].includes(p.room) &&
-        !(other && ["balloon", "cable"].includes(p.room)) &&
+        // Until there is word of what is carrying them, they are not in the air.
+        !(other && p.room === "balloon" && !p.gear?.balloon) &&
+        !(other && p.room === "cable" && p.gear?.cabin == null) &&
         indoors(p) === roomKey;
       const afloat = p.room === "ferry";
       // Stepping between deck and pier happens in place.
@@ -1527,12 +1547,16 @@ export async function start(world, progress) {
       m.z += (tz - m.z) * ease;
       const v = dt > 0 ? Math.hypot(m.x - px, m.z - pz) / dt : 0;
       m.speed = damp(m.speed, p.moving || v > 0.35 ? v : 0, 9, dt);
+      if (i >= folk.length) kits[i] = lend(i, p, m, dt, t);
       const visitor = i === visitorId,
-        cycles = visitor && s.biking && !p.room,
-        mounted = visitor && s.riding && !p.room,
+        carrier = visitor ? s : (other && p.gear) || {},
+        steed = visitor ? horse : herd[i],
+        wheels_ = visitor ? rides : kits[i]?.cycle,
+        cycles = carrier.biking && !p.room && !!wheels_,
+        mounted = carrier.riding && !p.room && !!steed?.here,
         rides_ = mounted || cycles,
-        flies = visitor && p.room === "balloon",
-        hangs = visitor && p.room === "cable" && s.cabin != null;
+        flies = p.room === "balloon" && (visitor || !!kits[i]?.flight),
+        hangs = p.room === "cable" && carrier.cabin != null;
       if (visitor && !roomKey)
         horse.update(
           dt,
@@ -1646,19 +1670,20 @@ export async function start(world, progress) {
         q.root.rotation.y = hull.a + (guest ? 0 : around);
       }
       let saddle = null;
-      if (mounted) saddle = horse.carry(q);
-      if (cycles) saddle = rides.carry(q);
+      if (mounted) saddle = steed.carry(q);
+      if (cycles) saddle = wheels_.carry(q);
       if (flies) {
         // Leaning on the rim, looking wherever you look.
-        rides.basket(q.root.position);
-        const a = chase.yaw + PI;
+        (visitor ? rides : kits[i].flight).basket(q.root.position);
+        const a = visitor ? chase.yaw + PI : p.angle;
         q.root.position.x += Math.sin(a) * 0.3 + 0.12;
         q.root.position.z += Math.cos(a) * 0.22;
         q.root.rotation.y += turn(q.root.rotation.y, a) * 0.12;
       }
       if (hangs) {
-        rides.cabin(s.cabin, q.root.position);
-        q.root.rotation.y = rides.cabinYaw;
+        const place = carrier.bench || 0;
+        rides.cabin(carrier.cabin, q.root.position, false, place);
+        q.root.rotation.y = rides.cabinYaw + (place % 2 ? PI : 0);
       }
       const d = camera.position.distanceTo(q.root.position);
       const others =
@@ -1686,7 +1711,8 @@ export async function start(world, progress) {
           hangs ||
           p.pose === "sled" ||
           (!!at && p.pose !== "run"),
-        talking: s.chat === i && world.speaking,
+        talking:
+          (s.chat === i && world.speaking) || (other && marks[i].until > now),
         listening:
           (s.chat === i && !world.speaking) ||
           (i === visitorId && s.chat != null),
@@ -1864,8 +1890,8 @@ export async function start(world, progress) {
         if (hangs)
           pack.rest(
             q,
-            rides.cabin(s.cabin, vec, true),
-            rides.cabinYaw,
+            rides.cabin(s.cabin, vec, true, s.bench || 0),
+            rides.cabinYaw + (s.bench % 2 ? PI : 0),
             !s.tent,
           );
         else if (laden(mine))
@@ -2475,7 +2501,14 @@ export async function start(world, progress) {
       m.sx = ((vec.x + 1) * W) / 2;
       m.sy = ((1 - vec.y) * H) / 2;
       m.size = (H / (m.d * tan)) * (tall / 2);
+      const saying = m.until > performance.now() && m.d < 45,
+        label = saying ? m.name + ": " + m.said : m.name;
+      if (label && m.el.textContent !== label) {
+        m.el.textContent = label;
+        m.el.classList.toggle("says", saying);
+      }
       const wanted =
+        saying ||
         chosen === i ||
         hover === i ||
         world.labels ||
@@ -2494,7 +2527,10 @@ export async function start(world, progress) {
       vec.copy(q.root.position);
       vec.y += tall + 0.14;
       vec.project(camera);
-      const x = ((vec.x + 1) * W) / 2;
+      // Words keep clear of the edges of a narrow screen.
+      const x = saying
+        ? clamp(((vec.x + 1) * W) / 2, 138, W - 138)
+        : ((vec.x + 1) * W) / 2;
       let y = ((1 - vec.y) * H) / 2;
       for (let k = 0; k < 4; k++)
         if (used.some(([u, w]) => Math.abs(x - u) < 66 && Math.abs(y - w) < 23))

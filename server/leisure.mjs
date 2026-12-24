@@ -55,6 +55,7 @@ import {
   balloonAt,
   bellNear,
   bikeNear,
+  clearance,
   byBalloon,
   cabinAt,
   cabinHere,
@@ -248,6 +249,12 @@ export function leisure(s, stop, log, shared = true) {
       })
       .sort((a, b) => a.d - b.d)[0];
   }
+  const others = () => (s.guests ?? []).filter((v) => v.me !== me);
+  const balloonsNear = (at) =>
+    others().some(({ s: v }) => {
+      const b = v.inside && v.balloon && balloonAt(v);
+      return b && b.state !== "rest" && distance([b.x, b.z], at) < clearance;
+    });
   const actions = {
     look({ avatar }) {
       const k = looks.findIndex((l) => l.avatar === avatar);
@@ -279,6 +286,9 @@ export function leisure(s, stop, log, shared = true) {
     balloon() {
       if (!byBalloon(s, me) || me.at || !flyable(s.time, s.sky)) return;
       const { x, z, d } = balloonAt(s);
+      // Two envelopes need a good deal of room between them.
+      if (balloonsNear([x, z]))
+        return "Another visitor's balloon is close by. Give it a minute to drift clear.";
       step("balloon", [x, z]);
       s.balloon = {
         d: d > driftLength - 6 ? 0 : d,
@@ -310,6 +320,11 @@ export function leisure(s, stop, log, shared = true) {
       step("cable", [x, z]);
       me.pose = "sit";
       s.cabin = c.cabin;
+      // Whoever is in there already keeps their place on the bench.
+      const taken = others()
+        .filter((v) => v.me.room === "cable" && v.s.cabin === c.cabin)
+        .map((v) => v.s.bench || 0);
+      s.bench = [0, 1, 2, 3].find((n) => !taken.includes(n)) ?? 0;
     },
     camp() {
       const at = tentSpot(s, me);
@@ -751,7 +766,7 @@ export function leisure(s, stop, log, shared = true) {
         ].includes(data.action)
       )
         park();
-      actions[data.action]?.(data);
+      return actions[data.action]?.(data);
     },
     dismount,
     park,

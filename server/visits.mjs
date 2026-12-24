@@ -2,10 +2,12 @@
 // its visitor stays in the valley while at least one of its pages is open.
 import { createHash, randomBytes } from "node:crypto";
 import { folk, visitorId } from "../src/map.js";
-import { looks } from "../src/delights.js";
+import { looks, stable } from "../src/delights.js";
+import { grounded, rack } from "../src/wonders.js";
 import { spawn } from "./simulation.mjs";
 import { resetMotion } from "./movement.mjs";
 import { guestView, guestName, newsFor, personal } from "./guests.mjs";
+import { voices } from "./voices.mjs";
 
 const pattern = /(?:^|;\s*)visit=([a-f0-9]{48})(?:;|$)/;
 export const tokenOf = (req) => pattern.exec(req.headers.cookie ?? "")?.[1];
@@ -49,7 +51,7 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
       if (row.id === 0) {
         claimed = true;
         if (row.name) s.called = row.name;
-        g = Object.assign(first, { key });
+        g = Object.assign(first, { key, since: Date.now() });
       } else {
         const guest = {
           id: row.id,
@@ -79,6 +81,7 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
           guest,
           player: sim.attend(v),
           pages: 0,
+          since: Date.now(),
         };
         // A wallet made since the last count of the money.
         if (s.purses && s.purses[row.id] == null)
@@ -106,6 +109,7 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
     for (const [key, g] of here) {
       if (g.pages || Date.now() - (g.left ?? 0) < after) continue;
       here.delete(key);
+      talk.forget(g.id);
       if (g.guest) sim.depart(g.player);
       await keep(g);
     }
@@ -117,10 +121,27 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
   }
   const online = () => [...here.values()].filter((g) => g.pages > 0);
   const present = () => online().filter((g) => g.v.inside);
+  const talk = voices(online);
 
   // ---------------------------------------------------------- what they see
   const busy = (i) => sim.engaged(i);
-  const figure = (g, i) => {
+  // What somebody is riding, and where they left it. Whatever still stands at
+  // its usual place is not worth drawing twice.
+  const strayed = (o, home) => Math.hypot(o.x - home.x, o.z - home.z) > 1.2;
+  const spot = ({ x, z, a }) => ({ x: round(x), z: round(z), a: round(a) });
+  const gear = ({ v }) => {
+    const b = v.balloon ?? grounded;
+    return {
+      riding: v.riding || undefined,
+      horse: v.riding || strayed(v.horse, stable) ? spot(v.horse) : undefined,
+      biking: v.biking || undefined,
+      bike: v.biking || strayed(v.bike, rack) ? spot(v.bike) : undefined,
+      balloon: b.state !== "rest" || b.at || b.d ? b : undefined,
+      cabin: v.cabin ?? undefined,
+      bench: v.bench || undefined,
+    };
+  };
+  const figure = (g) => {
     const p = g.player.me;
     return {
       pos: r3(p.pos),
@@ -134,6 +155,8 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
       craft: p.room === "lake" ? p.craft : undefined,
       status: "Visiting",
       guest: true,
+      id: g.id,
+      gear: gear(g),
       name: guestName(g.v),
       look: looks[g.v.look] ? g.v.look : 0,
       outfit: g.v.outfit ?? undefined,
@@ -212,6 +235,14 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
         race: v.race ? { ...s.race, me: v.race.me } : null,
         you: { id: g.id, name: v.guest ? v.guest.name : s.called },
         visitors,
+        others: online()
+          .filter((q) => q !== g)
+          .map((q) => ({
+            id: q.id,
+            name: guestName(q.v),
+            look: looks[q.v.look] ? q.v.look : 0,
+            inside: !!q.v.inside,
+          })),
         together: present().some((q) => q !== g),
         known: Object.fromEntries(
           s.people.flatMap((p, i) =>
@@ -248,9 +279,12 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
         round(me.pos[1]),
         round(me.angle),
       ]);
-    const shared = JSON.stringify({ time: s.time, lift: s.lift, boats }).slice(
-      1,
-    );
+    const shared = JSON.stringify({
+      time: s.time,
+      lift: s.lift,
+      boats,
+      gear: Array.from(others, (g) => (g ? gear(g) : null)),
+    }).slice(1);
     return (g) => {
       const v = g.v,
         me = g.player.me,
@@ -277,6 +311,7 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
         "bike",
         "balloon",
         "cabin",
+        "bench",
         "easel",
         "reading",
         "passenger",
@@ -314,6 +349,7 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
     frames,
     steps,
     roster,
+    talk,
     pages,
     capacity,
     first,

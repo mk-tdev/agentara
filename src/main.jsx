@@ -99,6 +99,7 @@ import {
   onPorch,
   shapes,
   snowSpot,
+  looks,
 } from "./delights.js";
 import { seatNear } from "./seats.js";
 import { boatNear, landfall, fleet, wade, plunge, deepAt } from "./water.js";
@@ -107,6 +108,15 @@ import { books } from "./library.js";
 import { height } from "./terrain.js";
 import { sound, setSound, wake, cue } from "./sound.js";
 import { start } from "./scene.js";
+import {
+  Company,
+  Knock,
+  Looks,
+  near as beside,
+  receive,
+  Talk,
+  unread,
+} from "./Visitors.jsx";
 import { Trails, isCheckpoint } from "./Trails.jsx";
 import { elevation } from "./hikes.js";
 import { alongside, ferryAt, nextBoat, boats, toWorld } from "./crossing.js";
@@ -445,6 +455,8 @@ function Chat({ i, close, ai, settings, adrift }) {
 function NameField({ s, first, done }) {
   const [name, edit] = useState(s.you?.name ?? ""),
     [error, say] = useState("");
+  // The figure changes at once, so you can see who you are becoming.
+  const [chosen, choose] = useState(s.look || 0);
   async function save(e) {
     e.preventDefault();
     if (first && !name.trim()) return skip();
@@ -463,13 +475,24 @@ function NameField({ s, first, done }) {
   }
   return (
     <form className="call-me" onSubmit={save}>
+      {first && (
+        <fieldset>
+          <legend>Choose who to be</legend>
+          <Looks
+            look={chosen}
+            pick={(avatar) => {
+              choose(looks.findIndex((l) => l.avatar === avatar));
+              action("look", { avatar });
+            }}
+          />
+        </fieldset>
+      )}
       <label className="field">
         What should people call you?
         <input
           value={name}
           maxLength="24"
           autoComplete="given-name"
-          autoFocus={first}
           onChange={(e) => edit(e.target.value)}
         />
       </label>
@@ -890,6 +913,7 @@ function App() {
     [asking, ask] = useState(false),
     [mapOpen, showMap] = useState(innerWidth > 760);
   world.ask = ask;
+  const [knock, knocked] = useState(null);
   // `trail` is the stack of open cards, so Back always means something.
   const top = trail.at(-1) ?? null,
     panel = typeof top === "string" && !places[top] ? top : null,
@@ -907,6 +931,16 @@ function App() {
       );
     });
     stream.addEventListener("rebirth", () => window.location.reload());
+    let hush;
+    stream.addEventListener("lines", (e) => {
+      const line = receive(world, JSON.parse(e.data));
+      if (line) {
+        knocked(line);
+        clearTimeout(hush);
+        hush = setTimeout(() => knocked(null), 9000);
+      }
+      refresh();
+    });
     stream.onmessage = (e) => {
       const chat = world.state?.chat,
         near = world.state?.walkingTo,
@@ -1105,9 +1139,8 @@ function App() {
     );
   // Alone, time is yours to set. In company it belongs to everyone.
   const company = s.published || s.together,
-    guests = s.people.flatMap((p, i) =>
-      p.guest && p.room !== "away" ? [i] : [],
-    );
+    // The visitor whose conversation is open, or everyone.
+    talking = top?.talk ?? null;
   const inside = s.inside,
     chat = s.chat,
     vis = s.people[visitorId],
@@ -1121,6 +1154,8 @@ function App() {
       (a, b) =>
         distance(s.people[a].pos, vis.pos) - distance(s.people[b].pos, vis.pos),
     )[0];
+  // Another visitor close enough to talk to.
+  const fellow = inside ? beside(s, (p) => nearPerson(vis, p)) : null;
   const vendor = ["coffee", ...Object.keys(products)].find(
     (k) => vis.room === k && counter(vis, k),
   );
@@ -1643,6 +1678,11 @@ function App() {
     else if (seat) pastime("sit");
   };
   const close = () => go([]);
+  const converse = (id) => {
+    knocked(null);
+    if (chat != null) end();
+    go([{ talk: id }]);
+  };
   const open = (name) => {
     search("");
     go(panel === name && trail.length === 1 ? [] : [name]);
@@ -1746,14 +1786,16 @@ function App() {
   };
   world.selected = chat ?? s.walkingTo ?? s.companion ?? id;
   world.unfollow = refresh;
-  world.blank = () => trail.length && close();
+  world.blank = () => trail.length && talking == null && close();
   world.centerVisitor = () => {
     if (world.follow !== visitorId) world.focus(visitorId);
-    if (trail.length) close();
+    // Talking with another visitor, you can walk and ride as you go.
+    if (trail.length && talking == null) close();
   };
   world.interact = () => {
     if (chat != null) return;
     if (nearest != null) talk(nearest);
+    else if (fellow != null) converse(s.people[fellow].id);
     else if (vendor) world.open(vendor);
   };
   world.dismiss = () => {
@@ -1774,12 +1816,13 @@ function App() {
   };
   world.pick = (i) => {
     if (chat != null || lens) return;
+    if (s.people[i].guest) return converse(s.people[i].id);
     if (inside && nearPerson(vis, s.people[i], 4)) talk(i);
     else world.open(i);
   };
   world.ground = (pos, outside = false) => {
     if (chat != null || lens) return;
-    if (trail.length) return close();
+    if (trail.length && talking == null) return close();
     if (adrift) return;
     world.focus(visitorId);
     action("walk", { pos, outside });
@@ -1891,6 +1934,11 @@ function App() {
             >
               <I size={17} />
               <span>{name}</span>
+              {name === "People" && unread(s) > 0 && (
+                <em className="count" aria-label={unread(s) + " unread"}>
+                  {unread(s)}
+                </em>
+              )}
             </button>
           ))}
         </nav>
@@ -1905,7 +1953,7 @@ function App() {
           <p className="quiet">
             Residents use your name and remember it. Other visitors can see it.
             What you say to residents is saved, and whoever runs this valley can
-            read it.
+            read it. What visitors write to each other is not saved.
           </p>
           <NameField
             s={s}
@@ -1961,6 +2009,28 @@ function App() {
           near={inside && vis.room === spot && counter(vis, spot)}
         />
       )}
+      {chat == null && talking != null && (
+        <Talk
+          key={talking}
+          s={s}
+          id={talking}
+          post={post}
+          notify={notify}
+          close={close}
+          find={(i) => {
+            close();
+            world.focus(i);
+            refresh();
+          }}
+        />
+      )}
+      {knock && talking !== knock.thread && (
+        <Knock
+          line={knock}
+          open={() => converse(knock.thread)}
+          shut={() => knocked(null)}
+        />
+      )}
       {panel && (chat == null || panel === "Settings") && (
         <section className="panel side" aria-label={panel}>
           <header>
@@ -1989,9 +2059,6 @@ function App() {
                       .toLowerCase()
                       .includes(q),
                   );
-                const others = guests.filter((i) =>
-                  s.people[i].name.toLowerCase().includes(q),
-                );
                 const tourists = list.filter((i) => folk[i].tourist),
                   here = tourists.filter((i) => s.people[i].room !== "away"),
                   gone = tourists.filter((i) => s.people[i].room === "away");
@@ -2009,36 +2076,15 @@ function App() {
                       ))}
                     </React.Fragment>
                   );
-                return list.length || others.length ? (
+                return list.length ||
+                  s.others?.some((o) => o.name.toLowerCase().includes(q)) ? (
                   <>
-                    {others.length > 0 && (
-                      <>
-                        <h3>Other visitors</h3>
-                        {others.map((i) => (
-                          <button
-                            className="row"
-                            key={i}
-                            onClick={() => {
-                              close();
-                              world.focus(i);
-                              refresh();
-                            }}
-                          >
-                            <Face i={i} />
-                            <span>
-                              <b>{s.people[i].name}</b>
-                              <small>
-                                {s.people[i].room === "lake"
-                                  ? "Out on the lake"
-                                  : places[s.people[i].room]
-                                    ? "At " + place(s.people[i].room)
-                                    : "Out and about"}
-                              </small>
-                            </span>
-                          </button>
-                        ))}
-                      </>
-                    )}
+                    <Company
+                      s={s}
+                      q={q}
+                      open={converse}
+                      change={() => open("Settings")}
+                    />
                     {group("Visiting now", here)}
                     {group(
                       "Residents",
@@ -2103,7 +2149,7 @@ function App() {
             )}
             {panel === "Settings" && (
               <>
-                <Mirror s={s} world={world} act={action} />
+                <Mirror s={s} act={action} />
                 <NameField s={s} />
                 <h3>View</h3>
                 {[
@@ -2411,9 +2457,19 @@ function App() {
                     <kbd>E</kbd> Talk to {first(nearest)}
                   </button>
                 )}
+                {fellow != null && talking == null && (
+                  <button
+                    className="way"
+                    onClick={() => converse(s.people[fellow].id)}
+                  >
+                    <kbd hidden={nearest != null}>E</kbd> Talk to{" "}
+                    {s.people[fellow].name}
+                  </button>
+                )}
                 {vendor && !spot && (
                   <button onClick={() => world.open(vendor)}>
-                    <kbd hidden={nearest != null}>E</kbd> See what’s for sale
+                    <kbd hidden={nearest != null || fellow != null}>E</kbd> See
+                    what’s for sale
                   </button>
                 )}
                 {riding && (
@@ -2525,6 +2581,7 @@ function App() {
                   !station &&
                   !basket &&
                   nearest == null &&
+                  fellow == null &&
                   !vendor &&
                   !trail.length && (
                     <span>

@@ -105,6 +105,7 @@ export function makeHorse(scene, materials) {
       0xb9b9b4,
     );
   }
+  let shown = true;
   const reins = new T.Line(
     new T.BufferGeometry().setAttribute(
       "position",
@@ -118,11 +119,22 @@ export function makeHorse(scene, materials) {
     beast = o;
     saddle = tack.build(materials);
     o.root.add(saddle);
+    o.root.visible = shown;
     scene.add(o.root);
   });
   return {
     ready,
     state: me,
+    show(on) {
+      if (on === shown) return;
+      shown = on;
+      me.y = null;
+      reins.visible = on;
+      if (beast) beast.root.visible = on;
+    },
+    get here() {
+      return !!beast;
+    },
     // Before the rider is placed: where the horse is this frame.
     update(dt, t, s, rider, speed) {
       if (!beast || !s.horse) return;

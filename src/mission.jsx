@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { profiles, spots, first, money } from "./map.js";
+import { portraitOf } from "./residents.js";
 import { providers, routeFor, pilot } from "./pilot.js";
 import { Network, Today, Head, faceOf } from "./mission-life.jsx";
 import { awake, onRest } from "./rest.js";
@@ -228,8 +229,19 @@ function Atlas({ i, data, pick }) {
             return (
               <g key={"g" + g.id} transform={"translate(" + x + " " + y + ")"}>
                 <title>{g.name + " · visitor"}</title>
-                <circle r="9" fill="#ffc917" stroke="#142630" strokeWidth="2" />
-                <text y="24" textAnchor="middle" fontWeight="700">
+                <clipPath id={"v" + g.id}>
+                  <circle r="14" />
+                </clipPath>
+                <image
+                  href={portraitOf(g.look)}
+                  x="-14"
+                  y="-14"
+                  width="28"
+                  height="28"
+                  clipPath={"url(#v" + g.id + ")"}
+                />
+                <circle r="14" fill="none" stroke="#ffc917" strokeWidth="3" />
+                <text y="30" textAnchor="middle" fontWeight="700">
                   {g.name}
                 </text>
               </g>

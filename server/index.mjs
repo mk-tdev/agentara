@@ -155,6 +155,14 @@ function broadcast() {
       }),
     );
 }
+// Words go out as they are said, to every page the listener has open.
+function tell(list, lines, all = false) {
+  for (const { res, g } of clients)
+    if (list.includes(g))
+      res.write(
+        "event: lines\ndata: " + JSON.stringify({ lines, all }) + "\n\n",
+      );
+}
 const motion = () => push(guests.steps());
 async function reset(data) {
   const next = await resetWorld(db, store, social, data);
@@ -310,6 +318,20 @@ const server = http.createServer(async (req, res) => {
           if (c.token === token && c.tab === data.tab)
             c.active = data.active === true;
         if (data.active) broadcast();
+        return send({});
+      }
+      if (path === "/say") {
+        const said = guests.talk.say(g, data.to, message);
+        if (said.error) return send({ error: said.error }, 400);
+        tell(said.to, [said.line]);
+        return send({});
+      }
+      if (path === "/mute") {
+        if (!guests.talk.mute(g, data.id, data.on === true))
+          return send({}, 400);
+        tell([g], guests.talk.heard(g), true);
+        await save();
+        broadcast();
         return send({});
       }
       if (path === "/name") {
@@ -472,6 +494,7 @@ const server = http.createServer(async (req, res) => {
       clients.add(client);
       g.pages++;
       broadcast();
+      tell([g], guests.talk.heard(g), true);
       const from = guests;
       res.on("close", () => {
         clients.delete(client);

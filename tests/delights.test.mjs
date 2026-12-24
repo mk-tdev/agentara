@@ -1,4 +1,5 @@
 import test from "node:test";
+import { portraitOf } from "../src/residents.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import {
@@ -287,14 +288,23 @@ test("chairs come out for the concert only", () => {
 test("the wreck lies where a swimmer can look down on it", () => {
   assert.ok(swimmable(wreck) && deepAt(wreck) > 2.5 && deepAt(wreck) < 6);
 });
-test("characters to choose from are nobody's double", () => {
-  for (const { avatar } of looks) {
-    assert.ok(existsSync(`assets/people/${avatar}.glb`), avatar);
+test("characters to choose from are no resident's double", () => {
+  assert.equal(new Set(looks.map((l) => l.avatar)).size, looks.length);
+  for (const g of ["man", "woman"])
+    assert.equal(looks.filter((l) => l.gender === g).length, 8);
+  looks.forEach(({ avatar }, k) => {
     assert.ok(
-      folkList.every((p) => p.avatar !== avatar),
+      existsSync(`assets/people/${avatar.replace(/_b$/, "")}.glb`),
       avatar,
     );
-  }
+    assert.ok(existsSync(`assets/people/${avatar}_body.webp`), avatar);
+    assert.ok(existsSync("." + portraitOf(k)), avatar);
+    // Ferry passengers come and go, and may share a face with a visitor.
+    assert.ok(
+      folkList.every((p) => p.tourist || p.avatar !== avatar),
+      avatar,
+    );
+  });
   const { s, act } = town();
   act("look", { avatar: looks[3].avatar });
   assert.equal(s.look, 3);

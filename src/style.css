@@ -1252,6 +1252,124 @@ body:has(.reader, .finder.stars) .toast {
   top: 72px;
 }
 
+/* Talking with other visitors */
+.self {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0 12px;
+}
+.self span {
+  flex: 1;
+  min-width: 0;
+}
+.self b,
+.self small {
+  display: block;
+  line-height: 1.3;
+}
+.face.many {
+  display: grid;
+  place-items: center;
+  background: var(--lake);
+  color: #fff;
+}
+.count,
+.row .count {
+  flex: none;
+  min-width: 20px;
+  padding: 3px 6px 1px;
+  border-radius: 10px;
+  background: #b4331f;
+  color: #fff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.among .by {
+  margin: 4px 0 -5px;
+  color: var(--muted);
+}
+.name.says {
+  max-width: 260px;
+  width: max-content;
+  padding: 8px 11px 6px;
+  border-radius: 6px;
+  line-height: 1.3;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  z-index: 1;
+}
+.knock {
+  position: fixed;
+  z-index: 4;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  width: min(400px, calc(100vw - 28px));
+  background: var(--paper);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px #14263038;
+}
+.knock button {
+  background: none;
+}
+.knock button:first-child {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 4px 9px 15px;
+  text-align: left;
+  font-weight: 500;
+}
+.knock b,
+.knock span {
+  display: block;
+  line-height: 1.35;
+}
+.knock span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.call-me input {
+  height: 42px;
+  padding: 3px 12px 0;
+  border: 1px solid #a9b8bb;
+  border-radius: 4px;
+  background: #fff;
+}
+/* An open card moves the camera's buttons in, so step over them. */
+@media (min-width: 761px) and (max-width: 1700px) {
+  body:has(.side) .prompt {
+    bottom: 76px;
+  }
+}
+.call-me fieldset {
+  border: 0;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.call-me legend {
+  padding: 0;
+  font-weight: 650;
+}
+.welcome .looks {
+  grid-template-columns: repeat(8, 1fr);
+  gap: 7px;
+}
+@media (max-width: 560px) {
+  .welcome .looks {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
 /* Other visitors, and a valley at rest */
 .visitors {
   background: none;
@@ -1264,7 +1382,9 @@ body:has(.reader, .finder.stars) .toast {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(380px, calc(100vw - 28px));
+  width: min(600px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
   padding: 22px 24px;
   z-index: 5;
 }

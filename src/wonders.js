@@ -62,6 +62,8 @@ export function roofOf([x, z]) {
 }
 const tallest = 15;
 export const cruise = (pos, heat) => roofOf(pos) + tallest + 6 + heat * 80;
+// Meters between one visitor's balloon and the next.
+export const clearance = 45;
 export const grounded = { d: 0, y: 0, heat: 0, state: "rest" };
 // Open ground with room for the envelope to settle.
 export function landable([x, z]) {
