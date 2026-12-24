@@ -87,10 +87,12 @@ import {
 } from "../src/almanac.js";
 import { sightKeys } from "../src/sights.js";
 import { vacant, resetMotion } from "./movement.mjs";
+import { befriend, you } from "./guests.mjs";
+import { crewed } from "../src/crowd.js";
 
 export const toasted = (t) =>
   t < 7 ? "pale" : t < 14 ? "golden" : t < 20 ? "dark" : "burnt";
-export function leisure(s, stop, log) {
+export function leisure(s, stop, log, shared = true) {
   const me = s.people[visitorId];
   s.fishing = null;
   s.toast = null;
@@ -125,7 +127,7 @@ export function leisure(s, stop, log) {
     Object.assign(me, { room: null, pos: spots.beach.slice(0, 2), pose: null });
   if (s.passenger != null && me.room !== "lake") ashoreAgain(me.pos);
   if (s.craft?.length !== fleet.length) s.craft = craft();
-  if (me.room === "lake" && !s.craft[me.craft]) {
+  if (me.room === "lake" && (!s.craft[me.craft] || crewed(s, me.craft))) {
     me.room = null;
     me.pos = ashore.slice();
   }
@@ -240,7 +242,9 @@ export function leisure(s, stop, log) {
     return s.craft
       .map((c, i) => ({ c, i, d: distance([c.x, c.z], me.pos) }))
       .filter(({ c, i }) => {
-        return fleet[i].kind === "rowboat" && landfall([c.x, c.z]);
+        return (
+          fleet[i].kind === "rowboat" && landfall([c.x, c.z]) && !crewed(s, i)
+        );
       })
       .sort((a, b) => a.d - b.d)[0];
   }
@@ -552,8 +556,8 @@ export function leisure(s, stop, log) {
       step(null, spot);
       if (friend == null) return;
       ashoreAgain(from);
-      log(s, friend, "Went out on the lake with you");
-      s.people[friend].links[visitorId]++;
+      log(s, friend, "Went out on the lake with " + you(s));
+      befriend(s, friend);
     },
     board() {
       if (me.room || !alongside(ferryAt(s.time), me.pos)) return;
@@ -783,7 +787,7 @@ export function leisure(s, stop, log) {
       Object.assign(p, {
         room: "lake",
         pos: me.pos,
-        status: "Out in the rowboat with you",
+        status: "Out in the rowboat with " + you(s),
       });
       s.passenger = i;
       return true;
@@ -812,7 +816,7 @@ export function leisure(s, stop, log) {
         s.warm = Math.min(1, s.warm + (dt / 30) * (me.at ? 1.6 : 1));
       else s.warm = Math.max(0, s.warm - dt / 120);
       // The cabins go round all day, whether anyone is in them or not.
-      s.lift = (s.lift + dt) % 1e6;
+      if (shared) s.lift = (s.lift + dt) % 1e6;
       if (me.room === "cable") {
         const c = cabinAt(s.lift, s.cabin ?? 0);
         me.pos = [c.x, c.z];
@@ -982,12 +986,15 @@ export function leisure(s, stop, log) {
           else putAway();
         }
       }
+      if (!shared) return;
       s.craft.forEach((c, i) => {
         const { x, z, a } = fleet[i];
         if (
           c.idle != null &&
           s.time - c.idle > 45 &&
-          distance(me.pos, [c.x, c.z]) > 45
+          (s.guests ?? [{ me }]).every(
+            (g) => distance(g.me.pos, [c.x, c.z]) > 45,
+          )
         )
           Object.assign(c, { x, z, a, idle: null });
       });

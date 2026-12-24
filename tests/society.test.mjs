@@ -9,6 +9,7 @@ import { fresh, simulation } from "../server/simulation.mjs";
 import { spots, profiles } from "../src/map.js";
 import { routeFor } from "../src/pilot.js";
 import { postgres } from "../server/postgres.mjs";
+import { screening, cleared } from "./helpers.mjs";
 
 const testing = process.env.PHASE2_TEST_DATABASE_URL;
 const connect = () => (testing ? postgres(testing) : new PGlite());
@@ -57,7 +58,7 @@ test("nearby speech, real arrivals, private recall, routes and restart", async (
   a.step();
   assert.equal(plan.status, "confirmed");
   assert.equal(a.overview().people[28].memory.length, 0);
-  assert.equal(a.overview().people[coach].links[student], undefined);
+  assert.equal(a.overview().people[coach].links[student], 25);
   s.time = plan.at;
   s.people[student].room = "school";
   a.step();
@@ -70,8 +71,8 @@ test("nearby speech, real arrivals, private recall, routes and restart", async (
   s.time++;
   a.step();
   assert.equal(plan.status, "completed");
-  assert.equal(a.overview().people[coach].links[student], 2);
-  assert.equal(a.overview().people[student].links[coach], 1);
+  assert.equal(a.overview().people[coach].links[student], 27);
+  assert.equal(a.overview().people[student].links[coach], 26);
   assert.ok(!JSON.stringify(s).includes("are you free for a walk"));
   const set = (actor, version, provider, model) =>
     control(db, { action: "configure", actor, version, provider, model }, a);
@@ -86,7 +87,7 @@ test("nearby speech, real arrivals, private recall, routes and restart", async (
   const r = b.overview();
   assert.equal(routeFor(r.settings, student).model, "other");
   assert.equal(routeFor(r.settings, coach).model, "example");
-  assert.equal(r.people[coach].links[student], 2);
+  assert.equal(r.people[coach].links[student], 27);
   assert.equal(
     await b.chat(student, "Who did you meet yesterday?", [], async () => "no"),
     "no",
@@ -146,7 +147,8 @@ test("a conversation expires on separation and a skip cannot fabricate a meeting
   s.time = second.at + 25;
   a.step();
   assert.equal(second.status, "missed");
-  assert.deepEqual(a.overview().people[coach].links, {});
+  // Only what they brought with them: family and an old friendship.
+  assert.deepEqual(a.overview().people[coach].links, { 17: 45, 32: 25 });
 });
 test("a 50-person day uses navigation and records independent choices without any model", async (t) => {
   const db = await connect();
@@ -266,8 +268,9 @@ test("two residents agree in their own words and remember a verified meetup acro
       db,
       store,
       true,
-      { OPENAI_API_KEY: "mock", PHASE2_DAILY_CALLS: "4" },
+      { OPENAI_API_KEY: "mock", PHASE2_DAILY_CALLS: "8" },
       async (url, q) => {
+        if (screening(q)) return cleared;
         reads.push(JSON.parse(JSON.parse(q.body).messages.at(-1).content));
         return {
           ok: true,
@@ -305,7 +308,8 @@ test("two residents agree in their own words and remember a verified meetup acro
     }
     s.time += 2;
   }
-  assert.equal(reads[2].relationship.friend, false);
+  // Old friends by biography, before a word is said in the valley.
+  assert.equal(reads[2].relationship.friend, true);
   assert.equal(reads[2].said.length, 2);
   assert.equal(reads[2].offer.day, 1);
   assert.equal(a.overview().dialogues.length, 0);

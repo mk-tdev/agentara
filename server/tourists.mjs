@@ -91,10 +91,9 @@ function arrive(p, until) {
 }
 export function travelers(
   s,
-  { destination, settle, arrived, log, announce, asleep, pace, pay },
+  { destination, settle, arrived, log, busy, announce, asleep, pace, pay },
 ) {
   let leg = ferryAt(s.time).leg;
-  const busy = (i) => s.chat === i || s.companion === i || s.walkingTo === i;
 
   function board(party) {
     for (const i of party.members) {

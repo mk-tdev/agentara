@@ -1251,3 +1251,42 @@ body:has(.reader, .finder.stars) .toast {
   bottom: auto;
   top: 72px;
 }
+
+/* Other visitors, and a valley at rest */
+.visitors {
+  background: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 0;
+}
+.welcome {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(380px, calc(100vw - 28px));
+  padding: 22px 24px;
+  z-index: 5;
+}
+.welcome .quiet {
+  margin: 6px 0 14px;
+}
+.call-me input {
+  width: 100%;
+}
+.call-me .actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.resting {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 24px;
+  background: #101c2499;
+  color: var(--paper);
+  z-index: 6;
+}

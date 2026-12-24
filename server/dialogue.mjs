@@ -199,8 +199,17 @@ export function persona(i) {
 export async function speak(i, state, message, history, key) {
   const p = state.people[i],
     info = folk[i];
-  remember(p, message);
-  if (!key) return offline(i, p, state, message, history);
+  // What a resident knows about you stays between the two of you.
+  const memo = state.guest ? ((state.guest.own.known ??= {})[i] ??= {}) : p;
+  remember(memo, message);
+  if (!key)
+    return offline(
+      i,
+      state.guest ? { ...p, visitor: memo.visitor, notes: memo.notes } : p,
+      state,
+      message,
+      history,
+    );
   const context = {
     ...persona(i),
     favoritePlaces: info.likes.map((k) => spots[k][2]),
@@ -209,8 +218,8 @@ export async function speak(i, state, message, history, key) {
     activity: p.status,
     ferryHome: info.tourist && p.until ? clock(p.until) : undefined,
     wallet: money(state.wallets[i]),
-    visitor: p.visitor,
-    memories: p.notes,
+    visitor: memo.visitor,
+    memories: memo.notes,
     recent: p.log.slice(0, 12),
     previousConversation: history,
   };

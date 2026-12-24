@@ -34,6 +34,8 @@ import {
   permittedText,
 } from "./boundaries.mjs";
 import { credentials } from "./credentials.mjs";
+import { ground } from "./bonds.mjs";
+import { familiar } from "./guests.mjs";
 
 const names = profiles.map((p) => p.name);
 export function discussionFacts(i, t) {
@@ -133,6 +135,7 @@ export async function society(
       "Roster changed. Migrate identities before opening this world.",
     );
   await hydrate(db, m);
+  ground(m);
   const book = await promptBook(db);
   const generation = crypto.randomUUID();
   function state(i) {
@@ -372,8 +375,32 @@ export async function society(
   }
   const canHear = (i, j) =>
     !occupied(i) && !occupied(j) && nearPerson(s.people[i], s.people[j], 3);
+  // Taken up with any of the visitors.
+  const visiting = () => (s.guests?.length ? s.guests.map((g) => g.s) : [s]);
   const occupied = (i) =>
-    [s.companion, s.chat, s.walkingTo, s.passenger].includes(i);
+    visiting().some((v) =>
+      [v.companion, v.chat, v.walkingTo, v.passenger].includes(i),
+    );
+  // The same check a visitor's chat goes through. Nothing is spoken without it.
+  async function vet(i, listeners, text, heard) {
+    try {
+      await screen(
+        model,
+        i,
+        {
+          message: heard ?? "",
+          reply: text,
+          minor: listeners.some((k) => profiles[k].minor),
+        },
+        "reply",
+      );
+      return null;
+    } catch (e) {
+      return e.status === 422
+        ? "A line was withheld by the safety check."
+        : "Safety check unavailable.";
+    }
+  }
   // An operator can arrange a meeting, never a response. Existing plans take priority.
   const gathering = (i) => m.circle && !m.circle.ended && pilot.includes(i);
   const present = (i) => {
@@ -470,11 +497,15 @@ export async function society(
       },
       "circle:" + c.id,
     )
-      .then((answer) => {
+      .then(async (answer) => {
+        const refused = answer.text
+          ? await vet(speaker, pilot, answer.text, c.turns.at(-1)?.text)
+          : null;
         if (closing || c.ended) return;
         c.pending = false;
         if (!assembled() || now() > c.until || now() - c.began > 45)
           return endCircle(c, "interrupted");
+        if (refused) return endCircle(c, refused);
         if (!answer.text || !permittedText(answer.text))
           return endCircle(c, answer.reason || "Turn withheld");
         const { text, ...source } = answer;
@@ -505,6 +536,7 @@ export async function society(
     gathering,
     current,
     closing: () => closing,
+    vet: (i, c, text) => vet(i, c.pair, text, c.said.at(-1)?.text),
   });
   function encounter(i, j) {
     if (
@@ -576,18 +608,20 @@ export async function society(
     if (!needSleep && person.pose === "sleep")
       person.wait = Math.min(person.wait, 2);
   }
-  let invitation;
-  function walkAvailable(i) {
+  // One open invitation for each visitor, and never somebody else's.
+  const invitations = new Map(),
+    whose = (v) => v.guest?.id ?? 0;
+  function walkAvailable(i, v = s) {
     const p = profiles[i],
       t = now(),
       minute = t % 1440;
     if (
       !p ||
       p.minor ||
-      !s.inside ||
-      s.chat !== i ||
-      adrift(s.people[visitorId]) ||
-      !nearPerson(s.people[i], s.people[visitorId]) ||
+      !v.inside ||
+      v.chat !== i ||
+      adrift(v.people[visitorId]) ||
+      !nearPerson(s.people[i], v.people[visitorId]) ||
       gathering(i) ||
       current(i) ||
       s.people[i].pose === "sleep" ||
@@ -998,20 +1032,23 @@ export async function society(
       await screen(model, i, { ...turn, reply }, "reply");
       return reply;
     },
-    walkOffer(i) {
+    walkOffer(i, v = s) {
+      const invitation = invitations.get(whose(v));
       return invitation?.actor === i &&
         invitation.expires >= now() &&
-        walkAvailable(i)
+        walkAvailable(i, v)
         ? invitation.id
         : null;
     },
-    clearOffer() {
-      invitation = undefined;
+    clearOffer(v = s) {
+      invitations.delete(whose(v));
     },
-    async chat(i, message, history, offline) {
-      invitation = undefined;
+    async chat(i, message, history, offline, v = s) {
+      const guest = whose(v),
+        who = v.guest?.name || v.called;
+      invitations.delete(guest);
       const walk = {
-        available: everydayIntent(message) === "walk" && walkAvailable(i),
+        available: everydayIntent(message) === "walk" && walkAvailable(i, v),
       };
       const turn = {
         message,
@@ -1023,14 +1060,21 @@ export async function society(
       if (!offline) await screen(model, i, turn, "message");
       const recalled =
         routeFor(routes.settings, i).provider !== "local" &&
-        m.people[i].journal.summaries.visitor
-          ? await recallVisitor(db, i, message)
+        m.people[i].journal.summaries["visitor" + (guest ? "-" + guest : "")]
+          ? await recallVisitor(db, i, message, guest)
           : [];
       const answer = await ask(
         i,
         "visitor",
-        { history: history.slice(-4), message, recalled, walk },
+        {
+          visitor: { name: who || "not given", timesMet: familiar(v, i) },
+          history: history.slice(-4),
+          message,
+          recalled,
+          walk,
+        },
         "visitor",
+        guest || undefined,
       );
       // The live valley never supplies an offline dialogue adapter.
       if (!answer.text && !offline) return null;
@@ -1047,10 +1091,16 @@ export async function society(
       const reply = accepts ? raw.slice(7).trim() : raw;
       if (!reply) return null;
       if (!offline) await screen(model, i, { ...turn, reply }, "reply");
-      if (!offline && accepts && walk.available && walkAvailable(i))
-        invitation = { actor: i, id: crypto.randomUUID(), expires: now() + 10 };
+      if (!offline && accepts && walk.available && walkAvailable(i, v))
+        invitations.set(guest, {
+          actor: i,
+          id: crypto.randomUUID(),
+          expires: now() + 10,
+        });
       record(i, "visitor", reply, {
         question: message,
+        ...(guest ? { guest } : {}),
+        ...(who ? { who } : {}),
         via: answer.via,
         reason: answer.reason,
         model: answer.model,

@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { profiles, spots, first, money } from "./map.js";
 import { providers, routeFor, pilot } from "./pilot.js";
-import { portrait } from "./portrait.js";
+import { Network, Today, Head, faceOf } from "./mission-life.jsx";
+import { awake, onRest } from "./rest.js";
 import { AgentControl } from "./agent-control.jsx";
 import { Conversations, Credentials, OwnerLogin } from "./mission-talk.jsx";
 import "@fontsource-variable/overpass";
@@ -55,21 +56,25 @@ function Bond({ data, i, k }) {
     </p>
   );
 }
-function Face({ i }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const c = new AbortController();
-    portrait(ref.current, profiles[i].avatar, c.signal).catch(() => {});
-    return () => c.abort();
-  }, [i]);
-  return (
-    <div className="face">
-      <canvas key={i} width="360" height="340" ref={ref} />
-    </div>
-  );
-}
+const Face = ({ i }) => (
+  <div className="face">
+    <img
+      src={faceOf(i)}
+      width="320"
+      height="320"
+      alt={"Portrait of " + name(i)}
+    />
+  </div>
+);
 function Roster({ i, data, pick }) {
   const [query, search] = useState("");
+  // On a phone the index is a strip. Keep the chosen face in it.
+  const strip = useRef(null);
+  useEffect(() => {
+    const el = strip.current?.querySelector(".chosen");
+    if (el && strip.current.scrollWidth > strip.current.clientWidth + 9)
+      strip.current.scrollLeft = el.offsetLeft - innerWidth / 2 + 34;
+  }, [i]);
   const list = profiles
     .map((p, k) => k)
     .filter((k) =>
@@ -91,14 +96,14 @@ function Roster({ i, data, pick }) {
         value={query}
         onChange={(e) => search(e.target.value)}
       />
-      <div className="names">
+      <div className="names" ref={strip}>
         {list.map((k) => (
           <button
             key={k}
             className={k === i ? "chosen" : ""}
             onClick={() => pick(k)}
           >
-            <span>{pad(k + 1)}</span>
+            <Head i={k} size={24} />
             {name(k)}
             {data.ids.includes(k) && <b>•</b>}
           </button>
@@ -129,8 +134,8 @@ function Atlas({ i, data, pick }) {
     const [x, y] = project(pos),
       n = place ? (stack[place] = (stack[place] ?? -1) + 1) : 0;
     return {
-      x: x + Math.cos(n * 2.4) * Math.sqrt(n) * 11,
-      y: y + Math.sin(n * 2.4) * Math.sqrt(n) * 11,
+      x: x + Math.cos(n * 2.4) * Math.sqrt(n) * 19,
+      y: y + Math.sin(n * 2.4) * Math.sqrt(n) * 19,
       k,
     };
   });
@@ -157,7 +162,8 @@ function Atlas({ i, data, pick }) {
           )
           .map(({ k, x, y }) => {
             const active = k === i,
-              label = active || (pilot.includes(k) && zoom === 1);
+              label = active,
+              big = active ? 24 : 13;
             const dx = x > 680 || k === 16 ? -62 : 56,
               dy = k === 32 || k === 17 ? 42 : -39;
             return (
@@ -170,9 +176,9 @@ function Atlas({ i, data, pick }) {
                 <title>{name(k) + " · " + data.people[k].status}</title>
                 {active && (
                   <>
-                    <circle r="32" fill="none" stroke="#c22f30" />
+                    <circle r="36" fill="none" stroke="#c22f30" />
                     <path
-                      d="M-18 -8v-10h10M8 -18h10v10M18 8v10h-10M-8 18h-10v-10"
+                      d="M-30 -20v-10h10M20 -30h10v10M30 20v10h-10M-20 30h-10v-10"
                       stroke="#c22f30"
                       strokeWidth="2"
                       fill="none"
@@ -204,8 +210,28 @@ function Atlas({ i, data, pick }) {
                     </g>
                   </g>
                 )}
-                <circle r={label ? 8 : 5} stroke="white" strokeWidth="2" />
-                {label && <circle r="3" fill="white" />}
+                <circle r={big + 2} stroke="white" strokeWidth="2" />
+                <image
+                  href={faceOf(k)}
+                  x={-big}
+                  y={-big}
+                  width={big * 2}
+                  height={big * 2}
+                />
+              </g>
+            );
+          })}
+        {(data.guests ?? [])
+          .filter((g) => g.inside)
+          .map((g) => {
+            const [x, y] = project(g.pos);
+            return (
+              <g key={"g" + g.id} transform={"translate(" + x + " " + y + ")"}>
+                <title>{g.name + " · visitor"}</title>
+                <circle r="9" fill="#ffc917" stroke="#142630" strokeWidth="2" />
+                <text y="24" textAnchor="middle" fontWeight="700">
+                  {g.name}
+                </text>
               </g>
             );
           })}
@@ -248,6 +274,7 @@ function Feed({ data, pick }) {
       {visible.slice(0, 15).map(({ actor, minute, detail }, index) => (
         <button key={index} onClick={() => pick(actor)}>
           <time>{time(minute)}</time>
+          <Head i={detail.speaker ?? actor} size={24} />
           <small>{detail.kind}</small>
           <span>
             {first(detail.speaker ?? actor)} · {detail.text}
@@ -318,7 +345,7 @@ function Identity({ i, data, pick, open }) {
                 </p>
                 {plan.pair.map((k) => (
                   <button key={k} onClick={() => pick(k)}>
-                    {name(k)} ↗
+                    <Head i={k} size={30} /> {name(k)} ↗
                   </button>
                 ))}
               </>
@@ -334,7 +361,7 @@ function Identity({ i, data, pick, open }) {
                   .slice(0, 3)
                   .map((k) => (
                     <button key={k} onClick={() => pick(k)}>
-                      {name(k)} ↗
+                      <Head i={k} size={30} /> {name(k)} ↗
                     </button>
                   ))}
                 {!person.ties.length &&
@@ -523,6 +550,8 @@ function Record({ data, i, pick, update, show }) {
     let alive = true,
       timer;
     async function load() {
+      await awake();
+      if (!alive) return;
       try {
         const r = await api("history", { actor: i });
         if (!alive) return;
@@ -603,12 +632,22 @@ function Record({ data, i, pick, update, show }) {
                 ),
               ]),
             ].map((k) => (
-              <button className="row" key={k} onClick={() => pick(k, true)}>
-                <strong>{name(k)}</strong>
-                {person.family.includes(k)
-                  ? "Household"
-                  : (person.ties.find((t) => t.i === k)?.note ?? "Neighbor")}
-                <Bond data={data} i={i} k={k} />
+              <button
+                className="row person"
+                key={k}
+                onClick={() => pick(k, true)}
+              >
+                <Head i={k} size={52} />
+                <span>
+                  <strong>{name(k)}</strong> ·{" "}
+                  {person.family.includes(k)
+                    ? "Household"
+                    : (person.ties.find((t) => t.i === k)?.note ?? "Neighbor")}
+                  {p.bonds?.[k]?.impression && (
+                    <em>Privately: “{p.bonds[k].impression}”</em>
+                  )}
+                  <Bond data={data} i={i} k={k} />
+                </span>
               </button>
             ))}
           </>
@@ -706,7 +745,9 @@ function screenFromHash() {
         ? "System"
         : location.hash === "#network"
           ? "Network"
-          : "Valley";
+          : location.hash === "#today"
+            ? "Today"
+            : "Valley";
 }
 function App() {
   const [data, save] = useState(),
@@ -718,7 +759,9 @@ function App() {
     }),
     [screen, setScreen] = useState(screenFromHash),
     [locked, lock] = useState(false),
-    [error, notice] = useState("");
+    [error, notice] = useState(""),
+    [asleep, rest] = useState(false);
+  onRest(rest);
   const editing = useRef(false);
   const canLeave = () =>
     !editing.current || window.confirm("Discard unsaved prompt changes?");
@@ -736,6 +779,8 @@ function App() {
     let timer,
       alive = true;
     async function refresh() {
+      await awake();
+      if (!alive) return;
       try {
         const v = await api("overview");
         if (generation && generation !== v.generation) {
@@ -797,6 +842,7 @@ function App() {
         <nav>
           {[
             "Valley",
+            "Today",
             "Residents",
             "Agent control",
             "Conversations",
@@ -814,17 +860,29 @@ function App() {
           ))}
         </nav>
         <small>
-          {error
-            ? "Offline"
-            : data.speed
-              ? "● Live " + data.speed + "×"
-              : "Paused"}{" "}
+          {asleep
+            ? "Resting"
+            : error
+              ? "Offline"
+              : data.speed
+                ? "● Live " + data.speed + "×"
+                : "Paused"}{" "}
           &nbsp; D{day(data.time)}
         </small>
         <time>{time(data.time)}</time>
       </header>
       <div className="bar">
-        <small>{error || "Observer / Lakeside-1"}</small>
+        <small>
+          {error ||
+            (asleep
+              ? "Paused while you were away. Move to wake it."
+              : data.guests?.length
+                ? data.guests.length +
+                  (data.guests.length === 1 ? " visitor" : " visitors") +
+                  " in the valley: " +
+                  data.guests.map((g) => g.name).join(", ")
+                : "No visitors in the valley right now")}
+        </small>
         <a href="/" target="_blank" rel="noopener noreferrer">
           Enter 3D valley ↗
         </a>
@@ -842,6 +900,8 @@ function App() {
         </main>
       ) : screen === "Conversations" ? (
         <Conversations {...{ data, api, pick, show }} />
+      ) : screen === "Today" ? (
+        <Today {...{ data, api, pick }} />
       ) : screen === "Residents" ? (
         <Record key={i} {...{ data, i, pick, update, show }} />
       ) : (
@@ -877,6 +937,11 @@ function App() {
                       <small>
                         {pad(p.id, 3)} / {p.status}
                       </small>
+                      <span className="heads">
+                        {p.pair.map((k) => (
+                          <Head key={k} i={k} size={46} />
+                        ))}
+                      </span>
                       <h3>{p.pair.map(name).join(" + ")}</h3>Day {day(p.at)} ·{" "}
                       {time(p.at)} / {place(p.where)} ·{" "}
                       {p.activity === "meet" ? "Meet" : "Walk"}
@@ -885,24 +950,7 @@ function App() {
                 </>
               )}
               {screen === "Network" && (
-                <>
-                  <h2>{name(i)}</h2>
-                  {profiles.map((p, k) => {
-                    const tie = profiles[i].ties.find((t) => t.i === k),
-                      family = profiles[i].family.includes(k),
-                      link = data.people[i].links[k];
-                    return tie ||
-                      family ||
-                      link != null ||
-                      data.people[k].bonds?.[i]?.friend ? (
-                      <button className="row" key={k} onClick={() => focus(k)}>
-                        <h3>{p.name}</h3>
-                        {family ? "Household" : (tie?.note ?? "Neighbor")}
-                        <Bond data={data} i={i} k={k} />
-                      </button>
-                    ) : null;
-                  })}
-                </>
+                <Network {...{ data, i, focus, Bond }} />
               )}
               {screen === "System" && (
                 <>
@@ -927,12 +975,7 @@ function App() {
                         aria-pressed={data.speed === speed}
                         onClick={async () => {
                           try {
-                            const r = await fetch("/action", {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({ action: "speed", speed }),
-                            });
-                            if (!r.ok) throw Error();
+                            await api("speed", { speed });
                             update({ speed });
                           } catch {
                             notice("Clock unavailable");
@@ -943,6 +986,25 @@ function App() {
                       </button>
                     ))}
                   </div>
+                  <h2>Visitors</h2>
+                  <p>
+                    {data.guests?.length ?? 0} of {data.capacity} places taken ·{" "}
+                    {data.published
+                      ? "Published. Visitors cannot change time or weather."
+                      : "Only this computer can open the valley."}
+                  </p>
+                  {data.guests?.map((g) => (
+                    <p key={g.id}>
+                      <strong>{g.name}</strong> ·{" "}
+                      {!g.inside
+                        ? "looking from above"
+                        : g.with != null
+                          ? "with " + name(g.with)
+                          : g.room
+                            ? place(g.room)
+                            : "walking around"}
+                    </p>
+                  ))}
                   <Policy key={i} initial="pilot" {...{ data, i, update }} />
                   <Credentials {...{ data, api, update }} />
                 </>

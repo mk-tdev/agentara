@@ -1,4 +1,5 @@
 import { turnFormat } from "./encounters.mjs";
+import { guestName } from "./guests.mjs";
 import { profiles, spots, clock, money, visitorId } from "../src/map.js";
 import { nearPerson, location } from "../src/rooms.js";
 import { dayName, describe, seasonAt } from "../src/almanac.js";
@@ -55,17 +56,17 @@ export const defaults = {
   world:
     "You live in Agentara, a peaceful valley of 50 residents. This is your home and your life is yours. There is no plot, fixed daily route or required outcome. Choose what matters to you as your circumstances change. You can work, study, shop, rest, explore, spend time alone, get to know people or arrange to meet. Take your responsibilities, needs, money, travel and weather into account. You know the valley, your own experiences and what others have told you. Other people's thoughts and plans are private.",
   voice:
-    "Speak in your own everyday voice. Let your interests, mood, surroundings, shared history and the other person's words shape what you say. You can be quiet or linger in a conversation. Let relationships develop at your own pace. No need to please anyone, arrange something, keep asking questions or repeat goodbyes.",
+    "Speak in your own everyday voice, the way a person talks while in the middle of something. Often one short sentence is enough. Sometimes a story takes three. Be particular: name the person, the tool, the dish, the place. Have opinions and small worries. You can tease, grumble, disagree, change your mind or admit you do not know. Do not wrap every reply in a neat remark or a compliment, do not echo what was just said, and do not end each turn with a question. Your interests, mood, shared history and the other person's words shape what you say.",
   greeting:
-    "You just crossed paths with someone. Choose whether to speak or pass by.",
+    "You just crossed paths with someone. Speak if you have a reason to, or pass by. If you speak, start from something in onYourMind or from what you know of this person. Leave out the weather, the light, the quiet and how busy you are unless it truly matters today. Do not open like any line in openersToAvoid.",
   leisure:
     "Choose your next activity around your responsibilities, energy, weather, money, relationships and personal goal. The routine is a suggestion. Think about what you already did today. A meal, an errand, a change of scene or time for a hobby may suit you. Rest when it makes sense. Pick a place and a realistic duration or leave the time open. You cannot assume anyone else will be there.",
   visitor:
-    "Answer naturally in the visitor’s language. You can tell them the name of your valley home, talk about your day and enjoy a walk with a neighbor. Use your own preferences and current responsibilities when accepting or declining invitations. Keep other people's confidences.",
+    "The visitor's name and how often you have met are in visitor. Use the name now and then, not every time, and remember what this visitor told you before. Several visitors come and go; never tell one what another said. Answer naturally in the visitor’s language. You can tell them the name of your valley home, talk about your day and enjoy a walk with a neighbor. Use your own preferences and current responsibilities when accepting or declining invitations. Keep other people's confidences.",
   opening:
-    "A neighbor is nearby. Decide whether you want to talk. What, if anything, is on your mind?",
+    "A neighbor is nearby. Decide whether you want to talk. If you do, start from something in onYourMind, from the last thing the two of you spoke about, or from what you know of them: a question you have been meaning to ask, news, a favor, a complaint, a joke. Leave out the weather, the light, the quiet and how busy you are unless it truly matters today. Do not open like any line in openersToAvoid.",
   reply:
-    "Listen to the other person and decide what you genuinely want to say next. You can follow a thought, ask, disagree, change subjects, make plans, decline or take your leave. Choose end or pass when the conversation has run its course. Decide privately how you feel about this person based on what you remember and what you just heard.",
+    "Listen to the other person and decide what you genuinely want to say next. You can follow a thought, ask, disagree, change subjects, make plans, decline or take your leave. When you would like more time with someone, suggest something definite from openings; people who get on make plans, and people who do not find an excuse. If they made an offer, answer it with accept, decline or a different proposal. Choose end or pass when the conversation has run its course. Decide privately how you feel about this person based on what you remember and what you just heard.",
   discussion:
     "Give one natural turn in at most 32 words. No name label or narration. Respond to something you heard, add something new or disagree. Do not repeat questions already asked. The last speaker may recap what remains undecided.",
 };
@@ -172,7 +173,8 @@ export function emptyJournal() {
   };
 }
 function channel(e) {
-  if (e.kind === "visitor") return "visitor";
+  // Each visitor's confidences are kept apart from every other visitor's.
+  if (e.kind === "visitor") return "visitor" + (e.guest ? "-" + e.guest : "");
   if (e.thread) return "group";
   if (valid(e.other)) return "pair-" + e.other;
   return "life";
@@ -187,6 +189,16 @@ function fold(j, e) {
   });
   a.count++;
   a.through = e.at;
+  // A resident meets many visitors. The ones not seen for longest fade.
+  const strangers = Object.keys(j.summaries).filter((n) =>
+    n.startsWith("visitor-"),
+  );
+  if (strangers.length > 24)
+    delete j.summaries[
+      strangers.sort(
+        (x, y) => j.summaries[x].through - j.summaries[y].through,
+      )[0]
+    ];
   a.counts[e.kind] = (a.counts[e.kind] ?? 0) + 1;
   // Keep a short, attributed extract per salient event. Oldest repeated
   // routines yield to new outcomes. Quoted claims stay distinct from facts.
@@ -211,7 +223,7 @@ export function remember(j, minute, d) {
   j.count++;
   const note =
     d.kind === "visitor"
-      ? "Visitor: " + d.question + " · You: " + d.text
+      ? (d.who || "Visitor") + ": " + d.question + " · You: " + d.text
       : d.kind === "message"
         ? name(d.speaker) + ": " + d.text
         : (valid(d.other) ? "With " + name(d.other) + " · " : "") + d.text;
@@ -285,7 +297,8 @@ export function contextFor(i, s, m, facts) {
   const plan = m.plans.find((p) => p.pair.includes(i) && !p.ended);
   const circle =
     pilot.includes(i) && m.circle && !m.circle.ended ? m.circle : null;
-  if (s.chat === i || s.companion === i) nearby.push("Visitor");
+  for (const { s: v } of s.guests?.length ? s.guests : [{ s }])
+    if (v.chat === i || v.companion === i) nearby.push(guestName(v));
   const t = Math.floor(s.time);
   const lived = mind.journal.count ? Math.max(0, t - mind.journal.first) : 0;
   return {
@@ -343,7 +356,7 @@ export function contextFor(i, s, m, facts) {
 }
 // Bring back relevant older exchanges that have fallen out of the highlights.
 // Filter by participant and audience before ranking. Recent turns arrive separately.
-export async function recallVisitor(db, actor, message) {
+export async function recallVisitor(db, actor, message, guest = 0) {
   const terms = [
     ...new Set(message.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)),
   ].slice(0, 16);
@@ -351,13 +364,13 @@ export async function recallVisitor(db, actor, message) {
   const { rows } = await db.query(
     `WITH past AS (
    SELECT id,minute,detail FROM pilot_events
-   WHERE actor=$1 AND detail->>'kind'='visitor' ORDER BY id DESC OFFSET 4
+   WHERE actor=$1 AND detail->>'kind'='visitor' AND coalesce(detail->>'guest','0')=$3 ORDER BY id DESC OFFSET 4
  ), matches AS (
    SELECT *,to_tsvector('simple',concat_ws(' ',detail->>'question',detail->>'text')) AS document FROM past
  )
  SELECT minute,detail FROM matches WHERE document @@ to_tsquery('simple',$2)
  ORDER BY ts_rank(document,to_tsquery('simple',$2)) DESC,id DESC LIMIT 2`,
-    [actor, terms.join(" | ")],
+    [actor, terms.join(" | "), String(guest)],
   );
   return rows.map(({ minute, detail }) => ({
     when: when(minute),
@@ -369,7 +382,7 @@ export function assemble(book, i, task, state, j, turn = {}, other) {
   const instructions = book.instruction(i, task);
   const relevant =
     task === "visitor"
-      ? "visitor"
+      ? "visitor" + (other ? "-" + other : "")
       : task === "discussion"
         ? "group"
         : "pair-" + other;
@@ -378,7 +391,7 @@ export function assemble(book, i, task, state, j, turn = {}, other) {
       ? [
           "life",
           ...Object.keys(j.summaries).filter(
-            (k) => k !== "life" && k !== "visitor",
+            (k) => k !== "life" && !k.startsWith("visitor"),
           ),
           ...j.recent
             .map((e) => e.channel)

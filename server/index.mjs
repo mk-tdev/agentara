@@ -4,6 +4,8 @@ import { readFile, mkdir } from "node:fs/promises";
 import { extname } from "node:path";
 import { openStore } from "./store.mjs";
 import { upgrade, simulation, log, nearby } from "./simulation.mjs";
+import { visits, issue, tokenOf } from "./visits.mjs";
+import { befriend, properName, you } from "./guests.mjs";
 import { BoundaryError } from "./boundaries.mjs";
 import { speak, plan } from "./dialogue.mjs";
 import { profiles, folk, visitorId } from "../src/map.js";
@@ -16,6 +18,12 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 const phase2 =
   process.argv.includes("--society") || process.argv.includes("--pilot");
 const port = Number(process.env.PORT || (phase2 ? 4174 : 4173));
+// Set PUBLIC_URL to the address visitors use once the valley is published.
+const site = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL) : null;
+const secure =
+  site?.protocol === "https:" || process.env.NODE_ENV === "production";
+const hosts = ["localhost:" + port, "127.0.0.1:" + port];
+if (site) hosts.push(site.host);
 const dir = process.env.TOWN_DIR || ".data-lakeside";
 if (!phase2) await mkdir(dir, { recursive: true });
 const db = phase2
@@ -30,11 +38,13 @@ const db = phase2
   : null;
 const store = await openStore(
   dir,
-  (i) => ({
-    pos: s.people[i].pos,
-    room: s.people[i].room,
-    time: s.time,
-  }),
+  (i, guest) => {
+    const p = guest
+      ? s.guests.find((g) => g.s.guest?.id === guest)?.me
+      : s.people[i];
+    if (!p) throw Error("Not in the valley");
+    return { pos: p.pos, room: p.room, time: s.time };
+  },
   db,
 );
 const previous = await store.load();
@@ -49,13 +59,13 @@ Object.assign(s, await store.balances(), {
 const owner = process.env.PHASE2_OWNER_TOKEN;
 if (
   phase2 &&
-  (process.env.NODE_ENV === "production" || owner !== undefined) &&
+  (process.env.NODE_ENV === "production" || site || owner !== undefined) &&
   (!owner || owner.length < 32)
 )
   throw Error("Set a private PHASE2_OWNER_TOKEN of at least 32 characters.");
 if (
   phase2 &&
-  process.env.NODE_ENV === "production" &&
+  (process.env.NODE_ENV === "production" || site) &&
   !process.env.PHASE2_VAULT_KEY
 )
   throw Error("Set PHASE2_VAULT_KEY before launch.");
@@ -83,22 +93,20 @@ if (phase2)
   }
 let sim = simulation(s, store, social);
 sim.command({ action: "leave" });
-let key = phase2 ? "" : process.env.OPENAI_API_KEY || "",
-  pending = false;
+const capacity = Math.min(200, Number(process.env.MAX_VISITORS) || 24),
+  gather = () => visits({ s, sim, store, open: !!site, capacity });
+let guests = gather();
+let key = phase2 ? "" : process.env.OPENAI_API_KEY || "";
+// One entry per open page: who it belongs to, and whether anyone is looking.
 const clients = new Set();
 let planning = false,
   planningError = false;
 // Opt-in. Bound background usage to one decision per resident every two real minutes.
 const lastPlan = profiles.map(() => 0);
 const planner = setInterval(async () => {
-  if (!planning || !key || !clients.size || !s.speed) return;
+  if (!planning || !key || !watching() || !s.speed) return;
   const i = lastPlan.reduce((best, last, i) => {
-    if (
-      Date.now() - last <= 120000 ||
-      s.chat === i ||
-      s.companion === i ||
-      s.people[i].plan
-    )
+    if (Date.now() - last <= 120000 || sim.engaged(i) || s.people[i].plan)
       return best;
     return best === -1 || last < lastPlan[best] ? i : best;
   }, -1);
@@ -115,7 +123,9 @@ const planner = setInterval(async () => {
 let failed = false,
   watchUntil = 0;
 const watching = () =>
-  !resetting && !closing && (clients.size > 0 || Date.now() < watchUntil);
+  !resetting &&
+  !closing &&
+  ([...clients].some((c) => c.active) || Date.now() < watchUntil);
 const save = () =>
   (social ? social.save() : store.save(s)).catch(() => {
     failed = true;
@@ -123,72 +133,29 @@ const save = () =>
       "Checkpoint failed. Simulation stopped. Check the database and restart.",
     );
   });
-const send = (payload) => {
-  for (const client of clients)
-    if (!client.writableNeedDrain) client.write("data: " + payload + "\n\n");
+const push = (frame) => {
+  const written = new Map();
+  for (const { res, g } of clients) {
+    if (res.writableNeedDrain) continue;
+    if (!written.has(g)) written.set(g, "data: " + frame(g) + "\n\n");
+    res.write(written.get(g));
+  }
 };
 // The full record goes out once a second and after every command.
 function broadcast() {
-  send(
-    JSON.stringify({
-      ...s,
-      phase2,
-      ai: !!key,
-      planning,
-      planningError,
-      model: process.env.OPENAI_MODEL || "gpt-6-luna",
-      people: s.people.map((p, i) => ({
-        ...p,
-        log: p.log.slice(0, 16),
-        moving: p.moving && s.chat !== i && s.walkingTo !== i,
-        trip: i === visitorId ? p.trip : undefined,
-        path: i === visitorId ? p.path : undefined,
-        notes: undefined,
-      })),
-    }),
-  );
+  if (clients.size)
+    push(
+      guests.frames({
+        phase2,
+        published: !!site,
+        ai: !!key,
+        planning,
+        planningError,
+        model: process.env.OPENAI_MODEL || "gpt-6-luna",
+      }),
+    );
 }
-// Between those, only what changes from step to step.
-function motion() {
-  const r = (n) => Math.round(n * 1000) / 1000;
-  send(
-    JSON.stringify({
-      step: s.people.map((p, i) => [
-        r(p.pos[0]),
-        r(p.pos[1]),
-        r(p.angle),
-        p.moving && s.chat !== i && s.walkingTo !== i ? 1 : 0,
-        p.room || 0,
-        p.pose || 0,
-        p.at || 0,
-      ]),
-      time: s.time,
-      chat: s.chat,
-      walkingTo: s.walkingTo,
-      companion: s.companion,
-      fishing: s.fishing,
-      toast: s.toast,
-      warm: s.warm,
-      riding: s.riding,
-      horse: s.horse,
-      sled: s.sled,
-      tea: s.tea,
-      playing: s.playing,
-      bake: s.bake,
-      biking: s.biking,
-      bike: s.bike,
-      balloon: s.balloon,
-      lift: s.lift,
-      cabin: s.cabin,
-      easel: s.easel,
-      reading: s.reading,
-
-      passenger: s.passenger,
-      trip: s.people[visitorId].trip,
-      path: s.people[visitorId].path,
-    }),
-  );
-}
+const motion = () => push(guests.steps());
 async function reset(data) {
   const next = await resetWorld(db, store, social, data);
   social.stop();
@@ -197,10 +164,10 @@ async function reset(data) {
     social = await startSociety();
     sim = simulation(s, store, social);
     sim.command({ action: "leave" });
+    guests = gather();
     frame = 0;
     await social.save();
-    for (const client of clients) client.write("event: rebirth\ndata: {}\n\n");
-    broadcast();
+    for (const { res } of clients) res.write("event: rebirth\ndata: {}\n\n");
     return { generation: social.generation };
   } catch {
     failed = true;
@@ -221,13 +188,15 @@ const server = http.createServer(async (req, res) => {
   }
   try {
     const path = req.url.split("?")[0];
-    if (!["localhost:" + port, "127.0.0.1:" + port].includes(req.headers.host))
-      return send({}, 403);
+    if (!hosts.includes(req.headers.host)) return send({}, 403);
     if (req.method === "POST") {
       if (
         req.headers["content-type"] !== "application/json" ||
         (req.headers.origin &&
-          req.headers.origin !== "http://" + req.headers.host)
+          req.headers.origin !==
+            (req.headers.host === site?.host
+              ? site.origin
+              : "http://" + req.headers.host))
       )
         return send({}, 403);
       let raw = "";
@@ -273,7 +242,7 @@ const server = http.createServer(async (req, res) => {
               "mission=" +
                 value +
                 "; Path=/control; Max-Age=3600; HttpOnly; SameSite=Strict" +
-                (process.env.NODE_ENV === "production" ? "; Secure" : ""),
+                (secure ? "; Secure" : ""),
             );
             return send({});
           }
@@ -285,7 +254,7 @@ const server = http.createServer(async (req, res) => {
           }
         }
         if (action === "reset") {
-          if (requests > 1 || pending || operations || social.busy)
+          if (requests > 1 || talking.size || operations || social.busy)
             return send(
               {
                 error:
@@ -311,7 +280,19 @@ const server = http.createServer(async (req, res) => {
             resetting = null;
           }
         }
+        if (action === "speed") {
+          if (![0, 1, 2, 4].includes(data.speed)) return send({}, 400);
+          s.speed = data.speed;
+          broadcast();
+          return send({ speed: s.speed });
+        }
         const result = await control(db, data, social);
+        if (action === "overview")
+          Object.assign(result, {
+            guests: guests.roster(),
+            capacity,
+            published: !!site,
+          });
         if (data.action === "overview") result.authenticated = !!owner;
         if (data.action === "convene" && !result.error) await save();
         if (data.action === "overview") watchUntil = Date.now() + 8000;
@@ -319,13 +300,46 @@ const server = http.createServer(async (req, res) => {
       }
       if (phase2 && ["/planning", "/configure"].includes(path))
         return send({ error: "Use Mission Control." }, 400);
+      const token = tokenOf(req),
+        g = token && [...clients].find((c) => c.token === token)?.g;
+      if (!g)
+        return send({ error: "Reconnecting to the valley. Try again." }, 409);
+      const v = g.v;
+      if (path === "/presence") {
+        for (const c of clients)
+          if (c.token === token && c.tab === data.tab)
+            c.active = data.active === true;
+        if (data.active) broadcast();
+        return send({});
+      }
+      if (path === "/name") {
+        const name = properName(data.name);
+        if (!name)
+          return send(
+            {
+              error:
+                "Use 2 to 24 letters, and not the name of somebody who lives here.",
+            },
+            400,
+          );
+        await guests.rename(g, name);
+        broadcast();
+        return send({ name });
+      }
       if (path === "/action") {
+        if (
+          site &&
+          ["speed", "season", "weather", "skip", "morning"].includes(action)
+        )
+          return send({ error: "The valley keeps its own time." }, 403);
         if (social && action === "row")
           return send({ error: "Residents choose their own plans." }, 403);
         if (
           social &&
           action === "invite" &&
-          (!data.offer || pending || social.walkOffer(i) !== data.offer)
+          (!data.offer ||
+            talking.has(i) ||
+            social.walkOffer(i, v) !== data.offer)
         )
           return send(
             { error: "Ask the resident if they would like to walk first." },
@@ -335,11 +349,13 @@ const server = http.createServer(async (req, res) => {
           social &&
           ["invite", "talk", "leave", "close", "restart"].includes(action)
         )
-          social.clearOffer();
-        sim.command(data);
+          social.clearOffer(v);
+        const refused = g.player.command(data);
         if (action !== "move" && action !== "paddle") broadcast();
-        return send({});
+        return send(typeof refused === "string" ? { error: refused } : {});
       }
+      if (site && ["/planning", "/configure"].includes(path))
+        return send({}, 403);
       if (path === "/planning") {
         planning = !!key && data.enabled === true;
         planningError = false;
@@ -359,21 +375,21 @@ const server = http.createServer(async (req, res) => {
         broadcast();
         return send({});
       }
-      if (path === "/buy" && s.inside && typeof data.id === "string") {
+      if (path === "/buy" && v.inside && typeof data.id === "string") {
         if (data.place !== undefined && !Object.hasOwn(products, data.place))
           return send({ error: "Unknown business" }, 400);
-        const result = await sim.order(visitorId, data.id, data.place);
+        const result = await sim.order(visitorId, data.id, data.place, v);
         await save();
         broadcast();
         return send(result);
       }
       if (!Number.isInteger(i) || !folk[i]) return send({}, 400);
-      if (path === "/history") return send(await store.history(i));
+      if (path === "/history") return send(await store.history(i, g.id));
       if (path === "/chat") {
         if (
-          pending ||
-          s.chat !== i ||
-          !nearby(s, i) ||
+          talking.has(i) ||
+          v.chat !== i ||
+          !nearby(v, i) ||
           typeof message !== "string" ||
           !message.isWellFormed() ||
           message.includes("\0") ||
@@ -381,14 +397,20 @@ const server = http.createServer(async (req, res) => {
           message.length > 600
         )
           return send({ error: "Start a nearby conversation first." }, 400);
-        pending = true;
+        // On a published valley each visitor has a fair share of the budget.
+        if (site && !allowance(g.id))
+          return send(
+            { error: "Everyone needs a rest from talking. Try again later." },
+            429,
+          );
+        talking.add(i);
         try {
-          const history = await store.history(i);
-          const ordinary = () => speak(i, s, message, history, key);
+          const history = await store.history(i, g.id);
+          const ordinary = () => speak(i, v, message, history, key);
           const reply = !social
             ? await ordinary()
             : profiles[i]
-              ? await social.chat(i, message, history)
+              ? await social.chat(i, message, history, undefined, v)
               : await social.touristChat(
                   i,
                   message,
@@ -404,14 +426,13 @@ const server = http.createServer(async (req, res) => {
               },
               503,
             );
-          await store.record(i, message, reply, s.time);
-          const p = s.people[i];
-          p.links[visitorId]++;
-          if (p.log[0]?.text !== "Talked with you")
-            log(s, i, "Talked with you");
+          await store.record(i, message, reply, s.time, g.id);
+          befriend(v, i);
+          const line = "Talked with " + you(v);
+          if (s.people[i].log[0]?.text !== line) log(s, i, line);
           await save();
           broadcast();
-          return send({ reply, offer: social?.walkOffer(i) });
+          return send({ reply, offer: social?.walkOffer(i, v) });
         } catch (e) {
           if (e instanceof BoundaryError)
             return send({ error: e.message }, e.status);
@@ -424,25 +445,42 @@ const server = http.createServer(async (req, res) => {
             502,
           );
         } finally {
-          pending = false;
+          talking.delete(i);
         }
       }
       return send({}, 404);
     }
     if (path === "/stream") {
+      const token = tokenOf(req);
+      if (!token) return send({ error: "Open the valley first." }, 401);
+      const g = await guests.find(token);
+      if (res.destroyed) return;
       res.writeHead(200, {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-store",
         Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
       });
-      clients.add(res);
+      if (!g) return res.end("event: full\ndata: {}\nretry: 20000\n\n");
+      const client = {
+        res,
+        g,
+        token,
+        tab: new URL(req.url, "http://valley").searchParams.get("tab"),
+        active: true,
+      };
+      clients.add(client);
+      g.pages++;
       broadcast();
+      const from = guests;
       res.on("close", () => {
-        clients.delete(res);
-        if (!clients.size && !resetting && !closing && !failed) {
-          sim.command({ action: "leave" });
-          save();
-        }
+        clients.delete(client);
+        if (--g.pages || from !== guests || resetting || closing || failed)
+          return;
+        g.left = Date.now();
+        g.player.command({ action: "leave" });
+        save();
+        broadcast();
       });
       return;
     }
@@ -453,6 +491,8 @@ const server = http.createServer(async (req, res) => {
           ? "mission.html"
           : path.slice(1);
     if (!social && file.startsWith("mission.")) return send({}, 404);
+    if (path === "/" && !tokenOf(req))
+      res.setHeader("Set-Cookie", issue(secure).cookie);
     const art = file.startsWith("assets/");
     const mime = {
       ".html": "text/html",
@@ -484,6 +524,21 @@ const server = http.createServer(async (req, res) => {
     if (counted) requests--;
   }
 });
+const talking = new Set(),
+  spoken = new Map(),
+  share = Number(process.env.VISITOR_CHATS) || 40;
+function allowance(id) {
+  const from = Date.now() - 3600000,
+    list = (spoken.get(id) ?? []).filter((t) => t > from);
+  if (list.length >= share) return false;
+  spoken.set(id, [...list, Date.now()]);
+  return true;
+}
+// Quiet connections are kept open, and empty places are given up.
+const caretaker = setInterval(() => {
+  for (const { res } of clients) res.write(": \n\n");
+  if (!resetting && !closing) guests.sweep().catch(() => {});
+}, 20000);
 let frame = 0;
 const tick = setInterval(() => {
   if (watching() && !failed) {
@@ -494,9 +549,12 @@ const tick = setInterval(() => {
   }
 }, 50);
 const checkpoint = setInterval(() => {
-  if (watching() && !failed) save();
+  if (watching() && !failed) {
+    save();
+    guests.save().catch(() => {});
+  }
 }, 5000);
-server.listen(port, "127.0.0.1", () =>
+server.listen(port, process.env.HOST || "127.0.0.1", () =>
   console.log("Agentara running at http://127.0.0.1:" + port),
 );
 if (social)
@@ -513,9 +571,13 @@ async function close() {
   clearInterval(planner);
   clearInterval(tick);
   clearInterval(checkpoint);
+  clearInterval(caretaker);
   if (resetting) await resetting.catch(() => {});
   social?.stop();
-  if (!failed) await save();
+  if (!failed) {
+    await save();
+    await guests.save().catch(() => {});
+  }
   await store.close();
   process.exit(failed ? 1 : 0);
 }

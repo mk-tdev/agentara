@@ -1,4 +1,5 @@
 import test from "node:test";
+import { screening, cleared } from "./helpers.mjs";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { openStore } from "../server/store.mjs";
@@ -227,6 +228,7 @@ test("two nearby speakers use separate prompts and only their actual words are s
   }
   const sent = [];
   const fake = async (url, opts) => {
+    if (screening(opts)) return cleared;
     sent.push(JSON.parse(opts.body).messages);
     const content =
       sent.length === 1
@@ -249,7 +251,7 @@ test("two nearby speakers use separate prompts and only their actual words are s
     db,
     store,
     true,
-    { OPENAI_API_KEY: "mock", PHASE2_DAILY_CALLS: "2" },
+    { OPENAI_API_KEY: "mock", PHASE2_DAILY_CALLS: "4" },
     fake,
   );
   await control(

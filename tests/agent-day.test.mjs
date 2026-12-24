@@ -7,6 +7,7 @@ import { fresh, simulation } from "../server/simulation.mjs";
 import { openStore } from "../server/store.mjs";
 import { control, initialize } from "../server/control.mjs";
 import { resetWorld } from "../server/rebirth.mjs";
+import { screening, cleared } from "./helpers.mjs";
 
 const route = { provider: "openai", model: "gpt-6-luna" };
 const env = { PHASE2_DAILY_USD: "5", OPENAI_API_KEY: "mock" };
@@ -153,8 +154,10 @@ test("chance greetings require physical proximity, need no free walk slot and re
   const s = fresh(1300);
   s.wallets = s.people.map(() => 10000);
   let calls = 0;
-  const a = await society(s, db, {}, true, env, async () =>
-    response(++calls === 1 ? "TALK Clear night." : "PASS"),
+  const a = await society(s, db, {}, true, env, async (url, q) =>
+    screening(q)
+      ? cleared
+      : response(++calls === 1 ? "TALK Clear night." : "PASS"),
   );
   await control(
     db,

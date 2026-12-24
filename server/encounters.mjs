@@ -4,12 +4,13 @@ import { weekday } from "../src/almanac.js";
 import { permittedText } from "./boundaries.mjs";
 import { location } from "../src/rooms.js";
 import { minutes } from "../src/hikes.js";
+import { shift, standing, onTheirMind } from "./bonds.mjs";
 
 export const turnFormat = [
-  'Return one JSON object only: {"action":"talk","say":"your spoken words","feeling":"same","friend":"unsure"}.',
-  "Choose action talk to continue, end for your last words, pass for silence, propose to suggest or revise a future meeting, accept or decline to answer the other person’s open offer. Only a spoken acceptance of that offer books it. Do not claim a booking in ordinary talk.",
-  'For propose also include "where" (an exact key from places), "when" (24-hour HH:MM), "day" (valley day number, today or tomorrow), and "activity" ("meet" or "walk"). Say the same time and place aloud. Pick your own terms. Leave travel time.',
-  "Use feeling warmer, same or cooler for how hearing this person changed your opinion in this conversation. Use friend yes only if you personally consider them a friend, no if you do not, unsure to leave unchanged. These are private. A polite greeting alone need not change anything. Omit say only for pass. Use plain speech, no stage directions or speaker prefix.",
+  'Return one JSON object only: {"action":"talk","say":"your spoken words","feeling":"same","friend":"unsure","impression":""}.',
+  "Choose action talk to continue, end for your last words, pass for silence, propose to suggest or change a meeting, accept or decline to answer the other person’s open offer. Only a spoken acceptance of that offer books it. Do not claim a booking in ordinary talk.",
+  'To make a plan, use action propose with "slot" set to a letter from openings, and say that same day, time and place aloud in your own way. You may set your own terms instead with "where" (a key from places), "when" (24-hour HH:MM) and "day" (valley day number, today or tomorrow). Add "activity": "meet" or "walk". If openings is empty, do not propose.',
+  "feeling is how hearing this person changed your opinion of them in this conversation: much warmer, warmer, same, cooler or much cooler. Kindness, a shared joke, being remembered or real help warms people. Being brushed off, nagged, contradicted or let down cools them. Plain small talk is same. friend is yes only if you personally count them as a friend, no if you do not, unsure to leave it as it is. impression is at most 12 words you would never say aloud about how you see them now, or empty. All three are private. Omit say only for pass. Plain speech, no stage directions or speaker prefix.",
 ].join(" ");
 
 const normalized = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -99,6 +100,94 @@ export function meeting(pair, v, t, choices, s) {
   return { where: v.where, at, activity: v.activity };
 }
 
+// What was said aloud is what gets booked. The fields fill in whatever the
+// sentence leaves out, and a field that makes no sense is never guessed at.
+export function spokenTerms(v, picked, t, choices) {
+  const say = v.say ?? "",
+    out = {
+      where: picked?.where ?? v.where,
+      when: picked?.when ?? v.when,
+      day: picked?.day ?? v.day,
+      activity: v.activity === "walk" ? "walk" : "meet",
+    };
+  const heard = Object.keys(choices)
+    .filter((k) => say.toLowerCase().includes(plainPlace(k)))
+    .sort((a, b) => plainPlace(b).length - plainPlace(a).length)[0];
+  if (out.where == null || (picked && heard)) out.where = heard ?? out.where;
+  const clockwise = (text) => {
+    const c = /\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b/i.exec(text);
+    if (!c) return;
+    const h = (Number(c[1]) % 12) + (c[3].toLowerCase() === "p" ? 12 : 0);
+    return String(h).padStart(2, "0") + ":" + (c[2] ?? "00");
+  };
+  out.when =
+    clockwise(say) ??
+    (typeof out.when === "string"
+      ? (clockwise(out.when) ?? out.when)
+      : out.when);
+  // "3:30" is the afternoon. Nobody here means the middle of the night.
+  const bare = /^(\d{1,2}):([0-5]\d)$/.exec(out.when ?? "");
+  if (bare?.[1].length === 1)
+    out.when =
+      String(Number(bare[1]) + (bare[1] < 7 ? 12 : 0)).padStart(2, "0") +
+      ":" +
+      bare[2];
+  if (/\btomorrow\b/i.test(say)) out.day = dayOf(t) + 1;
+  else if (/\b(today|tonight|this (?:morning|afternoon|evening))\b/i.test(say))
+    out.day = dayOf(t);
+  else if (out.day == null && /^\d\d:\d\d$/.test(out.when ?? "")) {
+    const [h, m] = out.when.split(":").map(Number);
+    out.day = dayOf(t) + (h * 60 + m > (t % 1440) + 20 ? 0 : 1);
+  }
+  return out;
+}
+const plainPlace = (k) => spots[k][2].toLowerCase().replace(/^the /, "");
+
+// Two or three times that would really work for both of them. A model picks
+// from these far more reliably than it does the arithmetic of two diaries.
+export function openings(pair, t, choices, s) {
+  const [a, b] = pair.map((i) => profiles[i].likes),
+    liked = Object.keys(choices).filter((k) => a.includes(k) || b.includes(k)),
+    keys = [
+      ...liked,
+      ...Object.keys(choices)
+        .filter((k) => !liked.includes(k))
+        .sort(() => Math.random() - 0.5),
+    ].slice(0, 6);
+  if (!keys.length) return [];
+  const found = [];
+  let last = 0;
+  for (let at = Math.ceil((t + 40) / 30) * 30; at < t + 2160; at += 30) {
+    if (at - last < 180) continue;
+    const m = at % 1440;
+    if (m < 420 || m > 1260) continue;
+    const where = keys[found.length % keys.length],
+      day = dayOf(at),
+      when =
+        String(Math.floor(m / 60)).padStart(2, "0") +
+        ":" +
+        String(m % 60).padStart(2, "0");
+    if (!meeting(pair, { where, when, day, activity: "meet" }, t, choices, s))
+      continue;
+    found.push({
+      slot: "ABC"[found.length],
+      where,
+      when,
+      day,
+      place: spots[where][2],
+      said: (day === dayOf(t) ? "today" : "tomorrow") + " at " + clock(at),
+    });
+    last = at;
+    if (found.length === 3) break;
+  }
+  return found;
+}
+// People drop hints about meeting again mostly to those they already like.
+const inclined = (m, i, j) => {
+  const n = m.people[i].links[j] ?? 0;
+  return Math.random() < (n >= 25 ? 0.5 : n >= 8 ? 0.35 : n >= 0 ? 0.2 : 0.03);
+};
+
 // Each conversation has its own persisted shared transcript. Private appraisals
 // are stored per observer and never forwarded in the other person's input.
 export function conversations({
@@ -114,6 +203,8 @@ export function conversations({
   gathering,
   current,
   closing,
+  // Every spoken line is checked before anyone hears it.
+  vet = async () => null,
 }) {
   m.dialogues ??= [];
   for (const p of m.people) p.bonds ??= {};
@@ -138,6 +229,12 @@ export function conversations({
     m.dialogues = m.dialogues.filter((x) => x !== c);
     for (const i of c.pair) {
       const other = c.pair.find((j) => i !== j);
+      // Time spent together counts for something, unless it went badly.
+      if (c.count >= 4 && (c.delta[i] ?? 0) >= 0)
+        m.people[i].links[other] = Math.min(
+          100,
+          (m.people[i].links[other] ?? 0) + 1,
+        );
       m.people[i].next = Math.max(m.people[i].next, now() + 60);
       if (c.count)
         record(i, "outcome", reason, {
@@ -157,7 +254,7 @@ export function conversations({
       b.spoken++;
       b.last = c.id;
     }
-    const change = v.feeling === "warmer" ? 1 : v.feeling === "cooler" ? -1 : 0;
+    const change = shift(v.feeling);
     // A long chat is one encounter. Revisions replace, never stack, its effect.
     const previous = c.delta[i] ?? 0;
     if (change !== 0) {
@@ -165,6 +262,13 @@ export function conversations({
       c.delta[i] = change;
     }
     if (v.friend === "yes" || v.friend === "no") b.friend = v.friend === "yes";
+    if (
+      typeof v.impression === "string" &&
+      v.impression.trim() &&
+      v.impression.length < 160 &&
+      permittedText(v.impression)
+    )
+      b.impression = v.impression.trim();
     self.links[j] ??= before;
     if (self.links[j] !== before || b.friend !== old)
       record(
@@ -186,6 +290,7 @@ export function conversations({
           other: j,
           conversation: c.id,
           friend: b.friend,
+          impression: b.impression,
           before,
           after: self.links[j],
           call,
@@ -204,6 +309,8 @@ export function conversations({
       count: 0,
       said: [],
       delta: {},
+      mind: onTheirMind(i, j, s, m),
+      hopes: inclined(m, i, j),
     };
     if (!valid(c)) return;
     m.dialogues.push(c);
@@ -225,6 +332,10 @@ export function conversations({
     const choices = c.pair.some(current)
       ? {}
       : Object.fromEntries(venuesForPair.map((k) => [k, spots[k][2]]));
+    const slots =
+      Object.keys(choices).length && c.count
+        ? openings(c.pair, now(), choices, s)
+        : [];
     const last = c.said.at(-1);
     const offer = c.offer;
     const turnData = {
@@ -236,12 +347,26 @@ export function conversations({
       })),
       relationship: {
         affinity: m.people[i].links[j] ?? 0,
+        standing: standing(m.people[i].links[j] ?? 0),
         friend: m.people[i].bonds[j]?.friend ?? false,
+        impression: m.people[i].bonds[j]?.impression,
         priorConversations:
           (m.people[i].bonds[j]?.spoken ?? 0) -
           Number(m.people[i].bonds[j]?.last === c.id),
       },
+      // Only the one who opens needs something to open with.
+      onYourMind: c.count < 2 && i === c.pair[0] ? c.mind : undefined,
+      openersToAvoid: c.count ? undefined : m.openers?.slice(0, 5),
       places: choices,
+      openings: slots.map(({ slot, place, said }) => ({ slot, place, said })),
+      hint:
+        c.count >= 12
+          ? "You have both been standing here a good while. Bring this to a close."
+          : c.hopes && slots.length && i === c.pair[0] && c.count >= 2 && !offer
+            ? "You would like to see " +
+              first(j) +
+              " again soon. If it fits what was just said, propose one of the openings now."
+            : undefined,
       offer: offer
         ? {
             from: profiles[offer.by].name,
@@ -256,7 +381,10 @@ export function conversations({
     c.pending = true;
     jobs.add(c.id);
     ask(i, c.count ? "reply" : c.task, turnData, c.id, j)
-      .then((answer) => {
+      .then(async (answer) => {
+        if (!m.dialogues.includes(c)) return;
+        const v = parseTurn(answer.text);
+        const refused = v?.say ? await vet(i, c, v.say) : null;
         if (!m.dialogues.includes(c)) return;
         c.pending = false;
         if (!valid(c))
@@ -264,7 +392,7 @@ export function conversations({
             c,
             "The residents parted or another commitment intervened.",
           );
-        const v = parseTurn(answer.text);
+        if (refused) return close(c, refused);
         if (!v) return close(c, answer.reason || "No valid spoken turn.");
         if (
           v.say &&
@@ -276,6 +404,7 @@ export function conversations({
         appraise(c, i, j, v, answer.call);
         if (v.action === "pass")
           return close(c, first(i) + " chose to leave the conversation.");
+        if (!c.count) m.openers = [v.say, ...(m.openers ?? [])].slice(0, 12);
         c.count++;
         c.said.push({ speaker: i, text: v.say });
         // Bound only the working transcript. All turns remain in both journals.
@@ -291,7 +420,16 @@ export function conversations({
         both({ pair: c.pair }, "message", v.say, detail);
         c.feedback = {};
         if (v.action === "propose") {
-          const proposal = meeting(c.pair, v, now(), choices, s);
+          const picked = slots.find(
+            (o) => o.slot === String(v.slot ?? "").toUpperCase(),
+          );
+          const proposal = meeting(
+            c.pair,
+            spokenTerms(v, picked, now(), choices),
+            now(),
+            choices,
+            s,
+          );
           c.offer = proposal ? { ...proposal, by: i } : null;
           if (proposal)
             both(
@@ -309,11 +447,19 @@ export function conversations({
                 ".",
               { conversation: c.id },
             );
-          else
+          else {
             c.feedback = {
               [i]: "That proposal was not schedulable. No commitment exists.",
-              [j]: "The suggested arrangement cannot be booked. No commitment exists.",
+              [j]: "That time or place does not work for the two of you, so there is nothing to accept. Say so, or propose one of your own openings.",
             };
+            both(
+              { pair: c.pair },
+              "outcome",
+              first(i) +
+                " suggested a time or place that does not fit both their days, so nothing was booked.",
+              { conversation: c.id },
+            );
+          }
         } else if (v.action === "accept" || v.action === "decline") {
           if (offer?.by === j) {
             const ok =

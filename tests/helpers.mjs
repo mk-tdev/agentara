@@ -106,3 +106,15 @@ export function turnout(e) {
       (p.room || null) === (rooms[e.place] ? e.place : null),
   ).length;
 }
+
+// The safety check that every spoken line passes through. Fakes answer it
+// here, so that tests can count and inspect what residents say themselves.
+export const screening = (options) =>
+  /Classify only the current side/.test(options.body);
+export const cleared = {
+  ok: true,
+  json: async () => ({
+    choices: [{ message: { content: "ALLOW" } }],
+    usage: { prompt_tokens: 0, completion_tokens: 0 },
+  }),
+};

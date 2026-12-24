@@ -16,7 +16,7 @@ export async function resetWorld(db, store, live, command) {
   const next = fresh();
   await db.transaction(async (tx) => {
     await tx.exec(
-      "TRUNCATE town,chats,wages,sales,purchases,wallets,vendors,cafe,allowance_cycle,pilot_state,pilot_events RESTART IDENTITY",
+      "TRUNCATE town,chats,wages,sales,purchases,wallets,vendors,cafe,allowance_cycle,guests,pilot_state,pilot_events RESTART IDENTITY",
     );
     if (command.scope === "all") {
       await tx.exec(

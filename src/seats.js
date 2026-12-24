@@ -12,6 +12,7 @@ import {
   porch,
   pool,
 } from "./town.js";
+import { everyone } from "./crowd.js";
 import { warmLevel } from "./terrain.js";
 import { distance, footing } from "./map.js";
 import { gatherings } from "./gatherings.js";
@@ -127,7 +128,7 @@ const aboard = [-0.85, 0, 0.85].map((x) => ({
 }));
 export const seats = [...outside, ...Object.values(inside).flat(), ...aboard];
 const taken = (s, me, seat) =>
-  s.people.some(
+  everyone(s).some(
     (q) =>
       q !== me &&
       (q.room || null) === seat.room &&

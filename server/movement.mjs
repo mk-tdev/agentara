@@ -8,6 +8,7 @@ import {
   firm,
   reach,
 } from "../src/map.js";
+import { everyone, absent } from "../src/crowd.js";
 import { deepAt } from "../src/water.js";
 import { roadAt, slope } from "../src/terrain.js";
 import {
@@ -28,18 +29,18 @@ const limit = ([x, z]) =>
   z > reach.north &&
   z < reach.south;
 function others(s, p, key) {
-  return s.people.filter(
-    (q, i) =>
-      q !== p && (s.inside || i !== visitorId) && (q.room || null) === key,
+  return everyone(s).filter(
+    (q) => q !== p && (q.room || null) === key && !absent(s, q),
   );
 }
 export function vacant(s, p, key, point) {
   if (!walkable(key, point)) return false;
-  for (let j = 0; j < s.people.length; j++) {
-    const q = s.people[j];
-    if (q === p || (!s.inside && j === visitorId) || (q.room || null) !== key)
-      continue;
-    if ((q.pos[0] - point[0]) ** 2 + (q.pos[1] - point[1]) ** 2 < spacing ** 2)
+  for (const q of everyone(s)) {
+    if (q === p || (q.room || null) !== key) continue;
+    if (
+      (q.pos[0] - point[0]) ** 2 + (q.pos[1] - point[1]) ** 2 < spacing ** 2 &&
+      !absent(s, q)
+    )
       return false;
   }
   return true;
@@ -125,13 +126,17 @@ function allowedStep(s, p, next) {
   const [x, z] = p.pos,
     dx = next[0] - x,
     dz = next[1] - z;
-  for (let j = 0; j < s.people.length; j++) {
-    const q = s.people[j];
-    if (q === p || (!s.inside && j === visitorId) || !sameSpace(p, q)) continue;
+  for (const q of everyone(s)) {
+    if (q === p || !sameSpace(p, q)) continue;
     const a = q.pos[0] - x,
       b = q.pos[1] - z;
     const t = (a * dx + b * dz) / (dx * dx + dz * dz);
-    if (t > 0 && t < 1 && (a - t * dx) ** 2 + (b - t * dz) ** 2 < spacing ** 2)
+    if (
+      t > 0 &&
+      t < 1 &&
+      (a - t * dx) ** 2 + (b - t * dz) ** 2 < spacing ** 2 &&
+      !absent(s, q)
+    )
       return false;
   }
   return true;

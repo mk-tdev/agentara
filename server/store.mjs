@@ -20,9 +20,13 @@ export async function openStore(path, locate, database) {
  CREATE INDEX IF NOT EXISTS pass_index ON purchases(place,buyer,expires);
  CREATE TABLE IF NOT EXISTS wages(resident int REFERENCES wallets,day int,cents int,PRIMARY KEY(resident,day));
  CREATE TABLE IF NOT EXISTS chats(id serial PRIMARY KEY, resident int, message text, reply text, at_minute int);
+ CREATE TABLE IF NOT EXISTS guests(id serial PRIMARY KEY, token text UNIQUE, name text, data jsonb, created timestamptz NOT NULL DEFAULT now(), seen timestamptz NOT NULL DEFAULT now());
+ ALTER TABLE chats ADD COLUMN IF NOT EXISTS guest int NOT NULL DEFAULT 0;
  `);
   // Wallet 0 is the visitor's, so it stays put if the population changes.
-  const walletId = (i) => (i === visitorId ? 0 : i + 1);
+  // Visitors after the first keep theirs well clear of the roster.
+  const walletId = (i, guest) =>
+    i === visitorId ? (guest ? 1000 + guest : 0) : i + 1;
   if (database)
     await db.exec(
       "CREATE TABLE IF NOT EXISTS allowance_cycle(id int PRIMARY KEY, week int NOT NULL)",
@@ -37,6 +41,7 @@ export async function openStore(path, locate, database) {
   }
   async function seed(tx) {
     await tx.exec("INSERT INTO cafe VALUES(1,16,20,0) ON CONFLICT DO NOTHING");
+    await tx.exec("INSERT INTO guests(id) VALUES(0) ON CONFLICT DO NOTHING");
     await tx.query("INSERT INTO wallets VALUES(0,$1) ON CONFLICT DO NOTHING", [
       database ? 10000 : 3000,
     ]);
@@ -82,14 +87,21 @@ export async function openStore(path, locate, database) {
     );
     const passes = (
       await tx.query(
-        "SELECT place,MAX(expires) as expires FROM purchases WHERE buyer=0 AND expires IS NOT NULL GROUP BY place",
+        "SELECT place,buyer,MAX(expires) as expires FROM purchases WHERE (buyer=0 OR buyer>1000) AND expires IS NOT NULL GROUP BY place,buyer",
       )
     ).rows;
-    for (const { place, expires } of passes) vendors[place].expires = expires;
+    const guestPasses = {};
+    for (const { place, buyer, expires } of passes)
+      if (buyer) (guestPasses[buyer - 1000] ??= {})[place] = expires;
+      else vendors[place].expires = expires;
     return {
       cafe,
       vendors,
       wallets: folk.map((_, i) => purse.get(walletId(i))),
+      purses: Object.fromEntries(
+        rows.flatMap((r) => (r.id > 1000 ? [[r.id - 1000, r.cents]] : [])),
+      ),
+      passes: guestPasses,
     };
   }
   const mcp = new McpServer({ name: "agentara-town", version: "1.0.0" });
@@ -107,35 +119,36 @@ export async function openStore(path, locate, database) {
           .min(0)
           .max(folk.length - 1),
         order: z.string().uuid(),
+        guest: z.number().int().positive().optional(),
       },
     },
-    async ({ buyer, order }) => {
+    async ({ buyer, order, guest }) => {
       return result(
         await db.transaction(async (tx) => {
           const { rows } = await tx.query("SELECT * FROM sales WHERE id=$1", [
             order,
           ]);
           if (rows.length)
-            return rows[0].buyer === walletId(buyer)
+            return rows[0].buyer === walletId(buyer, guest)
               ? { ...(await balances(tx)), repeat: true }
               : { error: "Order already taken" };
-          const { pos, time, room } = locate(buyer);
+          const { pos, time, room } = locate(buyer, guest);
           if (!counter({ pos, room }, "coffee"))
             return { error: "Walk closer to the Lakeside Café" };
-          const { cafe, wallets } = await balances(tx);
+          const { cafe, wallets, purses } = await balances(tx),
+            funds = guest ? purses[guest] : wallets[buyer];
           if (!cafe.beans || !cafe.milk)
             return { error: "Out of lattes until tomorrow" };
-          if (wallets[buyer] < 450)
-            return { error: "Not enough money for a latte" };
+          if (!(funds >= 450)) return { error: "Not enough money for a latte" };
           await tx.query("UPDATE wallets SET cents=cents-450 WHERE id=$1", [
-            walletId(buyer),
+            walletId(buyer, guest),
           ]);
           await tx.exec(
             "UPDATE cafe SET milk=milk-1,beans=beans-1,revenue=revenue+450",
           );
           await tx.query("INSERT INTO sales VALUES($1,$2,450,$3)", [
             order,
-            walletId(buyer),
+            walletId(buyer, guest),
             Math.floor(time),
           ]);
           return balances(tx);
@@ -155,13 +168,14 @@ export async function openStore(path, locate, database) {
           .min(0)
           .max(folk.length - 1),
         order: z.string().uuid(),
+        guest: z.number().int().positive().optional(),
         place: z.enum(Object.keys(products)),
       },
     },
-    async ({ buyer, order, place }) =>
+    async ({ buyer, order, place, guest }) =>
       result(
         await db.transaction(async (tx) => {
-          const account = walletId(buyer),
+          const account = walletId(buyer, guest),
             { price, days } = products[place];
           const prior = (
             await tx.query("SELECT buyer,place FROM purchases WHERE id=$1", [
@@ -172,7 +186,7 @@ export async function openStore(path, locate, database) {
             return prior.buyer === account && prior.place === place
               ? { ...(await balances(tx)), repeat: true }
               : { error: "Order already used" };
-          const { pos, time, room } = locate(buyer),
+          const { pos, time, room } = locate(buyer, guest),
             minute = Math.floor(time);
           if (!counter({ pos, room }, place))
             return { error: "Walk to the entrance first" };
@@ -186,9 +200,10 @@ export async function openStore(path, locate, database) {
             ).rows.length
           )
             return { ...(await balances(tx)), admitted: true };
-          const { vendors, wallets } = await balances(tx);
+          const { vendors, wallets, purses } = await balances(tx),
+            funds = guest ? purses[guest] : wallets[buyer];
           if (!vendors[place].remaining) return { error: "Sold out for today" };
-          if (wallets[buyer] < price) return { error: "Not enough money" };
+          if (!(funds >= price)) return { error: "Not enough money" };
           await tx.query("UPDATE wallets SET cents=cents-$1 WHERE id=$2", [
             price,
             account,
@@ -238,10 +253,15 @@ export async function openStore(path, locate, database) {
         return { ...(await balances(tx)), paid: !!rows.length };
       });
     },
-    async buy(buyer, order, place = "coffee") {
+    async buy(buyer, order, place = "coffee", guest) {
       const response = await client.callTool({
         name: place === "coffee" ? "buy_latte" : "buy_local",
-        arguments: { buyer, order, ...(place === "coffee" ? {} : { place }) },
+        arguments: {
+          buyer,
+          order,
+          ...(guest ? { guest } : {}),
+          ...(place === "coffee" ? {} : { place }),
+        },
       });
       if (response.isError) throw Error("Order failed");
       return JSON.parse(response.content[0].text);
@@ -255,17 +275,53 @@ export async function openStore(path, locate, database) {
         [JSON.stringify(data)],
       );
     },
-    async record(i, message, reply, time) {
+    // Visitors are known by a random token in their own browser. Only its hash
+    // is kept. Number 0 is the visitor held in the town's own record.
+    async guest(token, claim = false) {
+      const known = (
+        await db.query("SELECT id,name,data FROM guests WHERE token=$1", [
+          token,
+        ])
+      ).rows[0];
+      if (known) return known;
+      if (claim) {
+        const { rows } = await db.query(
+          "UPDATE guests SET token=$1 WHERE id=0 AND token IS NULL RETURNING id,name,data",
+          [token],
+        );
+        if (rows.length) return rows[0];
+      }
+      return db.transaction(async (tx) => {
+        const row = (
+          await tx.query(
+            "INSERT INTO guests(token) VALUES($1) RETURNING id,name,data",
+            [token],
+          )
+        ).rows[0];
+        await tx.query(
+          "INSERT INTO wallets VALUES($1,$2) ON CONFLICT DO NOTHING",
+          [walletId(visitorId, row.id), database ? 10000 : 3000],
+        );
+        return row;
+      });
+    },
+    async saveGuest(id, name, data) {
       await db.query(
-        "INSERT INTO chats(resident,message,reply,at_minute) VALUES($1,$2,$3,$4)",
-        [i, message, reply, Math.floor(time)],
+        "UPDATE guests SET name=$2,data=$3,seen=now() WHERE id=$1",
+        [id, name ?? null, data ? JSON.stringify(data) : null],
       );
     },
-    async history(i) {
+    async record(i, message, reply, time, guest = 0) {
+      await db.query(
+        "INSERT INTO chats(resident,message,reply,at_minute,guest) VALUES($1,$2,$3,$4,$5)",
+        [i, message, reply, Math.floor(time), guest],
+      );
+    },
+    async history(i, guest = 0) {
       return (
         await db.query(
-          "SELECT message,reply,at_minute FROM chats WHERE resident=$1 ORDER BY id DESC LIMIT 16",
-          [i],
+          "SELECT message,reply,at_minute FROM chats WHERE resident=$1 AND guest=$2 ORDER BY id DESC LIMIT 16",
+          [i, guest],
         )
       ).rows.reverse();
     },

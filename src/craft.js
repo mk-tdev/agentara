@@ -1,4 +1,5 @@
 // Kayaks and rowboats: how they look, how they handle, and how you hold on.
+import { crewed } from "./crowd.js";
 import * as T from "three";
 import { Kit } from "./kit.js";
 import { fleet, afloat, hull, clearance } from "./water.js";
@@ -609,9 +610,22 @@ export function makeCraft(scene, materials, stir) {
           c.z += (me.pos[1] - c.z) * k;
           c.a +=
             Math.atan2(Math.sin(me.angle - c.a), Math.cos(me.angle - c.a)) * k;
-        } else Object.assign(c, { x: at.x, z: at.z, a: at.a });
-        const e = on ? way.effort : 0,
-          beat = Math.sin(way.phase);
+          c.way = null;
+        } else if (crewed(s, i) && Math.hypot(at.x - c.x, at.z - c.z) < 6) {
+          // Somebody else's boat, eased between one report and the next.
+          const k = 1 - Math.exp(-dt * 9),
+            turn = Math.atan2(Math.sin(at.a - c.a), Math.cos(at.a - c.a)),
+            v = (Math.hypot(at.x - c.x, at.z - c.z) * k) / Math.max(dt, 1e-3);
+          c.x += (at.x - c.x) * k;
+          c.z += (at.z - c.z) * k;
+          c.a += turn * k;
+          c.way ??= { phase: 0, effort: 0 };
+          c.way.effort += (Math.min(1, v) - c.way.effort) * k;
+          c.way.phase += dt * 3.4 * c.way.effort;
+        } else Object.assign(c, { x: at.x, z: at.z, a: at.a, way: null });
+        const pull = c.way || way,
+          e = on ? way.effort : c.way ? c.way.effort : 0,
+          beat = Math.sin(pull.phase);
         // The ferry's swell lifts and rolls whatever is afloat nearby.
         const far = Math.hypot(ferry.x - c.x, ferry.z - c.z),
           swell = (ferry.way || 0) * Math.max(0, 1 - far / 55);
@@ -672,12 +686,12 @@ export function makeCraft(scene, materials, stir) {
           c.sit = damp(c.sit ?? -away, -away, 2.6, dt);
         } else if (c.kind === "kayak") {
           const p = c.blades[0];
-          if (on) {
+          if (on || c.way) {
             // Dip one side, then the other. Turning favors the outer blade.
             p.position.set(0, 0.6 - Math.abs(beat) * 0.09 * e, 0.34);
             p.rotation.set(
               0,
-              Math.cos(way.phase) * 0.42 * e,
+              Math.cos((c.way || way).phase) * 0.42 * e,
               beat * 0.56 * e + way.lean * 0.1 * e,
               "YXZ",
             );
@@ -688,14 +702,15 @@ export function makeCraft(scene, materials, stir) {
         } else
           c.blades.forEach((o, j) => {
             const side = j ? 1 : -1,
-              pull = on ? Math.cos(way.phase) * 0.42 * e : 0,
+              pull =
+                on || c.way ? Math.cos((c.way || way).phase) * 0.42 * e : 0,
               // Blades hover low, bite deep, and skim back turned flat.
               dip =
                 -0.25 +
                 e *
                   (beat > 0 ? -0.135 * Math.min(1, beat * 2.2) : -0.07 * beat),
               flat = e * T.MathUtils.clamp(-beat * 3, 0, 1) * 1.25;
-            if (on)
+            if (on || c.way)
               o.rotation.set(
                 -side * flat,
                 (side > 0 ? 0 : PI) - side * (pull + 0.12),
@@ -802,7 +817,11 @@ export function makeCraft(scene, materials, stir) {
         ? [0.05, 0]
         : c.kind === "kayak"
           ? [0.08, Math.cos((c.way || way).phase) * 0.3 * (c.way || way).effort]
-          : [0.1 + Math.cos(way.phase) * 0.3 * way.effort, 0],
+          : [
+              0.1 +
+                Math.cos((c.way || way).phase) * 0.3 * (c.way || way).effort,
+              0,
+            ],
     // The stern bench of the rowboat, for whoever came along.
     guest(c) {
       c.root.updateMatrixWorld(true);

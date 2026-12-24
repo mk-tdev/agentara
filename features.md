@@ -1,6 +1,6 @@
 # Features
 
-The plan for Agentara, in two phases. Phase 1, the valley, is what we are working on now. Phase 2, the agentic part, is written down here and not started.
+The plan for Agentara, in two phases. Phase 1 is the valley itself. Phase 2, the agentic part, is running and growing.
 
 Got a new idea or scenario? Drop it in the [inbox](#inbox) in any form. It gets sorted from there.
 
@@ -88,7 +88,17 @@ Add new ones to the [inbox](#inbox).
 
 ## Phase 2: agentic AI
 
-Status: **not started**. Begins once the valley feels right.
+Status: **in progress**. See [how to run it](docs/phase-2/local.md).
+
+### Built so far
+
+- All 50 residents have their own persona, memory, goals and daily choices, and talk when they meet
+- Two residents can agree on a place and time in their own words, then really go
+- Friendships start from the biographies and grow or cool with every conversation, with a private impression of each person
+- Every spoken line passes a safety check, between residents as well as with visitors
+- Mission Control: real faces, a live map, a web of relationships, a daily summary, transcripts, prompts and costs
+- The town rests while nobody is looking, so an open tab does not spend money overnight
+- Many visitors at once, each with a name, wallet and private conversations
 
 ### What we want
 
@@ -98,7 +108,7 @@ Status: **not started**. Begins once the valley feels right.
 
 ### Waiting for this phase
 
-These need agents that remember, so they are planned here and not started.
+These build on agents that remember. Residents already remember conversations with you. The rest is not started.
 
 1. **Neighbors who remember you.** People greet you by how well they know you. Kwame saves you a seat by the fire. Someone leaves honey cake at your cabin after you have helped them.
 2. **Small favors.** Carry bread to Arthur, find a lost goat, take a letter up to Heron Hut. No timers and no scores, only a reason to wander and a thank-you.
@@ -136,6 +146,12 @@ These exist today and can be reused or replaced.
 - An early trial of AI conversation and day planning, off unless you add an OpenAI key (`server/dialogue.mjs`).
 - Shops with stock, prices and payments (`server/store.mjs`).
 - An older, longer proposal from before the town was redesigned (`concept/design.md`).
+
+### Ideas for many visitors
+
+- Visitors talk to each other, face to face
+- See each other on horseback, on the bicycle and in the balloon
+- Residents introduce visitors who would get along
 
 ## Inbox
 

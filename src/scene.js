@@ -409,6 +409,7 @@ export async function start(world, progress) {
         if (!old) return;
         data.step.forEach(([x, z, angle, moving, room, pose, at], i) => {
           const p = old.people[i];
+          if (!p) return;
           if (
             i === visitorId &&
             performance.now() - driving < 500 &&
@@ -431,6 +432,8 @@ export async function start(world, progress) {
         Object.assign(old, { riding, horse, sled, tea, playing, bake });
         Object.assign(old, { biking, bike, balloon, lift, cabin });
         Object.assign(old, { easel, reading });
+        for (const [k, x, z, a] of data.boats ?? [])
+          if (old.craft?.[k]) Object.assign(old.craft[k], { x, z, a });
         Object.assign(old.people[visitorId], { trip, path });
       } else {
         const p = old?.people[visitorId];
@@ -441,9 +444,37 @@ export async function start(world, progress) {
         )
           Object.assign(data.people[visitorId], { pos: p.pos, angle: p.angle });
         world.state = data;
+        welcome(data);
       }
     },
   });
+  // Other visitors come after everybody who belongs to the valley. Each has a
+  // figure made for them when they arrive.
+  const bodies = [];
+  function welcome(data) {
+    for (let i = folk.length; i < data.people.length; i++) {
+      const p = data.people[i];
+      if (!p.guest || p.room === "away") continue;
+      smooth[i] ??= { x: 0, z: 0, y: 0, fresh: true, speed: 0 };
+      marks[i] ??= { el: el("name", p.name), on: false };
+      if (marks[i].el.textContent !== p.name) marks[i].el.textContent = p.name;
+      if (bodies[i] === p.look) continue;
+      const look = (bodies[i] = p.look);
+      makePerson(visitorId, looks[look]).then(async (next) => {
+        await settled();
+        if (bodies[i] !== look) return;
+        const old = people[i];
+        old?.root.parent?.remove(old.root);
+        next.root.visible = false;
+        world.anchors[i] ??= new T.Vector3();
+        smooth[i].fresh = true;
+        people[i] = next;
+        scene.add(next.root);
+        world.avatars[i] = (await faces([look]))[0];
+        world.changed?.();
+      });
+    }
+  }
   // A moving camera is nudged by keys whether flying or walking.
   function vector() {
     const has = (...k) => k.some((x) => down.has(x));
@@ -668,7 +699,7 @@ export async function start(world, progress) {
     let best = null,
       near = 1e9;
     people.forEach((p, i) => {
-      if (i === visitorId || !p.root.visible || !marks[i].on) return;
+      if (!folk[i] || !p.root.visible || !marks[i].on) return;
       const { sx, sy, size } = marks[i];
       const dx = Math.abs(x - sx),
         dy = y - sy;
@@ -1434,10 +1465,16 @@ export async function start(world, progress) {
     // Residents ease between server updates.
     people.forEach((q, i) => {
       const p = s.people[i],
-        m = smooth[i];
+        m = smooth[i],
+        other = !!p?.guest;
+      if (!p) {
+        q.root.visible = marks[i].on = false;
+        return;
+      }
       const show =
         (i !== visitorId || s.inside) &&
         !["inn", "away"].includes(p.room) &&
+        !(other && ["balloon", "cable"].includes(p.room)) &&
         indoors(p) === roomKey;
       const afloat = p.room === "ferry";
       // Stepping between deck and pier happens in place.
@@ -1515,13 +1552,18 @@ export async function start(world, progress) {
 
       const y = swims
         ? swimmer.stand(dt, m, q.tall)
-        : at?.[2] && p.pose !== "sleep"
-          ? at[2] + (afloat ? ferry.now.y : 0)
-          : afloat
-            ? deck + ferry.now.y
-            : p.room
-              ? 0
-              : footing(m.x, m.z);
+        : other && p.room === "swim"
+          ? Math.max(
+              height(m.x, m.z),
+              -q.tall * 0.84 + Math.sin(t * 1.1 + i) * 0.02,
+            )
+          : at?.[2] && p.pose !== "sleep"
+            ? at[2] + (afloat ? ferry.now.y : 0)
+            : afloat
+              ? deck + ferry.now.y
+              : p.room
+                ? 0
+                : footing(m.x, m.z);
       const [wx, wz] = afloat ? toWorld(ferry.now, [m.x, m.z]) : [m.x, m.z];
       m.y = m.y == null || swims ? y : damp(m.y, y, 16, dt);
       q.root.position.set(wx, m.y, wz);
@@ -1543,7 +1585,7 @@ export async function start(world, progress) {
       // Something suitable to wear, fitted for one person at a time.
       const info = folk[i],
         warmly = !p.room || ["ferry", "lake", "race"].includes(p.room),
-        coat = visitor || info?.minor || i % 5 === 3 || i % 3 === 0;
+        coat = visitor || other || info?.minor || i % 5 === 3 || i % 3 === 0;
       let wear = attire({
         room: p.room,
         wet: visitor && wetFor > 0,
@@ -1555,7 +1597,8 @@ export async function start(world, progress) {
         winter: air.season.winter > 0.5,
         minor: info?.minor,
       });
-      if (visitor && s.outfit && warmly && wear !== "swim") wear = s.outfit;
+      const chosen_ = visitor ? s.outfit : p.outfit;
+      if (chosen_ && warmly && wear !== "swim") wear = chosen_;
       if (wear !== (m.wear ?? null) || m.body !== q) {
         if (
           visitor ||
@@ -1579,10 +1622,21 @@ export async function start(world, progress) {
         face = Math.atan2(self.pos[0] - m.x, self.pos[1] - m.z);
       q.root.rotation.y +=
         turn(q.root.rotation.y, face) * (1 - Math.exp(-dt * 9));
-      const guest = boat && i === s.passenger && p.room === "lake",
+      // Whoever else is out there sits in the boat they took.
+      const theirs =
+        p.room === "lake" && !visitor && i !== s.passenger
+          ? craft.list[
+              other
+                ? p.craft
+                : s.people.find((g) => g.guest && g.passenger === i)?.craft
+            ]
+          : null;
+      const guest =
+          p.room === "lake" &&
+          ((boat && i === s.passenger) || (!other && theirs)),
         rival = p.room === "race" ? craft.racers[crew.indexOf(i)] : null,
-        hull = rival || boat,
-        paddling = guest || rival || (i === visitorId && boat);
+        hull = rival || theirs || boat,
+        paddling = guest || rival || theirs || (i === visitorId && boat);
       if (paddling) {
         const { x = 0, y, z, turn: around } = craft.seat(hull);
         hull.root.updateMatrixWorld(true);
@@ -1742,7 +1796,7 @@ export async function start(world, progress) {
       } else if (i === visitorId && !p.room) treading.push([0, wx, wz]);
       if (paddling && !guest && d < 90) q.lean(...craft.back(hull));
       if (paddling && d < 90)
-        q.brace(guest ? craft.guest(boat) : craft.grip(hull));
+        q.brace(guest ? craft.guest(hull) : craft.grip(hull));
       const byFire =
         !!at && !p.room && distance(at, [campfire.x, campfire.z]) < 3.4;
       if (i === player && byFire) {
@@ -1776,7 +1830,9 @@ export async function start(world, progress) {
             onPorch(p) ||
             s.outfit === "rain")
         ) &&
-        (i === visitorId || (folk[i] && !folk[i].minor && i % 5 !== 3));
+        (i === visitorId ||
+          other ||
+          (folk[i] && !folk[i].minor && i % 5 !== 3));
       const under =
         !roomKey &&
         weather.umbrellas.hold(i, q.root, q.tall, pouring && dryHands, dt);

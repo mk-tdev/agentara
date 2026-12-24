@@ -92,7 +92,8 @@ test("either speaker can end a long exchange, with private and reversible views 
     [32, 16],
   ]) {
     assert.equal(x.m.people[i].bonds[j].friend, true);
-    assert.equal(x.m.people[i].links[j], 1);
+    // One conversation moves things once, however long and warm it is.
+    assert.equal(x.m.people[i].links[j], 3);
     assert.equal(x.m.people[i].bonds[j].spoken, 1);
   }
 });

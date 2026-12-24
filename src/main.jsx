@@ -157,6 +157,9 @@ world.send = async (name, data) => {
     world.send(...next);
   }
 };
+// Which page this is. The valley rests while nobody is looking at any of them.
+const tab = crypto.randomUUID();
+const idleAfter = 15 * 60000;
 const Face = ({ i, size = "" }) => (
   <img className={"face " + size} src={world.avatars[i]} alt="" />
 );
@@ -438,6 +441,52 @@ function Chat({ i, close, ai, settings, adrift }) {
     </section>
   );
 }
+// What people here call you. Residents remember it, other visitors see it.
+function NameField({ s, first, done }) {
+  const [name, edit] = useState(s.you?.name ?? ""),
+    [error, say] = useState("");
+  async function save(e) {
+    e.preventDefault();
+    if (first && !name.trim()) return skip();
+    try {
+      await post("name", { name });
+      if (first) done();
+      else notify("People here will call you " + name.trim() + ".");
+      say("");
+    } catch (e) {
+      say(e.message);
+    }
+  }
+  function skip() {
+    localStorage.setItem("agentara-unnamed", "1");
+    done();
+  }
+  return (
+    <form className="call-me" onSubmit={save}>
+      <label className="field">
+        What should people call you?
+        <input
+          value={name}
+          maxLength="24"
+          autoComplete="given-name"
+          autoFocus={first}
+          onChange={(e) => edit(e.target.value)}
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <div className="actions">
+        <button className="way" type="submit">
+          {first ? "Walk in" : "Save name"}
+        </button>
+        {first && (
+          <button type="button" onClick={skip}>
+            Skip
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
 function News({ s, i, count = 40 }) {
   const list = i == null ? s.events : s.people[i].log;
   return (
@@ -481,7 +530,7 @@ function Resident({ s, i, following, follow, talk, back }) {
   const p = s.people[i],
     q = folk[i],
     [all, more] = useState(false);
-  const known = p.links[visitorId];
+  const known = s.known?.[i];
   return (
     <section className="panel side" aria-label={q.name}>
       <header className="tall">
@@ -838,7 +887,9 @@ function App() {
     [shelfOpen, setShelf] = useState(false),
     [query, search] = useState(""),
     [token, tokenEdit] = useState(""),
+    [asking, ask] = useState(false),
     [mapOpen, showMap] = useState(innerWidth > 760);
+  world.ask = ask;
   // `trail` is the stack of open cards, so Back always means something.
   const top = trail.at(-1) ?? null,
     panel = typeof top === "string" && !places[top] ? top : null,
@@ -849,7 +900,12 @@ function App() {
   world.changed = refresh;
   useEffect(() => {
     album.load();
-    const stream = new EventSource("/stream");
+    const stream = new EventSource("/stream?tab=" + tab);
+    stream.addEventListener("full", () => {
+      setNotice(
+        "The valley is full just now. You will be let in as soon as there is room.",
+      );
+    });
     stream.addEventListener("rebirth", () => window.location.reload());
     stream.onmessage = (e) => {
       const chat = world.state?.chat,
@@ -889,6 +945,33 @@ function App() {
     };
     stream.onerror = () => online(false);
     const timer = setInterval(refresh, 250);
+    // Nobody watching costs nothing: a hidden or forgotten page says so.
+    let active = true,
+      touched = performance.now();
+    const report = (on) => {
+      if (on === active) return;
+      active = on;
+      world.resting = !on && !document.hidden;
+      refresh();
+      post("presence", { tab, active: on }).catch(() => (active = !on));
+    };
+    const seen = () => {
+      touched = performance.now();
+      report(!document.hidden);
+    };
+    const turned = () =>
+      document.hidden ? report(false) : (seen(), world.keys?.clear());
+    const forgotten = setInterval(() => {
+      if (performance.now() - touched > idleAfter) report(false);
+    }, 5000);
+    // A new connection counts as looking until told otherwise.
+    stream.onopen = () => {
+      active = true;
+      if (document.hidden) report(false);
+    };
+    document.addEventListener("visibilitychange", turned);
+    for (const n of ["pointermove", "pointerdown", "keydown", "wheel"])
+      addEventListener(n, seen, { passive: true });
     const typing = (e) => e.target.matches?.("input,textarea");
     function key(e) {
       const k = e.key.toLowerCase();
@@ -992,6 +1075,10 @@ function App() {
     return () => {
       stream.close();
       clearInterval(timer);
+      clearInterval(forgotten);
+      document.removeEventListener("visibilitychange", turned);
+      for (const n of ["pointermove", "pointerdown", "keydown", "wheel"])
+        removeEventListener(n, seen);
       clearInterval(watch);
       removeEventListener("pointerdown", wakeUp, true);
       removeEventListener("wheel", wakeUp, { capture: true });
@@ -1015,6 +1102,11 @@ function App() {
   if (!s)
     return connected ? null : (
       <div className="toast">Waiting for the town server…</div>
+    );
+  // Alone, time is yours to set. In company it belongs to everyone.
+  const company = s.published || s.together,
+    guests = s.people.flatMap((p, i) =>
+      p.guest && p.room !== "away" ? [i] : [],
     );
   const inside = s.inside,
     chat = s.chat,
@@ -1566,6 +1658,11 @@ function App() {
   };
   async function enter() {
     close();
+    if (!s.you?.name && !localStorage.getItem("agentara-unnamed"))
+      return world.ask(true);
+    begin();
+  }
+  async function begin() {
     await action("enter");
     world.state.inside = true;
     world.first();
@@ -1727,6 +1824,8 @@ function App() {
         <div className="clock">
           {s.speed ? (
             <b>{clock(s.time)}</b>
+          ) : s.published ? (
+            <b>{clock(s.time)} · Paused</b>
           ) : (
             <button
               className="resume-valley"
@@ -1744,23 +1843,38 @@ function App() {
             label={describe(s.time, s.sky) + ". See what’s on this week"}
             click={() => open("News")}
           />
-          <Icon
-            icon={s.speed ? Pause : Play}
-            label={s.speed ? "Pause time" : "Resume time"}
-            click={() => action("speed", { speed: s.speed ? 0 : 1 })}
-          />
-          <div className="speeds" role="group" aria-label="Speed of time">
-            {[1, 2, 4].map((n) => (
-              <button
-                key={n}
-                aria-pressed={s.speed === n}
-                onClick={() => action("speed", { speed: n })}
-              >
-                {n}×
-              </button>
-            ))}
-          </div>
-          {night && !inside && (
+          {s.visitors > 1 && (
+            <button
+              className="visitors"
+              title={s.visitors + " visitors in the valley"}
+              aria-label={s.visitors + " visitors in the valley"}
+              onClick={() => open("People")}
+            >
+              <Users size={16} />
+              {s.visitors}
+            </button>
+          )}
+          {!company && (
+            <Icon
+              icon={s.speed ? Pause : Play}
+              label={s.speed ? "Pause time" : "Resume time"}
+              click={() => action("speed", { speed: s.speed ? 0 : 1 })}
+            />
+          )}
+          {!company && (
+            <div className="speeds" role="group" aria-label="Speed of time">
+              {[1, 2, 4].map((n) => (
+                <button
+                  key={n}
+                  aria-pressed={s.speed === n}
+                  onClick={() => action("speed", { speed: n })}
+                >
+                  {n}×
+                </button>
+              ))}
+            </div>
+          )}
+          {night && !inside && !company && (
             <button className="morning" onClick={() => action("morning")}>
               Skip to morning
             </button>
@@ -1785,6 +1899,29 @@ function App() {
         </button>
       </div>
 
+      {asking && (
+        <section className="panel welcome" aria-label="Your name">
+          <h2>Welcome to Agentara</h2>
+          <p className="quiet">
+            Residents use your name and remember it. Other visitors can see it.
+            What you say to residents is saved, and whoever runs this valley can
+            read it.
+          </p>
+          <NameField
+            s={s}
+            first
+            done={() => {
+              ask(false);
+              begin();
+            }}
+          />
+        </section>
+      )}
+      {world.resting && (
+        <div className="resting" role="status">
+          The valley is resting while you are away. Move to wake it.
+        </div>
+      )}
       {chat != null && panel !== "Settings" && (
         <Chat
           key={chat}
@@ -1852,9 +1989,12 @@ function App() {
                       .toLowerCase()
                       .includes(q),
                   );
-                const guests = list.filter((i) => folk[i].tourist),
-                  here = guests.filter((i) => s.people[i].room !== "away"),
-                  gone = guests.filter((i) => s.people[i].room === "away");
+                const others = guests.filter((i) =>
+                  s.people[i].name.toLowerCase().includes(q),
+                );
+                const tourists = list.filter((i) => folk[i].tourist),
+                  here = tourists.filter((i) => s.people[i].room !== "away"),
+                  gone = tourists.filter((i) => s.people[i].room === "away");
                 const group = (title, who) =>
                   who.length > 0 && (
                     <React.Fragment key={title}>
@@ -1869,8 +2009,36 @@ function App() {
                       ))}
                     </React.Fragment>
                   );
-                return list.length ? (
+                return list.length || others.length ? (
                   <>
+                    {others.length > 0 && (
+                      <>
+                        <h3>Other visitors</h3>
+                        {others.map((i) => (
+                          <button
+                            className="row"
+                            key={i}
+                            onClick={() => {
+                              close();
+                              world.focus(i);
+                              refresh();
+                            }}
+                          >
+                            <Face i={i} />
+                            <span>
+                              <b>{s.people[i].name}</b>
+                              <small>
+                                {s.people[i].room === "lake"
+                                  ? "Out on the lake"
+                                  : places[s.people[i].room]
+                                    ? "At " + place(s.people[i].room)
+                                    : "Out and about"}
+                              </small>
+                            </span>
+                          </button>
+                        ))}
+                      </>
+                    )}
                     {group("Visiting now", here)}
                     {group(
                       "Residents",
@@ -1936,6 +2104,7 @@ function App() {
             {panel === "Settings" && (
               <>
                 <Mirror s={s} world={world} act={action} />
+                <NameField s={s} />
                 <h3>View</h3>
                 {[
                   ["Names above everyone", "labels"],
@@ -1954,31 +2123,41 @@ function App() {
                   </label>
                 ))}
                 <h3>Season and weather</h3>
-                {[
-                  ["Season", "season", seasons],
-                  ["Weather", "weather", skies],
-                ].map(([label, k, all]) => (
-                  <label className="check" key={k}>
-                    {label}
-                    <select
-                      value={s.sky?.[k] || ""}
-                      onChange={(e) =>
-                        action(k, { [k]: e.target.value || null })
-                      }
-                    >
-                      <option value="">As it comes</option>
-                      {all.map((v) => (
-                        <option key={v} value={v}>
-                          {v[0].toUpperCase() + v.slice(1)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-                <p className="quiet">
-                  Left alone, a season lasts a week and the weather makes up its
-                  own mind.
-                </p>
+                {company && (
+                  <p className="quiet">
+                    {s.published
+                      ? "The valley keeps its own time and weather."
+                      : "Time and weather are shared while other visitors are here."}
+                  </p>
+                )}
+                {!company &&
+                  [
+                    ["Season", "season", seasons],
+                    ["Weather", "weather", skies],
+                  ].map(([label, k, all]) => (
+                    <label className="check" key={k}>
+                      {label}
+                      <select
+                        value={s.sky?.[k] || ""}
+                        onChange={(e) =>
+                          action(k, { [k]: e.target.value || null })
+                        }
+                      >
+                        <option value="">As it comes</option>
+                        {all.map((v) => (
+                          <option key={v} value={v}>
+                            {v[0].toUpperCase() + v.slice(1)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                {!company && (
+                  <p className="quiet">
+                    Left alone, a season lasts a week and the weather makes up
+                    its own mind.
+                  </p>
+                )}
                 <h3>Getting around</h3>
                 <table>
                   <tbody>
@@ -2027,7 +2206,7 @@ function App() {
                     ))}
                   </tbody>
                 </table>
-                {s.phase2 ? (
+                {s.published ? null : s.phase2 ? (
                   <>
                     <h3>Resident intelligence</h3>
                     <a

@@ -2,7 +2,7 @@
 
 A small alpine town of fifty people, between a mountain and a lake. Residents range from 5 to over 80 years old. They live in 23 households, and each has a job or school, habits, a goal, and people who matter to them. You can watch from above or walk the streets yourself.
 
-**Phase 2 is available separately.** Run `npm run db:up` and `npm run valley` after installing dependencies to start the new Node.js society with 50 residents on Docker PostgreSQL. Open [Mission Control](http://127.0.0.1:4174/mission) or [the valley](http://127.0.0.1:4174). See [setup and controls](docs/phase-2/local.md) for the five-person option, optional models, tests and recovery. The instructions below describe the original game. Its save remains separate.
+**Phase 2 is available separately.** Run `npm run db:up` and `npm run valley` after installing dependencies to start the new Node.js society with 50 residents on Docker PostgreSQL. Open [Mission Control](http://127.0.0.1:4174/mission) or [the valley](http://127.0.0.1:4174). See [setup and controls](docs/phase-2/local.md) for the five-person option, optional models, tests and recovery. Several people can visit at the same time. The instructions below describe the original game. Its save remains separate.
 
 ## Run it
 

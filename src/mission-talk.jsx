@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { profiles, first } from "./map.js";
 import { pilot, providers, routeFor } from "./pilot.js";
+import { Head } from "./mission-life.jsx";
+import { awake } from "./rest.js";
 
 const stamp = (t) =>
   "D" +
@@ -126,7 +128,7 @@ function threads(messages, circle) {
         ? "walk:" + d.plan
         : d.other != null
           ? (channel ?? "encounter:" + [actor, d.other].sort().join("-"))
-          : "visitor:" + actor);
+          : "visitor:" + (d.guest ?? 0) + ":" + actor);
     if (!groups.has(id))
       groups.set(id, {
         id,
@@ -134,7 +136,7 @@ function threads(messages, circle) {
           ? "Market Square"
           : d.other != null
             ? first(actor) + " + " + first(d.other)
-            : "Visitor + " + first(actor),
+            : (d.who ?? "Visitor") + " + " + first(actor),
         topic: d.topic,
         turns: [],
       });
@@ -161,6 +163,8 @@ export function Conversations({ data, api, pick, show }) {
     let active = true,
       timer;
     async function refresh() {
+      await awake();
+      if (!active) return;
       try {
         const next = await api("conversations");
         if (active) set(next);
@@ -206,6 +210,14 @@ export function Conversations({ data, api, pick, show }) {
               {v.turns.length} {v.turns.length === 1 ? "turn" : "turns"}
               {data.dialogues?.some((c) => c.id === v.id) ? " · Live" : ""}
             </small>
+            <span className="heads">
+              {[...new Set(v.turns.map((t) => t.speaker))]
+                .filter((k) => profiles[k])
+                .slice(0, 5)
+                .map((k) => (
+                  <Head key={k} i={k} size={30} />
+                ))}
+            </span>
             <strong>{v.title}</strong>
             <span>{v.turns.at(-1)?.text ?? v.status}</span>
           </button>
@@ -255,6 +267,7 @@ export function Conversations({ data, api, pick, show }) {
                   call,
                   via,
                   question,
+                  who: visitor,
                   model,
                   intent,
                 },
@@ -262,60 +275,66 @@ export function Conversations({ data, api, pick, show }) {
               ) => {
                 const r = associated(g.turns[k]);
                 return (
-                  <section className="utterance" key={k}>
-                    {question && (
-                      <p>
-                        <b>Visitor</b> · {question}
-                      </p>
-                    )}
-                    <div className="line">
-                      <button onClick={() => pick(speaker, true)}>
-                        {who(speaker)} ↗
-                      </button>
-                      <time>{stamp(minute)}</time>
-                    </div>
-                    <p>{text}</p>
-                    {intent && intent !== "talk" && (
-                      <small>
-                        {
-                          {
-                            end: "Chose to finish",
-                            propose: "Suggested a plan",
-                            accept: "Accepted",
-                            decline: "Declined",
-                          }[intent]
-                        }
-                      </small>
-                    )}
-                    {call && profiles[speaker] && (
-                      <a
-                        className="request-link"
-                        href={
-                          "/mission?resident=" +
-                          speaker +
-                          "&request=" +
-                          call +
-                          "#agents"
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        View prompt #{call} ↗
-                      </a>
-                    )}
-                    <small>
-                      {providers[via]} {model} {reason && " / " + reason}
-                      {r && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          {r.usage
-                            ? r.usage.input + " in / " + r.usage.output + " out"
-                            : "No usage"}{" "}
-                          · {money(r.usd)}
-                        </>
+                  <section className="utterance said" key={k}>
+                    {profiles[speaker] && <Head i={speaker} size={52} />}
+                    <div>
+                      {question && (
+                        <p>
+                          <b>{visitor || "Visitor"}</b> · {question}
+                        </p>
                       )}
-                    </small>
+                      <div className="line">
+                        <button onClick={() => pick(speaker, true)}>
+                          {who(speaker)} ↗
+                        </button>
+                        <time>{stamp(minute)}</time>
+                      </div>
+                      <p>{text}</p>
+                      {intent && intent !== "talk" && (
+                        <small>
+                          {
+                            {
+                              end: "Chose to finish",
+                              propose: "Suggested a plan",
+                              accept: "Accepted",
+                              decline: "Declined",
+                            }[intent]
+                          }
+                        </small>
+                      )}
+                      {call && profiles[speaker] && (
+                        <a
+                          className="request-link"
+                          href={
+                            "/mission?resident=" +
+                            speaker +
+                            "&request=" +
+                            call +
+                            "#agents"
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          View prompt #{call} ↗
+                        </a>
+                      )}
+                      <small>
+                        {providers[via]} {model} {reason && " / " + reason}
+                        {r && (
+                          <>
+                            {" "}
+                            ·{" "}
+                            {r.usage
+                              ? r.usage.input +
+                                " in / " +
+                                r.usage.output +
+                                " out"
+                              : "No usage"}{" "}
+                            · {money(r.usd)}
+                          </>
+                        )}
+                      </small>
+                    </div>
                   </section>
                 );
               },

@@ -1,4 +1,5 @@
 import { providers } from "../src/pilot.js";
+import { today } from "./today.mjs";
 
 export async function initialize(db) {
   await db.exec(`
@@ -23,6 +24,10 @@ export async function initialize(db) {
    actor int NOT NULL, part text NOT NULL, revision int NOT NULL, body text,
    modified timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(actor,part,revision));
  `);
+  // Prompt texts are for debugging. The costs and conversations stay.
+  await db.exec(
+    "UPDATE pilot_calls SET request=NULL WHERE request IS NOT NULL AND day < current_date - 30; CREATE INDEX IF NOT EXISTS pilot_minutes ON pilot_events(minute);",
+  );
   return (await db.query("SELECT minds FROM pilot_state WHERE id=1")).rows[0]
     ?.minds;
 }
@@ -62,6 +67,11 @@ export async function control(db, data, live) {
   }
   if (action === "credential")
     return live.changeCredential(provider, data.key, data.remove);
+  if (action === "today") {
+    if (!Number.isInteger(data.day) || data.day < 0 || data.day > 1e6)
+      return { error: "Unknown day" };
+    return today(db, data.day);
+  }
   if (action === "convene") return live.convene(data.topic);
   if (action === "conversations") {
     const calls = (

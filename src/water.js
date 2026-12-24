@@ -1,4 +1,5 @@
 // Where boats can go, shared by the server and the browser.
+import { crewed } from "./crowd.js";
 import { lake, shore, cove } from "./town.js";
 import { course } from "./almanac.js";
 import { height } from "./terrain.js";
@@ -218,7 +219,7 @@ export function boatNear(s, pos, range = 3.6) {
     // The sailboat rides off a longer line, clear of the swimmers.
     const d =
       distance([c.x, c.z], pos) - (fleet[i]?.kind === "sailboat" ? 0.9 : 0);
-    if (d < near) [near, best] = [d, i];
+    if (d < near && !crewed(s, i)) [near, best] = [d, i];
   });
   return best;
 }

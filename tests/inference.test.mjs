@@ -1,4 +1,5 @@
 import test from "node:test";
+import { screening, cleared } from "./helpers.mjs";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { randomBytes } from "node:crypto";
@@ -76,9 +77,10 @@ test("pilot checks proximity, gets actual school calendar, hears preceding turns
   const s = fresh(1010);
   s.sky = { weather: "clear" };
   s.wallets = s.people.map(() => 0);
-  const env = { PHASE2_DAILY_CALLS: "10", OPENAI_API_KEY: "mock" };
+  const env = { PHASE2_DAILY_CALLS: "20", OPENAI_API_KEY: "mock" };
   const requests = [];
   const post = async (url, options) => {
+    if (screening(options)) return cleared;
     const payload = JSON.parse(options.body);
     requests.push(JSON.parse(payload.messages.at(-1).content));
     return {
@@ -134,9 +136,9 @@ test("pilot checks proximity, gets actual school calendar, hears preceding turns
   assert.ok(!JSON.stringify(s).includes("Turn 1"));
   await a.save();
   const ledger = await send("conversations");
-  assert.equal(ledger.calls.length, 10);
+  assert.equal(ledger.calls.length, 20);
   assert.equal(ledger.messages.length, 10);
-  assert.equal(ledger.totals.attempts, 10);
+  assert.equal(ledger.totals.attempts, 20);
   assert.equal(ledger.totals.unpriced, 0);
   assert.ok(Math.abs(ledger.totals.usd - 0.00025) < 1e-10);
   assert.equal(
