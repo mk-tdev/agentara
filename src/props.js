@@ -9,7 +9,7 @@ import {
   piers,
   bridges,
   bandstand,
-  pasture,
+  cattle,
   pitch,
   allotment,
   cafeTables,
@@ -823,41 +823,13 @@ export function makeProps(scene, materials, waves) {
       });
     }
   };
+  const stock = (name) =>
+    cattle.filter((c) => c[0] === name).map((c) => c.slice(1));
   const ready = Promise.all([
-    place(
-      "Cow_Brown_01",
-      [
-        [127, -52, 0.6],
-        [138, -44, 2.4],
-        [142, -57, 4],
-      ],
-      1,
-    ),
-    place(
-      "Cow_Black_01",
-      [
-        [131, -42, 5],
-        [122, -57, 1.4],
-      ],
-      1,
-    ),
-    place(
-      "Goat_White_01",
-      [
-        [146, -40, 1],
-        [144.5, -41.5, 3],
-      ],
-      1,
-    ),
-    place(
-      "Sheep_White_01",
-      [
-        [146, -51, 2],
-        [148, -53, 0.4],
-        [145.4, -54, 5],
-      ],
-      1,
-    ),
+    place("Cow_Brown_01", stock("Cow_Brown_01"), 1),
+    place("Cow_Black_01", stock("Cow_Black_01"), 1),
+    place("Goat_White_01", stock("Goat_White_01"), 1),
+    place("Sheep_White_01", stock("Sheep_White_01"), 1),
 
     place(
       "Bird_Duck_Male_01",

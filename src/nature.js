@@ -319,19 +319,29 @@ for (const b of blocks)
       const [x, z] = local([b.x, b.z, b.a], (s * (half + gate)) / 2, v);
       if (roadAt(x, z).d > 0.5) fences.push([x, z, half - gate, b.a]);
     }
-for (const [u, v, l, a] of [
-  [0, -0.5, 1, 0],
-  [0, 0.5, 1, 0],
-  [-0.5, 0, 0, Math.PI / 2],
-  [0.5, 0, 0, Math.PI / 2],
+for (const [u, v, a] of [
+  [0, -0.5, 0],
+  [0, 0.5, 0],
 ])
   fences.push([
     pasture.x + u * pasture.w,
     pasture.z + v * pasture.d,
-    l ? pasture.w : pasture.d,
+    pasture.w,
     a,
     "rail",
   ]);
+// A gateway stands open on the town side, and another on the far side.
+for (const u of [-0.5, 0.5])
+  for (const v of [-1, 1]) {
+    const l = (pasture.d - pasture.gate) / 2;
+    fences.push([
+      pasture.x + u * pasture.w,
+      pasture.z + (v * (pasture.gate + l)) / 2,
+      l,
+      Math.PI / 2,
+      "rail",
+    ]);
+  }
 export { cafeTables };
 
 // The woods beyond the town: up the slopes and all the way round the lake.

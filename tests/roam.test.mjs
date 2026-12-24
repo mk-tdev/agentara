@@ -11,7 +11,7 @@ import {
   wayfind,
 } from "../src/map.js";
 import { woods } from "../src/nature.js";
-import { inland } from "../src/town.js";
+import { cattle, inland, pasture } from "../src/town.js";
 import { drawnAt, height } from "../src/terrain.js";
 import { afloat, boatNear, deepAt, fleet, swimmable } from "../src/water.js";
 import { driftAt, driftLength, landable } from "../src/wonders.js";
@@ -245,4 +245,14 @@ test("start over on the square from the middle of anything", () => {
     assert.equal(w.me.room, null, k);
     assert.ok(distance(w.me.pos, spots.plaza) < 9, k);
   }
+});
+
+test("walk in at the pasture gate and out on the far side", () => {
+  const { x, z, w } = pasture,
+    west = [x - w / 2 - 3, z],
+    east = [x + w / 2 + 3, z];
+  for (const side of [west, east])
+    assert.ok(clear(side, [side[0] + (side === west ? 6 : -6), z]));
+  assert.ok(!clear([x, z], [x, z - 20]), "the fence still stands");
+  for (const [kind, u, v] of cattle) assert.ok(!free([u, v]), kind);
 });

@@ -14,7 +14,7 @@ import {
   benches,
   lamps,
   cafeTables,
-  pasture,
+  cattle,
   allotment,
   bandstand,
   campfire,
@@ -110,6 +110,12 @@ rect(...isle.bench.slice(0, 2), 1.7, 0.55, isle.bench[2], 0.2);
 for (const [kind, x, z, s] of trees)
   disc(x, z, (kind === "oak" ? 0.42 : 0.26) * s + 0.3);
 for (const [x, z, s] of boulders) if (s > 0.45) disc(x, z, s * 0.8 + 0.25);
+for (const [kind, x, z, a] of cattle)
+  if (kind.startsWith("Cow")) rect(x, z, 0.8, 2.3, a, 0.15);
+  else rect(x, z, 0.45, 1.1, a, 0.15);
+// The trough and the straw bales.
+rect(124.5, -34, 2.6, 0.8);
+rect(139.1, -35, 5.4, 1.6);
 for (const [x, z, l, a] of fences) rect(x, z, l, 0.1, a);
 for (const [x, z, a] of benches) rect(x, z, 1.7, 0.55, a, 0.2);
 for (const [x, z] of lamps) disc(x, z, 0.36);

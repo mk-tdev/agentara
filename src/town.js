@@ -492,7 +492,20 @@ export const warrens = [
 ];
 export const holt = [-96, shore(-96) + 11];
 export const ledge = { x: 32.6, z: -178.5, w: 11, d: 9.5, lift: 0, fade: 6 };
-export const pasture = { x: 133, z: -48, w: 34, d: 30 };
+export const pasture = { x: 133, z: -48, w: 34, d: 30, gate: 2.6 };
+// Who lives in it: model, x, z, and which way they face.
+export const cattle = [
+  ["Cow_Brown_01", 127, -52, 0.6],
+  ["Cow_Brown_01", 138, -44, 2.4],
+  ["Cow_Brown_01", 142, -57, 4],
+  ["Cow_Black_01", 131, -42, 5],
+  ["Cow_Black_01", 122, -57, 1.4],
+  ["Goat_White_01", 146, -40, 1],
+  ["Goat_White_01", 144.5, -41.5, 3],
+  ["Sheep_White_01", 146, -51, 2],
+  ["Sheep_White_01", 148, -53, 0.4],
+  ["Sheep_White_01", 145.4, -54, 5],
+];
 export const flats = [
   { x: -56, z: -150, w: 13, d: 11, lift: 3 },
   { x: -22, z: -101, w: 12, d: 10, lift: 0 },
