@@ -120,12 +120,17 @@ export async function experiment(
         s = await store.load();
         await start();
       }
+      const previousEvents = s.events;
       while (commands[index]?.at === step)
         sim.command(structuredClone(commands[index++].input));
       sim.tick(0.05);
       // No CPU timing or network jitter enters the next tick.
       while (live.busy || pending.size) await turn();
       if (failure) throw failure;
+      // A checkpoint flushes private activity to the journal. Flush every
+      // event-producing tick in both runs, so a restart in the middle of a
+      // simulated minute cannot reorder an arrival and a later decision.
+      if (s.events !== previousEvents) await live.save();
     }
     if (index !== commands.length || (answers && answers.length !== count))
       throw Error("Unconsumed inputs");

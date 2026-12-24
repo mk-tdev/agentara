@@ -23,9 +23,10 @@ Open [Mission Control](http://127.0.0.1:4174/mission) and sign in with the value
 | `npm run test:sessions` | Builds the clients and runs the HTTP and worker tests on a disposable local database. Exercises all ten slots with fake keys, scripted chat and an accelerated idle clock. |
 | `npm run test:postgres` | Creates a random, disposable database on the local Compose instance. Exercises the Node adapter, owner lock, receipts, privacy, routing, restart and 50-person simulation. Removes the test database afterward. |
 | `npm run test:recovery` | Uses two disposable Compose databases to upgrade an older test save, interrupt a purchase checkpoint, run a logical backup and restore, compare all tables and verify recovery. Uses synthetic data and no provider. |
+| `npm run test:legacy` | Rehearses a repeatable legacy import and refusal to overwrite a different world. |
 | `npm run db:stop` | Stop the database after stopping the Node server with Ctrl+C. The volume remains. |
 
-**The first Phase 2 launch starts a new world.** These modes never import the old save automatically. Keep the legacy world intact. A future migration should follow [the reconciliation checklist](operations.md#3-move-to-postgresql-without-losing-the-current-valley) on an isolated copy.
+**The first Phase 2 launch starts a new world.** These modes never import the old save automatically. Keep the legacy world intact. For migration, use the offline importer in the [the reconciliation checklist](operations.md#3-move-to-postgresql-without-losing-the-current-valley) on an isolated copy.
 
 ## Sharing and guest valleys
 
@@ -154,7 +155,7 @@ docker compose exec -T db pg_dump -U agentara -Fc valley > "$HOME/agentara-$(dat
 
 Test restoration into a new empty database with `pg_restore --exit-on-error`. Verify the clock, actor count, latest plan, usage, balances and receipts before considering cutover. Follow the [recovery drill](operations.md#phase-2a-recovery-drill) before promoting a build.
 
-**Resident orders.** Phase 2 creates `pending_resident_orders` alongside the existing ledgers. A new paid resident order writes a pending receipt in the same transaction as the debit, inventory and sale. The next successful world and social checkpoint clears only the receipts it includes. After a crash, startup restores the private activity at the recorded purchase minute and the daily spending guard. It leaves position, clock and ledger unchanged. Existing historical receipts are never replayed. Both reset scopes clear pending receipts. Visitor orders still use the existing receipt ledger for retries. Recovery of a visitor's unsaved activity and other interrupted commands remains open.
+**Resident orders.** Phase 2 creates `pending_resident_orders` alongside the existing ledgers. A new paid resident order writes a pending receipt in the same transaction as the debit, inventory and sale. The next successful world and social checkpoint clears only the receipts it includes. After a crash, startup restores the private activity at the recorded purchase minute and the daily spending guard. It leaves position, clock and ledger unchanged. Existing historical receipts are never replayed. Both reset scopes clear pending receipts. New visitor orders also store a pending receipt until the guest record commits. Re-entry repairs a missing diary entry without replaying a debit. A restart closes an interrupted conversation and releases expired offers. Unsaved movement returns to the last checkpoint.
 
 ## Deployment
 

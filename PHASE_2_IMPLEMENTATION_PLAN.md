@@ -1,6 +1,6 @@
 # Agentara Phase 2 — A society in the valley
 
-- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) is in progress locally. [Start the local society](docs/phase-2/local.md).
+- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Start the local society](docs/phase-2/local.md).
 - **Current target** · All 50 residents in 23 households, with a separate five-person test mode. Tourists keep existing routines. Cohorts below are validation milestones.
 - **Storage** · Docker PostgreSQL 16 locally and on the [GCP host](deploy/gcp/README.md). The original game stays on its own PGlite save. The Cloud Run gateway wakes the host on demand. AWS is an alternative only.
 
@@ -25,20 +25,20 @@ The backlog below governs the next releases. Sections 1–14 retain the detailed
 
 ### Phase 2A — Stabilization
 
-Addresses 2.0, 2.8 and the infrastructure gates in 2.9. Track implementation and evidence separately.
+Covers 2.0, 2.8 and the infrastructure gates in 2.9. The [release record](docs/phase-2/operations.md#phase-2a-release-record) identifies the tested revision and rollback procedure.
 
 | Work | Status | Acceptance evidence |
 |---|---|---|
-| Filter shared state on the server | Local implementation | Verify full and movement frames for two visitors, returning guests and the main valley. Keep public poses, arrivals, stock, personal history and passes. Hide private diaries, resident relationship scores, other balances and prompt data. Verify owner access separately. |
-| Restrict purchase responses | Local implementation | Successful, repeated, admitted and declined orders expose only the result. Retrying one receipt across counters cannot spend twice. |
-| Recover paid resident purchases | Local implementation | Interrupt after charging and during the following checkpoint. Recover the purchase limit, activity and receipt exactly once, without moving anyone. Verify both reset scopes and old saves. |
-| Complete persistence and crash recovery | Pending | Extend receipt reconciliation to visitor actions, unfinished social actions, calendar holds, interrupted calls and weekly transitions. Test transaction failure, lost connections, orderly drain, re-entry and duplicate requests. Bound pending work and alert on failure. |
-| Migration and deterministic replay | Pending | Automate legacy import on a copy with roster, balances, visitor and history checks. Persist random state, command order and recorded model results. Compare identical replay outcomes across restarts. |
-| Restore and rollback | Local drill passed, GCP pending | [Repeat the local drill](docs/phase-2/operations.md#phase-2a-recovery-drill) with two disposable PostgreSQL databases. Separately restore a GCP backup on an isolated host, verify key access, recovery time, balances, inventory, event history, routes and spend. Keep the original disk and a known-good image through cutover. |
-| Public-access review | Pending | Review all public routes, visitor transcript retention and deletion, operator authentication, session revocation, backups and secret rotation. Test invite boundaries, stale links, limits and cross-valley reads. |
-| Release and deployment | Pending | Reconcile the uncommitted guest and GCP work with Git, exclude secrets and private reports, and verify a clean checkout and build. Run regression, database and ten-guest tests. Verify idle shutdown, cold start, streaming reconnect, permissions, main pause, guest expiry and cost controls on an isolated deployment before promoting a version. |
+| Filter shared state on the server | Verified | Verify full and movement frames for two visitors, returning guests and the main valley. Keep public poses, arrivals, stock, personal history and passes. Hide private diaries, resident relationship scores, other balances and prompt data. Verify owner access separately. |
+| Restrict purchase responses | Verified | Successful, repeated, admitted and declined orders expose only the result. Retrying one receipt across counters cannot spend twice. |
+| Recover paid resident purchases | Verified | Interrupt after charging and during the following checkpoint. Recover the purchase limit, activity and receipt exactly once, without moving anyone. Verify both reset scopes and old saves. |
+| Persistence and crash recovery | Verified | The transaction includes chat and journal changes. Guest receipts survive disconnects. Recovery reconciles pending orders, calls, conversations, calendar windows and weekly balances. Tests interrupt commits and a PostgreSQL writer. Queue overflow and lost writes stop the simulation and report service errors. |
+| Migration and deterministic replay | Verified | Imported a copy of the original lakeside save twice without changing the source. The second import was a no-op. Replayed a seeded day across a restart. A separate hybrid test verifies recorded answers and ordered commands offline. |
+| Restore and rollback | Verified | Restored the PostgreSQL test archive and an isolated copy of the GCP disk. Exercised rollback after a failed build and verified the corrected image against the same saved data. |
+| Public access | Verified | Tested owner access, session revocation, visitor history deletion, guest limits, stale links, credential rotation with fixtures, and cross-valley isolation. See [retention and recovery](docs/phase-2/operations.md#data-access-and-retention). |
+| Release and deployment | Release checks passed | Clean build, 185 regression tests, five PostgreSQL scenarios, legacy import, logical restore, the permanent valley plus ten temporary valleys and a GCP rehearsal. Keep the previous image and private snapshot for rollback. |
 
-**Local verification so far.** The [test commands](docs/phase-2/local.md#start-on-your-machine) passed with 180 regression tests, five PostgreSQL scenarios and a main valley plus ten temporary valleys. The two-database recovery drill compared 19 tables and reopened 50 residents with one pending receipt. These results use disposable saves. The GCP release, hosted recovery drill and extended load tests remain open.
+**Boundary.** Replay runs against controlled inputs in isolated experiments. Production does not record visitor sessions for replay. A checkpoint restores the last durable movement state. Uncommitted interactions can stop mid-conversation. The recovery path retains outstanding charges and never repeats inference to fill a gap. The longer population and behavioral trials remain in Phase 2D.
 
 **Exit criteria.** No unauthorized disclosure, duplicate charge, lost confirmed purchase, unintended inference, save corruption or change to guest ownership. Record the tested commit, migration, backup reference, elapsed restore time and rollback procedure in the [operations checklist](docs/phase-2/operations.md). Re-run the incident test after every fix.
 

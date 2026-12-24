@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { experiment } from "../tools/replay.mjs";
+test("a mid-minute checkpoint preserves the order of arrivals, purchases and decisions", async () => {
+  const run = await experiment({
+    seed: 55,
+    ticks: 4065,
+    commands: [{ at: 0, input: { action: "speed", speed: 4 } }],
+  });
+  const replay = await experiment(run.tape, 4051);
+  assert.deepEqual(replay, run);
+});
 test("seed, ordered commands and recorded model choices survive reload without provider access", async () => {
   const commands = [
     { at: 0, input: { action: "speed", speed: 2 } },
