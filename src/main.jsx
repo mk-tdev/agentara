@@ -922,10 +922,14 @@ function App() {
         still =
           s?.inside &&
           s.chat == null &&
-          (me.at ||
+          ((me.at && me.room !== "ferry") ||
             me.pose === "fish" ||
             me.pose === "float" ||
-            ["lake", "ferry", "cable"].includes(me.room) ||
+            // With somewhere to step off, the button for it stays in sight.
+            (me.room === "lake" && !landfall(me.pos)) ||
+            (me.room === "ferry" &&
+              !["here", "there"].includes(ferryAt(s.time).leg)) ||
+            me.room === "cable" ||
             s.easel) &&
           // Something on the line is worth waking up for.
           (!s.fishing || s.fishing.state === "wait") &&

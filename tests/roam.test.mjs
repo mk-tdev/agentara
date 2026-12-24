@@ -138,6 +138,37 @@ test("climb into any boat from the water beside it", () => {
     assert.equal(me.pos[0], home.x + 0.1);
   }
 });
+test("bring a boat in anywhere on the shore, step off and walk away", () => {
+  const { s, me, act, run } = town();
+  for (let i = 0; i < 240; i++) {
+    const a = (i * Math.PI) / 120,
+      at = (k) => [430 * k * Math.sin(a), 278 + 230 * k * Math.cos(a)];
+    // Straight in from open water until she grounds, past the island if need be.
+    let k = 0.86;
+    while (afloat(at(k + 0.001))) k += 0.001;
+    if (distance(at(k), [-124, 114]) < 25) continue;
+    s.craft[0] = { x: at(k)[0], z: at(k)[1], a, idle: null };
+    Object.assign(me, { room: "lake", craft: 0, pos: at(k) });
+    act("land");
+    assert.equal(me.room, null, "stuck in the boat at " + at(k));
+    const from = me.pos.slice(),
+      out = Math.hypot(from[0], from[1] - 278),
+      to = [
+        [0, 1.2],
+        [0.8, 0.8],
+        [-0.8, 0.8],
+      ]
+        .map(([u, v]) => [
+          from[0] + (from[0] * v - (from[1] - 278) * u) / out,
+          from[1] + ((from[1] - 278) * v + from[0] * u) / out,
+        ])
+        .find((p) => clear(from, p));
+    assert.ok(to, "hemmed in at " + from);
+    act("move", { pos: to, angle: 0, room: null });
+    assert.deepEqual(me.pos, to);
+  }
+  run(0.1);
+});
 test("the balloon comes down from anywhere, on dry land", () => {
   for (let d = 20; d < driftLength - 20; d += 60) {
     const { s, me, act, run } = town(420);

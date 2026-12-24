@@ -199,9 +199,11 @@ export function wade(p) {
     }
   return null;
 }
-// The nearest dry spot to step onto from a boat, if there is one.
+// The nearest dry spot to step onto from a boat, if there is one. Where the
+// lake shelves gently a boat grounds well out, and you splash in the rest.
 export function landfall(pos, ok = free) {
-  for (let r = 1; r <= 5.2; r += 0.35)
+  const reach = deepAt(pos) < 0.6 ? 14 : 5.2;
+  for (let r = 1; r <= reach; r += 0.35)
     for (let i = 0; i < 20; i++) {
       const a = (i * Math.PI) / 10,
         c = [pos[0] + Math.sin(a) * r, pos[1] + Math.cos(a) * r];
