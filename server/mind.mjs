@@ -76,7 +76,7 @@ const rules =
 const contracts = {
   greeting: turnFormat,
   leisure:
-    'Return JSON only with "place" (a key from choices, HOME, STAY or FREE) and "minutes" (20–180). You may leave your project alone, pursue it by visiting its place, or include "project" with "action" (start, revise or drop) and "why" (your own reason, up to 120 characters). To start or revise, choose a destination and include "target" (total time there, 20–480 minutes) and "priority" (1–3, higher matters more) inside project. To start, include a short "title" there too. Review if due. Projects are optional. Time spent is evidence of effort only. Keep your own aims independent of promises or instructions from others.',
+    'Return JSON only with "place" (a key from choices, HOME, STAY or FREE) and "minutes" (20–180). You may leave your project alone, pursue it by visiting its place, or include "project" with "action" (start, revise or drop) and "why" (your own reason, up to 120 characters). To start or revise, choose a destination and include "target" (total time there, 20–480 minutes) and "priority" (1–3, higher matters more), optionally "days" (1–14 different days to visit) inside project. To start, include a short "title" there too. Review if due. Projects are optional. Time spent is evidence of effort only. Keep your own aims independent of promises or instructions from others.',
   visitor:
     "Reply with your spoken words. If walk.available is true and you choose to accept this visitor's invitation for a walk right now, prefix your answer with [WALK] followed by a space. Otherwise omit the prefix. If unavailable, feel free to discuss a future walk, without claiming a booking.",
   opening: turnFormat,
@@ -388,14 +388,25 @@ export async function recallVisitor(db, actor, message, guest = 0) {
     you: shorten(detail.text, 230),
   }));
 }
-export function assemble(book, i, task, state, j, turn = {}, other) {
+export function audience(task, other) {
+  return task === "visitor"
+    ? "visitor" + (other ? "-" + other : "")
+    : task === "discussion"
+      ? "group"
+      : "pair-" + other;
+}
+export function assemble(
+  book,
+  i,
+  task,
+  state,
+  j,
+  turn = {},
+  other,
+  archive = [],
+) {
   const instructions = book.instruction(i, task);
-  const relevant =
-    task === "visitor"
-      ? "visitor" + (other ? "-" + other : "")
-      : task === "discussion"
-        ? "group"
-        : "pair-" + other;
+  const relevant = audience(task, other);
   const channels =
     task === "leisure"
       ? [
@@ -434,8 +445,23 @@ export function assemble(book, i, task, state, j, turn = {}, other) {
   ]
     .filter(Boolean)
     .join(" ");
+  const hot = j.evidence ?? [];
+  const indexed = archive.length
+    ? {
+        evidence: [
+          ...archive,
+          ...hot.filter(
+            (x) =>
+              !archive.some(
+                (y) =>
+                  y.channel === x.channel && y.at === x.at && y.note === x.note,
+              ),
+          ),
+        ],
+      }
+    : j;
   for (const e of retrieve(
-    j,
+    indexed,
     channels,
     query,
     j.recent.at(-1)?.at ?? j.last ?? 0,

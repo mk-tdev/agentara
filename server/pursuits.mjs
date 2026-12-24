@@ -46,7 +46,8 @@ export function ambitions(i, mind) {
 export function deliberate(i, mind, t, place, option, record, local = false) {
   const p = mind.project;
   const open = p?.status === "active";
-  const log = (text) => record(i, "reflection", text, { place });
+  const log = (text) =>
+    record(i, "reflection", text, { place, progress: option?.action });
   if (open && option?.action === "drop" && brief(option.why)) {
     p.status = "abandoned";
     p.reason = option.why.trim();
@@ -82,6 +83,7 @@ export function deliberate(i, mind, t, place, option, record, local = false) {
         (t - last) +
         " minutes.",
       target: 2 * visitMinutes(place, 60, false),
+      days: 2,
       priority: t - last < 720 ? 3 : t - last < 1440 ? 2 : 1,
     };
   }
@@ -109,6 +111,14 @@ export function deliberate(i, mind, t, place, option, record, local = false) {
     };
   }
   const q = mind.project;
+  if (q.place !== place) {
+    q.days = [];
+    q.purchases = 0;
+    q.since = t;
+  }
+  if (Number.isInteger(option.days) && option.days >= 1 && option.days <= 14)
+    q.targetDays = option.days;
+  else q.targetDays ??= 1;
   Object.assign(q, {
     place,
     target: option.target,
@@ -129,10 +139,70 @@ export function deliberate(i, mind, t, place, option, record, local = false) {
   );
 }
 
+// Distinct days require real arrivals. Spending is optional and can only be
+// credited by the cashier, never by a spoken claim, intent or route request.
+export function milestone(i, mind, place, t, kind, record) {
+  const p = mind?.project;
+  if (p?.status !== "active" || p.place !== place || t < (p.since ?? p.started))
+    return;
+  const day = Math.floor(t / 1440);
+  p.days ??= [];
+  if (kind === "arrival") {
+    if (p.days.includes(day) || p.days.length >= (p.targetDays ?? 1)) return;
+    p.days.push(day);
+    record(
+      i,
+      "reflection",
+      "Visited " +
+        spots[place][2] +
+        " on " +
+        p.days.length +
+        (p.days.length === 1 ? " day" : " distinct days") +
+        " for “" +
+        p.title +
+        "”.",
+      { place, progress: "arrival" },
+      t,
+    );
+    if (p.minutes >= p.target && p.days.length >= (p.targetDays ?? 1)) {
+      p.status = "complete";
+      p.ended = t;
+      record(
+        i,
+        "reflection",
+        "Reached the time and visit targets for “" + p.title + "”.",
+        { place, progress: "complete" },
+        t,
+      );
+    }
+  } else if (kind === "purchase") {
+    p.purchases = (p.purchases ?? 0) + 1;
+    record(
+      i,
+      "reflection",
+      "Confirmed purchase at " + spots[place][2] + " during “" + p.title + "”.",
+      { place, progress: "purchase" },
+      t,
+    );
+  }
+}
+
 export function observe(i, mind, person, t, constraint, record) {
   const p = mind.project;
   if (p?.status !== "active") return;
-  const log = (text) => record(i, "reflection", text, { place: p.place });
+  const log = (text) =>
+    record(i, "reflection", text, {
+      place: p.place,
+      progress:
+        p.status === "abandoned"
+          ? "drop"
+          : p.status === "complete"
+            ? "complete"
+            : p.interruption
+              ? "interruption"
+              : "effort",
+      interruption: p.interruption,
+    });
   const present =
     !constraint &&
     !person.trip &&
@@ -168,13 +238,20 @@ export function observe(i, mind, person, t, constraint, record) {
       log("Set aside “" + p.title + "”. " + p.reason);
       return;
     }
-    p.reviewDue = true;
+    p.reviewDue = p.source === "resident";
   }
   if (!present) return;
+  // Starting a project while already there also requires a verified minute.
+  if (p.observed === t - 1 && !p.days?.length && p.targetDays)
+    milestone(i, mind, p.place, t, "arrival", record);
   if (p.observed === t - 1) {
+    if (p.minutes >= p.target) {
+      p.observed = t;
+      return;
+    }
     p.minutes++;
     p.lastProgress = t;
-    if (p.minutes >= p.target) {
+    if (p.minutes >= p.target && (p.days?.length ?? 0) >= (p.targetDays ?? 0)) {
       p.status = "complete";
       p.ended = t;
     }

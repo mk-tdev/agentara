@@ -1,6 +1,6 @@
 # Agentara Phase 2 — A society in the valley
 
-- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Phase 2B](#phase-2b--living-minds) is in development for all 50 residents. [Start the local society](docs/phase-2/local.md).
+- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Phase 2B](#phase-2b--living-minds) has passed release checks for all 50 residents. [Start the local society](docs/phase-2/local.md).
 - **Current target** · All 50 residents in 23 households, with a separate five-person test mode. Tourists keep existing routines. Cohorts below are validation milestones.
 - **Storage** · Docker PostgreSQL 16 locally and on the [GCP host](deploy/gcp/README.md). The original game stays on its own PGlite save. The Cloud Run gateway wakes the host on demand. AWS is an alternative only.
 
@@ -44,7 +44,7 @@ Covers 2.0, 2.8 and the infrastructure gates in 2.9. The [release record](docs/p
 
 ### Phase 2B — Living minds
 
-Extends 2.2 and 2.4. The first implementation runs across the full roster in the Node.js society. See [Living Minds in Mission Control](docs/phase-2/local.md#living-minds) for controls and interpretation. The deployed Phase 2A valley remains separate.
+Extends 2.2 and 2.4. The Node.js society runs this for the full roster. See [Living Minds in Mission Control](docs/phase-2/local.md#living-minds) for controls and interpretation.
 
 - [x] **Personal projects.** Keep the biography goal, track a voluntary, time-based effort target, motivation, priority, milestones, interruptions, reviews, revisions and abandonment. Show alternatives in the life record. Keep travel, meals, sleep, school, shifts, weather and spending checks local.
 - [x] **Memory.** Rank up to six audience-filtered experiences by topic, source, confidence, recency and importance. Distinguish claims, private appraisals and observed events. Retain references to possible corrections and promises through working-memory compaction and reload. Read confirmed plans from their own records.
@@ -54,12 +54,12 @@ Extends 2.2 and 2.4. The first implementation runs across the full roster in the
 
 **First observation.** An isolated local run used seed 2601, normal starting conditions and 14,400 ticks at 4×. All 50 residents made choices. Of 23 residents who developed a recurring interest, 20 logged time toward it and two reached their effort target. The checkpoint restored the same projects. No provider or visitor was involved. This measures local behavior only.
 
-**Remaining validation and extensions**
+**Release validation**
 
-- [ ] Follow multiple weeks across different seeds. Measure how often projects change, conflict with obligations or stall. Extend milestones beyond time spent only when a service or event can verify the result.
-- [ ] Test ambiguous corrections and long-lived promises beyond the bounded index against full history. Benchmark the optional similarity scorer before considering embeddings. Preserve audience filtering for every scorer.
-- [ ] Compare later decisions across matched histories and observe conflict, recovery and spending concentration in extended, budgeted provider trials. Test each provider and mixed routes. Keep the live valley out of fixtures.
-- [ ] Rehearse overnight and multi-day boundaries across week rollover, paid purchases, weather changes and interrupted plans on a copy of a long-running world. Verify rollout and rollback before promoting to GCP.
+- [x] **Two independent 14-day runs.** Seeds 2601 and 7793 each produced 170 projects across all 50 residents. In seed order, 135 and 127 reached their targets, 2 and 5 were abandoned, and 10 and 9 active projects had stalled for at least a day at the end. There were 578 and 592 interruptions and 72 and 63 cashier-confirmed project purchases. Distinct arrival days now count toward project goals. Spending stays optional.
+- [x] **Recall and privacy.** Retrieved an old promise and correction after 185 unrelated events. Ambiguous corrections remain unresolved. Both topic search and a local scorer found the correction in 150 of 150 repetitions of the same fixture. The scorer added time and showed no gain on this query. Keep topic search as the default.
+- [x] **Decisions and cost.** Matched histories showed that tension and recovery can change a later choice. In a separate day without intervention, OpenAI served all 50 residents before the 480-call trial ceiling triggered local simulation. Estimated spend was $0.106, with the largest individual share at 11.16%. The run recorded 205 lines involving 28 residents, 42 relationship records across 22 residents and four project revisions. No spontaneous conflict and recovery sequence was observed. The mixed OpenAI, Claude, Gemini and Ollama test exercised 421 calls with offline responses. Only OpenAI was tested live.
+- [x] **Continuity.** Tested service settlement, interrupted plans, weather, both weekly replacements and reloads in isolated runs. Rehearsed upgrade, rollback and reopening against an isolated PostgreSQL copy of the hosted valley. The saved clock, history and financial checks matched. See [operating instructions](docs/phase-2/local.md#living-minds).
 
 ### Phase 2C — Living society
 

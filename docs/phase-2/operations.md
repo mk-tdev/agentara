@@ -133,3 +133,11 @@ The 24 December 2026 application build is [e51a7d6](https://github.com/mk-tdev/a
 | Cost and privacy | No paid inference was needed. Comparisons used aggregate digests of plans, history, routes, credentials, wallets, sales, inventory and spend. Private evidence and backups remain outside the repository. |
 
 The longer seven-day pilot, 28-day seasonal comparison and sustained traffic study belong to Phase 2D. The rehearsal used the scheduled idle behavior and existing Cloud Run gateway configuration. The gateway did not require a new build.
+
+### Phase 2B release rehearsal
+
+The 24 December 2026 runtime archive has SHA-256 `dbb63330d06d9f7f04b8ef92cf76b3b99bc5e52a94273b7b004d8cceee77ff5b`. The image uses the first twelve characters after `phase2b-`. The existing Cloud Run gateway and PostgreSQL volume remain in place. Living Minds rebuilds older recall indexes from stored events without a population reset.
+
+- Both clients built and 201 tests passed. Docker checks covered PostgreSQL, the main valley plus ten temporary worlds, recovery of 20 tables, writer replacement and repeat legacy import. A local visitor used **Walk here → Skip to destination** and reached the library interior with borrowing and exit controls.
+- The isolated PostgreSQL rehearsal ran the previous image, the candidate, the previous image and the candidate again. No outbound network was available. Clock, plan status, history, settings and financial checks matched at each step. A second disposable copy advanced through four calendar events across five valley dates. It crossed the weekly boundary in changing weather, settled 151 orders and made zero model calls. Keep the prior container and the private pre-release archive for the rollback window. Follow the [GCP release procedure](../../deploy/gcp/README.md#offline-release-and-rollback).
+- The [Phase 2B observations](../../PHASE_2_IMPLEMENTATION_PLAN.md#phase-2b--living-minds) distinguish local simulation, offline provider checks and the budgeted OpenAI trial. These experiments never write to the permanent valley.

@@ -231,6 +231,12 @@ function LivingMind({ mind }) {
               .map((n) => (n <= p.minutes ? "✓ " : "") + n + " min")
               .join(" / ")}
           </small>
+          {p.targetDays && (
+            <p>
+              {p.days?.length ?? 0} / {p.targetDays} days visited ·{" "}
+              {p.purchases ?? 0} verified purchases
+            </p>
+          )}
           {p.reason && <p>{p.reason}</p>}
           {p.status === "active" && (
             <p>

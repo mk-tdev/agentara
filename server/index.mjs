@@ -537,7 +537,15 @@ const server = http.createServer(async (req, res) => {
         const refused = g.player.command(data);
         if (
           !refused &&
-          ["enter", "visit", "walk", "talk", "door", "invite"].includes(action)
+          [
+            "enter",
+            "visit",
+            "finishVisit",
+            "walk",
+            "talk",
+            "door",
+            "invite",
+          ].includes(action)
         )
           touch();
         if (action !== "move" && action !== "paddle") broadcast();

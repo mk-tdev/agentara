@@ -1,8 +1,10 @@
+import { archivedSpeech } from "./recall.mjs";
 import { draw } from "./entropy.mjs";
 import { routine, visitMinutes, affordable } from "./routine.mjs";
 import { conversations } from "./encounters.mjs";
 import {
   assemble,
+  audience,
   budget,
   contextFor,
   hydrate,
@@ -37,6 +39,7 @@ import {
 import { credentials } from "./credentials.mjs";
 import { attention } from "./attention.mjs";
 import {
+  milestone,
   ambitions,
   readChoice,
   deliberate,
@@ -151,25 +154,47 @@ export async function society(
   function state(i) {
     return contextFor(i, s, m, discussionFacts(i, s.time));
   }
-  function build(i, task, turn, other) {
+  function build(i, task, turn, other, archive) {
     const life = state(i);
     // The town's primary visitor counter does not belong to a guest.
     if (task === "visitor")
       life.visitorEncounters = turn.visitor?.timesMet ?? 0;
-    return assemble(book, i, task, life, m.people[i].journal, turn, other);
+    return assemble(
+      book,
+      i,
+      task,
+      life,
+      m.people[i].journal,
+      turn,
+      other,
+      archive,
+    );
   }
   function ask(i, task, turn, topic, other) {
-    const req = build(i, task, turn, other);
-    if (req.bytes > budget)
-      return Promise.resolve({ via: "local", reason: "Context above limit" });
-    const run = () =>
-      model.ask(
+    const sent = now();
+    const run = async () => {
+      const archive =
+        task !== "leisure" && m.people[i].journal.count > 112
+          ? await archivedSpeech(
+              db,
+              i,
+              audience(task, other),
+              turn.message || turn.heard || turn.topic || turn.with || "",
+            ).catch(() => [])
+          : [];
+      if (closing || skipping || now() - sent > 15)
+        return { via: "local", reason: "Stale request" };
+      const req = build(i, task, turn, other, archive);
+      if (req.bytes > budget)
+        return Promise.resolve({ via: "local", reason: "Context above limit" });
+      return model.ask(
         i,
         req.instructions,
         req.input,
         topic,
         task === "visitor" ? (other ?? 0) : null,
       );
+    };
     return task === "visitor" ? run() : queue.dispatch(i, run);
   }
   const ids = small
@@ -251,6 +276,7 @@ export async function society(
       Math.floor(minute / 1440),
     );
     log(s, actor, purchaseText(place), { minute });
+    milestone(actor, m.people[actor], place, minute, "purchase", record);
     appliedOrders.push(id);
   }
   for (const receipt of (await store.pendingOrders?.()) ?? [])
@@ -641,6 +667,7 @@ export async function society(
       person = s.people[i],
       choice = mind.leisure;
     (mind.visits ??= {})[key] = now();
+    milestone(i, mind, key, now(), "arrival", record);
     if (!choice || choice.place !== key) return;
     // Old saves used an absolute end time. Adopt their remaining time once.
     const stay = visitMinutes(
@@ -1174,7 +1201,7 @@ export async function society(
         (p) => active(p) && p.status !== "invited" && p.at <= to,
       );
     },
-    advance(to, run) {
+    async advance(to, run) {
       skipping = true;
       try {
         dialogue.interrupt();
@@ -1185,7 +1212,7 @@ export async function society(
           if (to - now() > 1440 && person.leisure?.end <= to)
             person.leisure = null;
         }
-        run();
+        await run();
         for (const p of m.plans.filter(active)) {
           if (p.status === "walking" ? p.until < to : p.at < to)
             mark(

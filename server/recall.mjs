@@ -24,6 +24,13 @@ const words = (text) =>
           "are",
           "can",
           "actually",
+          "correction",
+          "meant",
+          "promise",
+          "agreed",
+          "wrong",
+          "bring",
+          "longer",
         ].includes(w),
     ),
   );
@@ -66,19 +73,26 @@ export function indexExperience(j, item, d) {
   };
   if (correction) {
     const topic = words(claim);
-    const prior = index.find(
-      (x) =>
-        x.channel === channel &&
-        x.source === source &&
-        !x.correctedBy &&
-        hits(topic, words(x.note)) >= 2,
-    );
+    // A correction can challenge only its own speaker's account. A tie
+    // leaves the claim open rather than silently choosing the newest one.
+    const candidates = index
+      .filter(
+        (x) => x.channel === channel && x.source === source && !x.correctedBy,
+      )
+      .map((x) => ({ x, overlap: hits(topic, words(x.claim ?? x.note)) }))
+      .filter((c) => c.overlap >= 2)
+      .sort((a, b) => b.overlap - a.overlap);
+    const prior =
+      candidates.length && candidates[0].overlap !== candidates[1]?.overlap
+        ? candidates[0].x
+        : null;
     e.correction = true;
     if (prior) {
       e.possibleRevisionOf = prior.id;
       prior.correctedBy = e.id;
     }
   }
+  if (kind === "visitor") e.claim = String(claim).slice(0, 240).toWellFormed();
   if (promise) e.promise = true;
   if (d.plan != null) e.plan = d.plan;
   if (kind === "outcome" && e.plan != null)
@@ -125,5 +139,51 @@ export function retrieve(j, channels, query, t, similarity) {
     result.add(e);
     if (related) result.add(related);
   }
-  return [...result];
+  return [...result].map(({ claim, ...e }) => e);
+}
+
+// Read only the actor's own copy of this audience's speech. A bounded hot
+// index is an accelerator, never the only surviving record of a promise.
+export async function archivedSpeech(db, actor, channel, query) {
+  const visitor = /^visitor(?:-(\d+))?$/.exec(channel);
+  const pair = /^pair-(\d+)$/.exec(channel);
+  if (!visitor && !pair && channel !== "group") return [];
+  const predicate = visitor
+    ? "detail->>'kind'='visitor' AND coalesce(detail->>'guest','0')=$2"
+    : pair
+      ? "detail->>'kind'='message' AND detail->>'other'=$2 AND detail->>'thread' IS NULL"
+      : "detail->>'kind'='message' AND detail->>'thread' IS NOT NULL AND $2::text='group'";
+  const terms = [...words(query)].slice(0, 14);
+  const { rows } = await db.query(
+    `
+ WITH visible AS MATERIALIZED (
+   SELECT id,minute,detail,CASE WHEN detail->>'kind'='visitor' THEN detail->>'question' ELSE detail->>'text' END AS claim
+   FROM pilot_events WHERE actor=$1 AND ${predicate}
+ ), ranked AS (
+   SELECT *, ts_rank(to_tsvector('simple',claim),to_tsquery('simple',$3)) AS rank FROM visible
+ )
+ SELECT id::text AS ref,minute,detail,claim FROM ranked
+ WHERE rank>0 OR claim ~* $4 OR detail->>'promise'='true'
+ ORDER BY rank DESC,id DESC LIMIT 36`,
+    [
+      actor,
+      visitor ? (visitor[1] ?? "0") : pair ? pair[1] : "group",
+      terms.join(" | ") || "promise",
+      "(i promise|i will|i['’]ll|we agreed|actually|correction|i meant|i was wrong|no longer)",
+    ],
+  );
+  const archive = {};
+  for (const row of rows.sort((a, b) => Number(a.ref) - Number(b.ref))) {
+    const d = row.detail;
+    archive.count = "event-" + row.ref;
+    const note = visitor
+      ? (d.who || "Visitor") + ": " + row.claim + " · You: " + d.text
+      : (profiles[d.speaker]?.name ?? "Speaker") + ": " + row.claim;
+    indexExperience(
+      archive,
+      { channel, at: row.minute, kind: d.kind, note },
+      d,
+    );
+  }
+  return archive.evidence ?? [];
 }

@@ -54,6 +54,29 @@ function opening(s, p, key, pos, radius = 2) {
       if (vacant(s, p, key, c) && line(key, pos, c)) return c;
     }
 }
+// The destination is the visitor's existing server-created place route.
+// A request cannot supply coordinates, move a companion or skip to a person.
+export function finishVisit(s, p, route) {
+  const trip = p.trip;
+  if (!trip?.visit || trip.route !== route || !Number.isSafeInteger(route))
+    return "That walk has ended or changed.";
+  const { room, pos, visit } = trip;
+  const from = p.room ? spots[p.room] : p.pos;
+  if (p.room !== room && !pathIn(null, from, spots[visit]).length)
+    return "There is no walking route from here.";
+  if (
+    p.room === room &&
+    !pathIn(room, p.pos, pos).length &&
+    distance(p.pos, pos) > 0.1
+  )
+    return "There is no walking route from here.";
+  const point = opening(s, p, room, pos, 2.5);
+  if (!point) return "There’s no room to arrive yet. Try again in a moment.";
+  resetMotion(p);
+  p.room = room;
+  p.pos = point;
+  if (room) p.angle = Math.PI;
+}
 export function prepare(s) {
   // Resolve a returning visitor first so an occupied doorstep doesn't displace its resident.
   for (const p of [

@@ -2477,6 +2477,19 @@ function App() {
               <button onClick={end}>
                 Walking with {first(s.companion)}. Say goodbye
               </button>
+            ) : vis.trip?.visit ? (
+              <>
+                <button
+                  className="way"
+                  onClick={() =>
+                    action("finishVisit", { route: vis.trip.route })
+                  }
+                  title={"Go straight to " + place(vis.trip.visit)}
+                >
+                  Skip to destination
+                </button>
+                <button onClick={end}>Stop walking</button>
+              </>
             ) : (
               <>
                 {move && !door && (

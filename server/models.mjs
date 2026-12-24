@@ -145,16 +145,26 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
   let date = "",
     used = 0;
   const today = () => new Date().toISOString().slice(0, 10);
+  // An isolated trial can share today's owner cap without copying its
+  // prompts, identities, or synthetic world into the permanent ledger.
+  const outside = (day) => {
+    if (env.guestWorld || day !== env.PHASE2_TRIAL_DAY) return 0;
+    const value = Number(env.PHASE2_TRIAL_USD);
+    return Number.isFinite(value) && value >= 0 ? value : budget;
+  };
   return {
     limit,
     get money() {
       return {
         budget,
-        committed: date === today() ? spend : 0,
+        committed: (date === today() ? spend : 0) + outside(today()),
+        trial: outside(today()),
         blocked:
           !budget ||
           !limit ||
-          (date === today() && (stopped || spend >= budget || used >= limit)),
+          outside(today()) >= budget ||
+          (date === today() &&
+            (stopped || spend + outside(date) >= budget || used >= limit)),
         countLimit: limit < 2147483647 ? limit : null,
       };
     },
@@ -226,7 +236,10 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
               [requestDay],
             )
           ).rows[0];
-          if (balance.blocked || Number(balance.usd) + reserve > budget) {
+          if (
+            balance.blocked ||
+            Number(balance.usd) + reserve + outside(requestDay) > budget
+          ) {
             await tx.query("UPDATE pilot_spend SET blocked=true WHERE day=$1", [
               requestDay,
             ]);

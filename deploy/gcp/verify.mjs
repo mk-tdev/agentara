@@ -37,16 +37,39 @@ function request(action, cookie = "") {
     req.end(JSON.stringify(action));
   });
 }
+assert.equal((await request({ action: "overview" })).status, 401);
 const login = await request({ action: "login", token });
 assert.equal(login.status, 200);
 const { data, status } = await request({ action: "overview" }, login.cookie);
+if (process.env.VERIFY_LIVING_MINDS === "1") {
+  assert.ok(data.attention);
+  for (const actor of data.ids) {
+    const mind = await request({ action: "mind", actor }, login.cookie);
+    assert.equal(mind.status, 200);
+    assert.ok(mind.data.ambitions.goal);
+    assert.ok(Array.isArray(mind.data.journal.evidence));
+  }
+}
 await request({ action: "logout" }, login.cookie);
 assert.equal(status, 200);
 assert.equal((await request({ action: "overview" }, login.cookie)).status, 401);
 assert.equal(data.ids.length, 50);
 assert.equal(data.speed, 0);
 assert.equal(data.guestCount, 0);
-assert.equal(data.guests.length, 0);
+if (process.env.VERIFY_RECONNECT === "1") {
+  // Ordinary main-world browser streams reconnect to the same saved world.
+  // Temporary worlds cannot survive shutdown. Always require zero above.
+  console.error(
+    "Connected main pages",
+    data.guests.length,
+    "inside",
+    data.guests.filter((g) => g.inside).length,
+  );
+  console.error(
+    "Open interactions",
+    data.guests.filter((g) => g.with != null).length,
+  );
+} else assert.equal(data.guests.length, 0);
 assert.equal(data.money.budget, 5);
 assert.ok(data.credentials.openai !== "missing");
 const db = new pg.Client({ connectionString: dbUrl });

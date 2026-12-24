@@ -238,7 +238,7 @@ test("all 50 minds run through a local night without calling a configured provid
   s.speed = 0;
   sim.command({ action: "enter" });
   Object.assign(sim.primary.me, { pose: "sleep", room: "mycabin" });
-  sim.command({ action: "sleep" });
+  await sim.command({ action: "sleep" });
   assert.equal(s.time, 1860);
   assert.equal(s.speed, 0);
   assert.ok(s.people.slice(0, 50).some((p, i) => p.log.length > before[i]));

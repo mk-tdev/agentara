@@ -11,6 +11,7 @@ import {
 } from "../src/rooms.js";
 import {
   journey,
+  finishVisit,
   prepare,
   resetMotion,
   advance,
@@ -361,15 +362,23 @@ function settle(s, i, key) {
 export function simulation(s, store, social) {
   prepare(s);
 
+  let advancingOrders;
+  // Normally the clock never waits on the till. During an explicit time
+  // jump, settle each minute before a customer moves or a week rolls over.
+  function track(promise) {
+    if (advancingOrders && promise) advancingOrders.push(promise);
+  }
   function checkWeek(before) {
     if (store.renew && weekAt(s.time) > weekAt(before))
-      store
-        .renew(s.time)
-        .then((x) => Object.assign(s, x))
-        .catch(() => {
-          s.speed = 0;
-          console.error("Wallet renewal failed. Restart the valley.");
-        });
+      track(
+        store
+          .renew(s.time)
+          .then((x) => Object.assign(s, x))
+          .catch(() => {
+            s.speed = 0;
+            console.error("Wallet renewal failed. Restart the valley.");
+          }),
+      );
   }
   // Everyone visiting, starting with the one kept in the town's own record.
   const town = s,
@@ -377,18 +386,25 @@ export function simulation(s, store, social) {
   // Explicit single-player time travel only. Use the real movement and
   // attendance checks in one-minute steps, with inference suspended.
   function advanceLocally(to) {
-    social.advance(to, () => {
-      if (to - town.time > 1440) {
-        const before = town.time;
-        leap(town, to);
-        checkWeek(before);
-        store
-          .restock?.(to)
-          .then((x) => Object.assign(town, x))
-          .catch(console.error);
-        return;
+    return social.advance(to, async () => {
+      advancingOrders = [];
+      try {
+        if (to - town.time > 1440) {
+          const before = town.time;
+          leap(town, to);
+          checkWeek(before);
+          await Promise.all(advancingOrders);
+          Object.assign(town, await store.restock?.(to));
+          return;
+        }
+        while (town.time < to) {
+          tick(Math.min(1, to - town.time) * 2, true);
+          if (advancingOrders.length)
+            await Promise.all(advancingOrders.splice(0));
+        }
+      } finally {
+        advancingOrders = null;
       }
-      while (town.time < to) tick(Math.min(1, to - town.time) * 2, true);
     });
   }
   Object.defineProperty(s, "guests", {
@@ -406,7 +422,8 @@ export function simulation(s, store, social) {
           p.follow === i),
     );
   function attend(s) {
-    let follow = null,
+    let route = 0,
+      follow = null,
       warned;
     const visitor = s.people[visitorId];
     let moved = 0;
@@ -427,6 +444,19 @@ export function simulation(s, store, social) {
     const pastimes = leisure(s, stop, log, s === town);
     function command(data) {
       const { action, i, pos, speed, outside, angle, room } = data;
+      if (action === "finishVisit") {
+        if (
+          !s.inside ||
+          follow != null ||
+          s.chat != null ||
+          s.companion != null ||
+          s.passenger != null ||
+          s.sled ||
+          atSea(visitor)
+        )
+          return "Finish your current activity first.";
+        return finishVisit(s, visitor, data.route);
+      }
       if (action === "leave") {
         stop();
         pastimes.dropOff();
@@ -444,8 +474,12 @@ export function simulation(s, store, social) {
         return "Other visitors are here too, so time and weather keep their own course.";
       if (action === "morning" && s.time % 1440 < 400 && s.chat == null) {
         const to = s.time + 420 - (s.time % 1440);
-        if (social?.advance) advanceLocally(to);
-        else s.time = to;
+        if (social?.advance)
+          return advanceLocally(to).then(() => {
+            for (const p of s.people)
+              if (p.pose === "sleep") p.wait = Math.min(4, p.wait);
+          });
+        s.time = to;
         for (const p of s.people)
           if (p.pose === "sleep") p.wait = Math.min(4, p.wait);
         if (!s.speed) s.speed = 1;
@@ -491,19 +525,23 @@ export function simulation(s, store, social) {
         pastimes.clear();
         Object.assign(visitor, { pos, room, at, pose, station, target, angle });
         const before = s.time;
-        if (social?.advance) advanceLocally(to);
-        else {
+        const done = social?.advance ? advanceLocally(to) : null;
+        if (!social?.advance) {
           leap(s, to);
           checkWeek(before);
         }
-        if (bed)
-          log(
-            s,
-            visitorId,
-            camping(visitor)
-              ? "Slept in the tent and woke with the sun"
-              : "Slept until morning",
-          );
+        function wake() {
+          if (bed)
+            log(
+              s,
+              visitorId,
+              camping(visitor)
+                ? "Slept in the tent and woke with the sun"
+                : "Slept until morning",
+            );
+        }
+        if (done) return done.then(wake);
+        wake();
         if (!social?.advance && dayOf(to) !== day)
           store
             .restock?.(s.time)
@@ -638,6 +676,8 @@ export function simulation(s, store, social) {
           rooms[i] ? i : null,
           rooms[i] ? [0, rooms[i].d / 2 - 1.6] : spots[i],
         );
+        if (visitor.trip)
+          Object.assign(visitor.trip, { visit: i, route: ++route });
       }
       if (action === "door") {
         const door = doorNear(visitor);
@@ -1093,7 +1133,7 @@ export function simulation(s, store, social) {
         Object.values(p.purchases).filter((v) => v === day).length < 2
       ) {
         p.purchases[spot] = day;
-        order(i, crypto.randomUUID(), spot).catch(console.error);
+        track(order(i, crypto.randomUUID(), spot).catch(console.error));
       }
     }
     social?.arrived?.(i, spot);
@@ -1209,13 +1249,15 @@ export function simulation(s, store, social) {
     freeze(s.time, s.sky);
 
     if (day !== Math.floor(s.time / 1440))
-      store
-        .restock?.(s.time)
-        .then((x) => Object.assign(s, x))
-        .catch(() => {
-          s.speed = 0;
-          console.error("Restock failed. Restart the valley.");
-        });
+      track(
+        store
+          .restock?.(s.time)
+          .then((x) => Object.assign(s, x))
+          .catch(() => {
+            s.speed = 0;
+            console.error("Restock failed. Restart the valley.");
+          }),
+      );
     const prev = everyone(s).map((p) => [p.pos, p.room]);
     for (const p of players) p.approach(dt, speed);
     regatta();

@@ -494,6 +494,12 @@ export function Conversations({ data, api, pick, show }) {
               : "$0.00"}
         </h1>
         <p>Estimated spend · {totals.unpriced ?? 0} unpriced</p>
+        {data.money.trial > 0 && (
+          <p>
+            Isolated trial · {money(data.money.trial)} included in today's
+            allowance
+          </p>
+        )}
         <progress value={data.money.committed} max={data.money.budget || 1} />
         <p>
           ${data.money.committed.toFixed(6)} of ${data.money.budget} committed ·{" "}

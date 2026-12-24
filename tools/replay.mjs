@@ -122,7 +122,7 @@ export async function experiment(
       }
       const previousEvents = s.events;
       while (commands[index]?.at === step)
-        sim.command(structuredClone(commands[index++].input));
+        await sim.command(structuredClone(commands[index++].input));
       sim.tick(0.05);
       // No CPU timing or network jitter enters the next tick.
       while (live.busy || pending.size) await turn();
