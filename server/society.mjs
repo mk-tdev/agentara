@@ -1,5 +1,5 @@
 import { draw } from "./entropy.mjs";
-import { routine, visitMinutes } from "./routine.mjs";
+import { routine, visitMinutes, affordable } from "./routine.mjs";
 import { conversations } from "./encounters.mjs";
 import {
   assemble,
@@ -35,7 +35,16 @@ import {
   permittedText,
 } from "./boundaries.mjs";
 import { credentials } from "./credentials.mjs";
-import { ground } from "./bonds.mjs";
+import { attention } from "./attention.mjs";
+import {
+  ambitions,
+  readChoice,
+  deliberate,
+  observe,
+  alternatives,
+} from "./pursuits.mjs";
+
+import { ground, disposition, experience, preference } from "./bonds.mjs";
 import { familiar } from "./guests.mjs";
 
 const names = profiles.map((p) => p.name);
@@ -143,19 +152,25 @@ export async function society(
     return contextFor(i, s, m, discussionFacts(i, s.time));
   }
   function build(i, task, turn, other) {
-    return assemble(book, i, task, state(i), m.people[i].journal, turn, other);
+    const life = state(i);
+    // The town's primary visitor counter does not belong to a guest.
+    if (task === "visitor")
+      life.visitorEncounters = turn.visitor?.timesMet ?? 0;
+    return assemble(book, i, task, life, m.people[i].journal, turn, other);
   }
   function ask(i, task, turn, topic, other) {
     const req = build(i, task, turn, other);
     if (req.bytes > budget)
       return Promise.resolve({ via: "local", reason: "Context above limit" });
-    return model.ask(
-      i,
-      req.instructions,
-      req.input,
-      topic,
-      task === "visitor" ? (other ?? 0) : null,
-    );
+    const run = () =>
+      model.ask(
+        i,
+        req.instructions,
+        req.input,
+        topic,
+        task === "visitor" ? (other ?? 0) : null,
+      );
+    return task === "visitor" ? run() : queue.dispatch(i, run);
   }
   const ids = small
     ? pilot
@@ -172,11 +187,26 @@ export async function society(
     events = [],
     heads = [];
   const now = () => Math.floor(s.time);
+  const queue = attention(m, ids, now);
   let last = s.randomState?.lastSocial ?? -1,
+    skipping = false,
     closing = false;
   function record(actor, kind, text, detail = {}, minute = now()) {
     const item = { actor, minute, detail: { kind, text, ...detail } };
     remember(m.people[actor].journal, minute, item.detail);
+    if (kind === "visitor") {
+      const visitors = (m.people[actor].visitors ??= {});
+      const id = detail.guest ?? 0;
+      const v = (visitors[id] ??= { exchanges: 0 });
+      v.exchanges++;
+      v.last = minute;
+      if (Object.keys(visitors).length > 48) {
+        const oldest = Object.keys(visitors).sort(
+          (a, b) => visitors[a].last - visitors[b].last,
+        )[0];
+        delete visitors[oldest];
+      }
+    }
     events.push(item);
     m.feed.unshift(item);
     m.feed.length = Math.min(60, m.feed.length);
@@ -249,6 +279,7 @@ export async function society(
           link(m, i, j) + (i === p.pair[0] ? 2 : 1),
         );
         s.people[i].links[j]++;
+        experience(m.people[i], j, now(), "meeting", p.id, 2);
       }
     }
     both(p, "outcome", reason);
@@ -559,6 +590,7 @@ export async function society(
     gathering,
     current,
     closing: () => closing,
+    stale: queue.stale,
     vet: (i, c, text) => vet(i, c.pair, text, c.said.at(-1)?.text),
   });
   // Reconcile only stale work on startup. A paused valley must never
@@ -585,7 +617,10 @@ export async function society(
   }
   function encounter(i, j) {
     if (
-      jobs.size ||
+      skipping ||
+      jobs.size >= 5 ||
+      queue.busy(i) ||
+      queue.busy(j) ||
       i === j ||
       ![i, j].every(
         (k) => enabled.has(k) && !local(k) && m.people[k].next <= now(),
@@ -598,7 +633,8 @@ export async function society(
   // A resident considers their next activity when free, not at a town-wide
   // appointment. Movement, weather, the person's own time preference and
   // intervening obligations determine when they get another opportunity.
-  const routineFor = (i) => routine(s, i, m.people[i].visits);
+  const routineFor = (i) =>
+    routine(s, i, m.people[i].visits, m.people[i].project);
   function arrived(i, key) {
     if (!enabled.has(i)) return;
     const mind = m.people[i],
@@ -620,6 +656,11 @@ export async function society(
     if (!enabled.has(i)) return;
     const suggestion = routineFor(i);
     if (["commute", "break", "home"].includes(suggestion.kind))
+      return suggestion.place;
+    if (
+      suggestion.kind === "project" &&
+      draw(s) < 0.35 + 0.15 * m.people[i].project.priority
+    )
       return suggestion.place;
     if (suggestion.kind === "interest" && draw(s) < 0.6)
       return suggestion.place;
@@ -743,13 +784,14 @@ export async function society(
     "garden",
     "linden",
   ]);
-  function chooseLeisure(t) {
-    if (jobs.size || model.money.blocked || (m.circle && !m.circle.ended))
-      return;
-    const ready = ids
-      .filter((i) => {
+  function leisureQueue(t) {
+    if (model.money.blocked || (m.circle && !m.circle.ended))
+      return queue.ready([]);
+    return queue.ready(
+      ids.filter((i) => {
         const mind = m.people[i];
         return (
+          !queue.busy(i) &&
           !local(i) &&
           available(i, t) &&
           !(mind.nextChoice > t) &&
@@ -758,11 +800,8 @@ export async function society(
             s.people[i].wait <= 15 ||
             mind.choiceAt + 210 <= t)
         );
-      })
-      .sort(
-        (i, j) => (m.people[i].choiceAt ?? -1) - (m.people[j].choiceAt ?? -1),
-      );
-    for (const i of ready.slice(0, 5)) consider(i, t);
+      }),
+    );
   }
   function consider(i, t) {
     const mind = m.people[i],
@@ -775,6 +814,7 @@ export async function society(
         .filter(
           (k) =>
             k !== who.work &&
+            affordable(s, i, k) &&
             k !== lastPlace &&
             (!who.child || forChildren.has(k)) &&
             (!wetOut(t, s.sky) || rooms[k]) &&
@@ -786,7 +826,13 @@ export async function society(
     mind.choiceAt = t;
     mind.nextChoice = t + 90;
     jobs.add(id);
-    ask(i, "leisure", { choices, routine: routineFor(i), goal: who.goal }, id)
+    const suggestion = routineFor(i);
+    ask(
+      i,
+      "leisure",
+      { choices, routine: suggestion, ...ambitions(i, mind) },
+      id,
+    )
       .then((answer) => {
         if (
           closing ||
@@ -794,12 +840,8 @@ export async function society(
           person.last !== lastPlace ||
           now() - t > 15
         )
-          return;
-        const match = /^([a-z]+)(?:\s+(\d{1,3}))?$/i.exec(
-          answer.text?.trim() ?? "",
-        );
-        const key = match?.[1].toLowerCase();
-        const requested = Math.max(20, Math.min(180, Number(match?.[2] ?? 60)));
+          return queue.stale(i);
+        const { key, requested, project } = readChoice(answer.text);
         const source = {
           via: answer.via,
           call: answer.call,
@@ -813,6 +855,23 @@ export async function society(
               : Object.hasOwn(choices, key)
                 ? key
                 : null;
+        if (
+          place &&
+          place !== who.home &&
+          place !== lastPlace &&
+          ((wetOut(now(), s.sky) && !rooms[place]) ||
+            !feasible(who, location(person), place, now() % 1440) ||
+            !affordable(s, i, place))
+        ) {
+          mind.nextChoice = now() + 1;
+          return queue.stale(i);
+        }
+        if (place || key === "free") {
+          deliberate(i, mind, now(), place, project, record);
+          if (mind.project) delete mind.project.reviewDue;
+          alternatives(mind, suggestion, place);
+          source.alternatives = mind.alternatives;
+        }
         if (key === "free") {
           mind.leisure = null;
           const duration = requested;
@@ -862,6 +921,14 @@ export async function society(
       suggestion = routineFor(i);
     mind.leisure = null;
     const reason = suggestion.place === place ? suggestion.reason : null;
+    if (
+      reason &&
+      suggestion.kind === "interest" &&
+      available(i, now()) &&
+      local(i)
+    )
+      deliberate(i, mind, now(), place, null, record, true);
+    alternatives(mind, suggestion, place);
     record(
       i,
       "decision",
@@ -871,6 +938,7 @@ export async function society(
         (reason ? " " + reason + "." : ""),
       {
         place,
+        alternatives: mind.alternatives,
         via: "local",
       },
     );
@@ -883,16 +951,54 @@ export async function society(
     if (s.randomState) s.randomState.lastSocial = t;
     activity();
     for (const p of m.plans) if (active(p)) update(p);
-    for (const i of ids) attendDuties(i, t);
+    for (const i of ids) {
+      attendDuties(i, t);
+      const mind = m.people[i];
+      if (mind.project?.status === "active") {
+        const need = routineFor(i);
+        const constraint = occupied(i)
+          ? "With a visitor"
+          : ["commute", "duty", "sleep", "home"].includes(need.kind)
+            ? need.reason
+            : dialogue.active(i) ||
+                gathering(i) ||
+                (current(i) && current(i).at - t <= 70)
+              ? "Social commitment"
+              : wetOut(t, s.sky) && !rooms[mind.project.place]
+                ? "Weather changed"
+                : null;
+        observe(i, mind, s.people[i], t, constraint, record);
+      }
+    }
+    if (skipping) {
+      if (m.circle && !m.circle.ended && t > m.circle.until)
+        endCircle(m.circle, "window elapsed");
+      return;
+    }
+    const before = jobs.size;
     dialogue.step();
     discuss(t);
     m.plans = m.plans.filter((p, k) => active(p) || k < 60);
     const day = Math.floor(t / 1440);
-    if (t < m.next || jobs.size) return;
+    const ready = leisureQueue(t);
+    if (
+      t < m.next ||
+      jobs.size >= 5 ||
+      (jobs.size > before && !(ready.length && queue.age(ready[0]) >= 3))
+    )
+      return;
+    const serve = () => {
+      for (const i of ready.slice(0, 5 - jobs.size)) consider(i, t);
+    };
+    // Alternate opportunities when co-located pairs would otherwise consume
+    // every free minute. Ongoing conversations retain their own turns.
+    if (ready.length && (m.lastOpening === t - 1 || queue.age(ready[0]) >= 3))
+      return serve();
     const localWindow = minute >= 450 && minute <= 1080;
     m.next = t + 1;
     const free = ids.filter(
       (i) =>
+        !queue.busy(i) &&
         !dialogue.active(i) &&
         !occupied(i) &&
         !gathering(i) &&
@@ -903,7 +1009,7 @@ export async function society(
         s.people[i].pose !== "sleep" &&
         (!local(i) || (localWindow && slot(i, t) - day * 1440 <= 1190)),
     );
-    for (const i of free) {
+    for (const i of free.sort(queue.order)) {
       const candidates = free.filter(
         (j) =>
           i !== j && local(i) === local(j) && allowed(i, j) && canHear(i, j),
@@ -914,6 +1020,7 @@ export async function society(
         shared(i, j).length * 2 +
         Math.tanh(link(m, i, j) / 5) +
         Number(!!m.people[i].bonds[j]?.friend) +
+        preference(m.people[i].bonds[j], t) +
         draw(s);
       const best = candidates
         .map((j) => [j, score(j)])
@@ -921,9 +1028,10 @@ export async function society(
       if (!local(i)) {
         if (!dialogue.open(i, best, "opening")) continue;
       } else localInvite(i, best);
+      m.lastOpening = t;
       return;
     }
-    chooseLeisure(t);
+    serve();
   }
   function commitment(i) {
     if (!enabled.has(i)) return;
@@ -972,6 +1080,7 @@ export async function society(
       limit: model.limit,
       used: model.used,
       money: model.money,
+      attention: queue.summary(),
       credentials: vault.status(),
       generation,
       circle: m.circle,
@@ -989,6 +1098,7 @@ export async function society(
           place: p.room || (!p.trip ? p.last : null),
           status: p.status,
           routine: routineFor(i),
+          project: m.people[i].project,
           wallet: s.wallets[i],
           links,
           bonds,
@@ -1038,6 +1148,13 @@ export async function society(
         ...promptParts,
         safety: policyText,
         life: state(i),
+        ambitions: ambitions(i, m.people[i]),
+        attention: m.people[i].attention,
+        relationships: Object.entries(m.people[i].bonds).map(([other, b]) => ({
+          other: Number(other),
+          ...disposition(b, now()),
+          evidence: b.evidence ?? [],
+        })),
         journal,
         recentLimit,
         budget,
@@ -1052,6 +1169,38 @@ export async function society(
     },
     changeCredential: (...args) => vault.change(...args),
     step,
+    crossesPlan(to) {
+      return m.plans.some(
+        (p) => active(p) && p.status !== "invited" && p.at <= to,
+      );
+    },
+    advance(to, run) {
+      skipping = true;
+      try {
+        dialogue.interrupt();
+        invitations.clear();
+        queue.ready([]);
+        for (const i of ids) {
+          const person = m.people[i];
+          if (to - now() > 1440 && person.leisure?.end <= to)
+            person.leisure = null;
+        }
+        run();
+        for (const p of m.plans.filter(active)) {
+          if (p.status === "walking" ? p.until < to : p.at < to)
+            mark(
+              p,
+              p.status === "walking" ? "interrupted" : "missed",
+              "Time advanced without a verified encounter.",
+            );
+        }
+        if (m.circle && !m.circle.ended && to > m.circle.until)
+          endCircle(m.circle, "window elapsed");
+        activity();
+      } finally {
+        skipping = false;
+      }
+    },
     commitment,
     localChoice,
     routineChoice,
@@ -1066,8 +1215,12 @@ export async function society(
           0,
         );
         delete journal.summaries[channel];
+        journal.evidence = journal.evidence.filter(
+          (e) => e.channel !== channel,
+        );
       }
-      invitations.delete(guest);
+      if (m.people[actor]?.visitors) delete m.people[actor].visitors[guest];
+      if (invitations.get(guest)?.actor === actor) invitations.delete(guest);
       m.feed = m.feed.filter(
         (e) =>
           !(
@@ -1180,7 +1333,11 @@ export async function society(
         i,
         "visitor",
         {
-          visitor: { name: who || "not given", timesMet: familiar(v, i) },
+          visitor: {
+            name: who || "not given",
+            timesMet: familiar(v, i),
+            ...m.people[i].visitors?.[guest],
+          },
           history: history.slice(-4),
           message,
           recalled,

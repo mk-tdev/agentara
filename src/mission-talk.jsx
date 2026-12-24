@@ -503,6 +503,21 @@ export function Conversations({ data, api, pick, show }) {
         <button className="row" onClick={() => tab("Provider calls")}>
           Inspect call ledger ›
         </button>
+        {!!ledger.distribution?.length && (
+          <details>
+            <summary>
+              Spend by resident · {ledger.distribution.length} active
+            </summary>
+            {ledger.distribution.map((r) => (
+              <p key={r.actor}>
+                {who(r.actor)} · {r.calls} calls · {money(r.usd)}{" "}
+                {totals.usd > 0 &&
+                  r.usd != null &&
+                  " / " + ((100 * r.usd) / totals.usd).toFixed(1) + "%"}
+              </p>
+            ))}
+          </details>
+        )}
         <h2>First five</h2>
         {pilot.map((i) => {
           const r = routeFor(data.settings, i);

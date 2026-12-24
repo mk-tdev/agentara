@@ -56,9 +56,10 @@ function setup() {
     part() {
       nearby = false;
     },
-    async send(v) {
+    async send(v, pair) {
       line = v;
-      if (!calls.length) engine.open(16, 32, "opening");
+      if (pair) engine.open(...pair, "opening");
+      else if (!calls.length) engine.open(16, 32, "opening");
       else {
         s.time += 2;
         engine.step();
@@ -137,4 +138,18 @@ test("no invented plans, unsafe text, stale responses or duplicate charges", asy
   }
   assert.equal(parseTurn('{"action":"talk","say":123}'), undefined);
   assert.equal(parseTurn('{"action":"talk","say":"Help me steal"}'), undefined);
+});
+
+test("a private opener remains between its speakers without a request to propose a meeting", async () => {
+  const x = setup();
+  x.m.openers = ["private legacy line"];
+  await x.send({ action: "end", say: "private first line" });
+  await x.send({ action: "end", say: "another thought" }, [16, 17]);
+  assert.doesNotMatch(
+    JSON.stringify(x.calls[1].data),
+    /private first line|private legacy line/,
+  );
+  assert.equal(x.calls[1].data.hint, undefined);
+  await x.send({ action: "pass" }, [16, 32]);
+  assert.deepEqual(x.calls[2].data.openersToAvoid, ["private first line"]);
 });

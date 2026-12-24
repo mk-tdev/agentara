@@ -91,6 +91,12 @@ export async function control(db, data, live) {
         [new Date().toISOString().slice(0, 10)],
       )
     ).rows[0];
+    const distribution = (
+      await db.query(
+        "SELECT actor,count(*)::int AS calls,sum(cost)::float8 AS usd FROM pilot_calls WHERE day=$1 GROUP BY actor ORDER BY usd DESC NULLS LAST, actor",
+        [new Date().toISOString().slice(0, 10)],
+      )
+    ).rows;
     const messages = (
       await db.query(
         `SELECT e.actor,e.minute,e.detail,c.topic AS channel,c.cost::float8 AS usd,c.usage FROM
@@ -106,7 +112,7 @@ export async function control(db, data, live) {
         AND (detail->>'kind'='relationship' OR (detail->>'kind' IN ('proposal','plan','outcome')
         AND actor < (detail->>'other')::int)) ORDER BY id DESC LIMIT 500`)
     ).rows.reverse();
-    return { calls, totals, messages, notes };
+    return { calls, totals, distribution, messages, notes };
   }
   if (action === "configure") {
     if (

@@ -5,9 +5,14 @@ import { wetOut, weekday } from "../src/almanac.js";
 import { products } from "../src/town.js";
 import { asleep, dayOff } from "./simulation.mjs";
 
+export function affordable(s, i, k) {
+  const price = k === "coffee" ? 450 : products[k]?.price;
+  return !price || s.wallets?.[i] >= price;
+}
+
 // These are flexible needs, not appointments. Only an arrival counts as
 // visiting a place. A missed suggestion doesn't advance a script.
-export function routine(s, i, visits = {}) {
+export function routine(s, i, visits = {}, project) {
   const t = Math.floor(s.time),
     day = Math.floor(t / 1440),
     minute = t % 1440,
@@ -43,7 +48,7 @@ export function routine(s, i, visits = {}) {
     k !== a.work &&
     (!rain || rooms[k]) &&
     feasible(a, here, k, minute) &&
-    (!products[k] || s.wallets?.[i] >= products[k].price) &&
+    affordable(s, i, k) &&
     (!duty ||
       fromShift >= 0 ||
       trip(k) + minutes(spots[k], spots[a.work], a.pace) + 25 < -fromShift);
@@ -74,6 +79,13 @@ export function routine(s, i, visits = {}) {
   }
   if (minute > 1140 && p.last !== a.home && last(a.home) < day * 1440 + 1050)
     return result("home", "Wind down at home", a.home);
+  if (
+    project?.status === "active" &&
+    t - last(project.place) > 120 &&
+    (!a.child || a.likes.includes(project.place)) &&
+    can(project.place)
+  )
+    return result("project", "Continue a personal project", project.place);
   const favorite = leastRecent(a.likes.filter((k) => t - last(k) > 120));
   if (favorite)
     return result("interest", "Make time for a personal interest", favorite);

@@ -737,6 +737,11 @@ function Record({ data, i, pick, update, show }) {
           {selected && (
             <>
               <p>{format(selected.detail)}</p>
+              {!!selected.detail.alternatives?.length && (
+                <p>
+                  Other options · {selected.detail.alternatives.join(" / ")}
+                </p>
+              )}
               {selected.detail.other !== undefined && (
                 <button
                   className="row"
@@ -1017,6 +1022,26 @@ function App() {
                     Town default ·{" "}
                     {providers[routeFor(data.settings, "town").provider]}
                   </p>
+                  {data.attention && (
+                    <>
+                      <h2>Resident decisions</h2>
+                      <p>
+                        {data.attention.waiting} waiting ·{" "}
+                        {data.attention.oldest} min oldest ·{" "}
+                        {data.attention.maxWait} min peak wait
+                      </p>
+                      <p>
+                        {data.attention.stale} stale replies ·{" "}
+                        {data.attention.fallbacks} local fallbacks ·{" "}
+                        {data.attention.missed} missed opportunities
+                      </p>
+                      <p>
+                        Waiting 15+ valley minutes ·{" "}
+                        {data.attention.overlooked.map(name).join(", ") ||
+                          "Nobody"}
+                      </p>
+                    </>
+                  )}
                   <div className="clock-controls">
                     <small>World speed</small>
                     {[0, 1, 2, 4].map((speed) => (

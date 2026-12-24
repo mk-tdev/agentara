@@ -5,7 +5,13 @@ import { weekday } from "../src/almanac.js";
 import { permittedText } from "./boundaries.mjs";
 import { location } from "../src/rooms.js";
 import { minutes } from "../src/hikes.js";
-import { shift, standing, onTheirMind } from "./bonds.mjs";
+import {
+  shift,
+  standing,
+  onTheirMind,
+  disposition,
+  experience,
+} from "./bonds.mjs";
 
 export const turnFormat = [
   'Return one JSON object only: {"action":"talk","say":"your spoken words","feeling":"same","friend":"unsure","impression":""}.',
@@ -183,12 +189,6 @@ export function openings(pair, t, choices, s) {
   }
   return found;
 }
-// People drop hints about meeting again mostly to those they already like.
-const inclined = (s, m, i, j) => {
-  const n = m.people[i].links[j] ?? 0;
-  return draw(s) < (n >= 25 ? 0.5 : n >= 8 ? 0.35 : n >= 0 ? 0.2 : 0.03);
-};
-
 // Each conversation has its own persisted shared transcript. Private appraisals
 // are stored per observer and never forwarded in the other person's input.
 export function conversations({
@@ -205,6 +205,7 @@ export function conversations({
   current,
   closing,
   // Every spoken line is checked before anyone hears it.
+  stale = () => {},
   vet = async () => null,
 }) {
   m.dialogues ??= [];
@@ -230,6 +231,16 @@ export function conversations({
     m.dialogues = m.dialogues.filter((x) => x !== c);
     for (const i of c.pair) {
       const other = c.pair.find((j) => i !== j);
+      if (c.said.some((x) => x.speaker === other)) {
+        experience(
+          m.people[i],
+          other,
+          now(),
+          "conversation",
+          c.id,
+          (c.delta[i] ?? 0) / 2,
+        );
+      }
       // Time spent together counts for something, unless it went badly.
       if (c.count >= 4 && (c.delta[i] ?? 0) >= 0)
         m.people[i].links[other] = Math.min(
@@ -319,7 +330,6 @@ export function conversations({
       said: [],
       delta: {},
       mind: onTheirMind(i, j, s, m),
-      hopes: inclined(s, m, i, j),
     };
     if (!valid(c)) return;
     m.dialogues.push(c);
@@ -355,6 +365,7 @@ export function conversations({
         words: e.text,
       })),
       relationship: {
+        ...disposition(m.people[i].bonds[j], now()),
         affinity: m.people[i].links[j] ?? 0,
         standing: standing(m.people[i].links[j] ?? 0),
         friend: m.people[i].bonds[j]?.friend ?? false,
@@ -365,17 +376,10 @@ export function conversations({
       },
       // Only the one who opens needs something to open with.
       onYourMind: c.count < 2 && i === c.pair[0] ? c.mind : undefined,
-      openersToAvoid: c.count ? undefined : m.openers?.slice(0, 5),
+      openersToAvoid: c.count ? undefined : m.people[i].openers?.[j],
       places: choices,
       openings: slots.map(({ slot, place, said }) => ({ slot, place, said })),
-      hint:
-        c.count >= 12
-          ? "You have both been standing here a good while. Bring this to a close."
-          : c.hopes && slots.length && i === c.pair[0] && c.count >= 2 && !offer
-            ? "You would like to see " +
-              first(j) +
-              " again soon. If it fits what was just said, propose one of the openings now."
-            : undefined,
+      elapsedMinutes: now() - c.start,
       offer: offer
         ? {
             from: profiles[offer.by].name,
@@ -388,19 +392,26 @@ export function conversations({
       feedback: c.feedback?.[i],
     };
     c.pending = true;
+    const sent = now();
     jobs.add(c.id);
     ask(i, c.count ? "reply" : c.task, turnData, c.id, j)
       .then(async (answer) => {
-        if (!m.dialogues.includes(c)) return;
+        if (!m.dialogues.includes(c)) return stale(i);
+        if (!valid(c) || now() - sent > 15) {
+          stale(i);
+          return close(c, "Circumstances changed before the reply.");
+        }
         const v = parseTurn(answer.text);
         const refused = v?.say ? await vet(i, c, v.say) : null;
-        if (!m.dialogues.includes(c)) return;
+        if (!m.dialogues.includes(c)) return stale(i);
         c.pending = false;
-        if (!valid(c))
+        if (!valid(c) || now() - sent > 15) {
+          stale(i);
           return close(
             c,
             "The residents parted or another commitment intervened.",
           );
+        }
         if (refused) return close(c, refused);
         if (!v) return close(c, answer.reason || "No valid spoken turn.");
         if (
@@ -413,7 +424,11 @@ export function conversations({
         appraise(c, i, j, v, answer.call);
         if (v.action === "pass")
           return close(c, first(i) + " chose to leave the conversation.");
-        if (!c.count) m.openers = [v.say, ...(m.openers ?? [])].slice(0, 12);
+        if (!c.count) {
+          const self = m.people[i];
+          self.openers ??= {};
+          self.openers[j] = [v.say, ...(self.openers[j] ?? [])].slice(0, 3);
+        }
         c.count++;
         c.said.push({ speaker: i, text: v.say });
         // Bound only the working transcript. All turns remain in both journals.
@@ -530,6 +545,10 @@ export function conversations({
       for (const c of [...m.dialogues])
         if (c.pending || !valid(c))
           close(c, "Conversation interrupted during restart.");
+    },
+    interrupt: () => {
+      for (const c of [...m.dialogues])
+        close(c, "Time advanced during the conversation.");
     },
     step: () => {
       for (const c of [...m.dialogues]) turn(c);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
-import { clock, profiles } from "./map.js";
+import { clock, profiles, spots } from "./map.js";
 import { providers, routeFor } from "./pilot.js";
 import "./agent-control.css";
 
@@ -16,13 +16,17 @@ const titles = {
 };
 const date = (t) => "Day " + (Math.floor(t / 1440) + 1) + " / " + clock(t);
 const channel = (k) =>
-  k === "life"
-    ? "Daily life"
-    : k === "group"
-      ? "Group discussion"
-      : k === "visitor"
-        ? "Visitor"
-        : profiles[Number(k.split("-")[1])]?.name;
+  k === "private"
+    ? "Private reflections"
+    : k.startsWith("visitor-")
+      ? "Visitor " + k.slice(8)
+      : k === "life"
+        ? "Daily life"
+        : k === "group"
+          ? "Group discussion"
+          : k === "visitor"
+            ? "Visitor"
+            : profiles[Number(k.split("-")[1])]?.name;
 const count = (s) => new TextEncoder().encode(s).length;
 const pretty = (obj) => JSON.stringify(obj, null, 2);
 
@@ -194,6 +198,84 @@ function Editor({ mind, api, i, refresh, editing }) {
   );
 }
 
+function LivingMind({ mind }) {
+  const { goal, project: p, alternatives = [] } = mind.ambitions;
+  const q = mind.attention;
+  return (
+    <>
+      <h2>Long-term goal</h2>
+      <p>{goal}</p>
+      <h2>Personal project</h2>
+      {p ? (
+        <>
+          <div className="line">
+            <h3>{p.title}</h3>
+            <small>{p.status}</small>
+          </div>
+          <p>{p.motivation}</p>
+          <progress
+            aria-label="Time invested"
+            max={p.target}
+            value={p.minutes}
+          />
+          <p>
+            {p.minutes} / {p.target} min · {spots[p.place][2]} · Priority{" "}
+            {p.priority} / 3
+          </p>
+          <small>
+            {p.source === "interest"
+              ? "Inferred from voluntary visits"
+              : "Resident choice"}{" "}
+            ·{" "}
+            {p.milestones
+              .map((n) => (n <= p.minutes ? "✓ " : "") + n + " min")
+              .join(" / ")}
+          </small>
+          {p.reason && <p>{p.reason}</p>}
+          {p.status === "active" && (
+            <p>
+              {p.interruption &&
+                "Last interruption · " + p.interruption + " · "}
+              {p.reviewDue ? "Ready for review" : "Review " + date(p.review)}
+            </p>
+          )}
+        </>
+      ) : (
+        <p>No project chosen yet.</p>
+      )}
+      {!!alternatives.length && (
+        <p>Last decision · other options included {alternatives.join(" / ")}</p>
+      )}
+      {q && (
+        <p>
+          {q.attempts} background requests · {q.stale} stale replies ·{" "}
+          {q.maxWait} min longest wait
+        </p>
+      )}
+      <h2>Relationship evidence</h2>
+      {mind.relationships
+        .filter((r) => r.evidence.length)
+        .map((r) => (
+          <details key={r.other}>
+            <summary>
+              {profiles[r.other].name} · Trust {r.trust} / Familiarity{" "}
+              {r.familiarity} / Tension {r.tension}
+            </summary>
+            {r.evidence.map((e) => (
+              <p key={e.kind + e.id}>
+                {date(e.at)} · {e.kind} · {e.delta > 0 ? "+" : ""}
+                {e.delta} trust
+              </p>
+            ))}
+          </details>
+        ))}
+      {!mind.relationships.some((r) => r.evidence.length) && (
+        <p>No observed exchanges yet.</p>
+      )}
+    </>
+  );
+}
+
 function Context({ mind }) {
   const { life: l, preview } = mind;
   return (
@@ -263,6 +345,26 @@ function Memory({ mind, pick, i }) {
   const j = mind.journal;
   return (
     <>
+      <details>
+        <summary>Recall index · {j.evidence?.length ?? 0} experiences</summary>
+        {j.evidence?.map((e) => (
+          <div key={e.id} className="contact">
+            <small>
+              #{e.id} · {date(e.at)} · {channel(e.channel)} · {e.source} /{" "}
+              {e.confidence}
+            </small>
+            <p>{e.note}</p>
+            {e.promise && <small>Spoken promise </small>}
+            {e.correction && (
+              <small>
+                Possible correction{" "}
+                {e.possibleRevisionOf && "of #" + e.possibleRevisionOf}
+              </small>
+            )}
+            {e.correctedBy && <small>See also #{e.correctedBy}</small>}
+          </div>
+        ))}
+      </details>
       <h2>Condensed memories</h2>
       <p>
         Older experiences are condensed locally when the recent buffer fills.
@@ -510,7 +612,7 @@ export function AgentControl({ i, data, api, pick, Face, editing }) {
           </small>
         </div>
         <nav>
-          {["Prompts", "Context", "Memory", "Requests"].map((k) => (
+          {["Prompts", "Goals", "Context", "Memory", "Requests"].map((k) => (
             <button
               key={k}
               className={k === tab ? "on" : ""}
@@ -524,6 +626,7 @@ export function AgentControl({ i, data, api, pick, Face, editing }) {
         <div hidden={tab !== "Prompts"}>
           <Editor {...{ mind, api, i, refresh, editing }} />
         </div>
+        {tab === "Goals" && mind.ambitions && <LivingMind mind={mind} />}
         {tab === "Context" && <Context mind={mind} />}
         {tab === "Memory" && <Memory {...{ mind, pick, i }} />}
         {tab === "Requests" && <Requests {...{ api, i, refId }} />}

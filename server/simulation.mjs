@@ -374,6 +374,23 @@ export function simulation(s, store, social) {
   // Everyone visiting, starting with the one kept in the town's own record.
   const town = s,
     players = [];
+  // Explicit single-player time travel only. Use the real movement and
+  // attendance checks in one-minute steps, with inference suspended.
+  function advanceLocally(to) {
+    social.advance(to, () => {
+      if (to - town.time > 1440) {
+        const before = town.time;
+        leap(town, to);
+        checkWeek(before);
+        store
+          .restock?.(to)
+          .then((x) => Object.assign(town, x))
+          .catch(console.error);
+        return;
+      }
+      while (town.time < to) tick(Math.min(1, to - town.time) * 2, true);
+    });
+  }
   Object.defineProperty(s, "guests", {
     value: [],
     writable: true,
@@ -389,7 +406,8 @@ export function simulation(s, store, social) {
           p.follow === i),
     );
   function attend(s) {
-    let follow = null;
+    let follow = null,
+      warned;
     const visitor = s.people[visitorId];
     let moved = 0;
     function stop() {
@@ -425,7 +443,9 @@ export function simulation(s, store, social) {
       )
         return "Other visitors are here too, so time and weather keep their own course.";
       if (action === "morning" && s.time % 1440 < 400 && s.chat == null) {
-        s.time += 420 - (s.time % 1440);
+        const to = s.time + 420 - (s.time % 1440);
+        if (social?.advance) advanceLocally(to);
+        else s.time = to;
         for (const p of s.people)
           if (p.pose === "sleep") p.wait = Math.min(4, p.wait);
         if (!s.speed) s.speed = 1;
@@ -457,6 +477,11 @@ export function simulation(s, store, social) {
               (camping(visitor) ? 390 : 420)
             : Math.max(s.time, fair.at - 20);
         if (bed && m > 400 && m < 1140) return;
+        if (to - s.time > 1440 && social?.crossesPlan?.(to) && warned !== to) {
+          warned = to;
+          return "This skips a confirmed outing. Choose Skip to it again to confirm.";
+        }
+        warned = undefined;
         if (bed && company().some((q) => q.me.pose !== "sleep"))
           return "Sleep well. Morning comes once every visitor has turned in.";
         const { pos, room, at, pose, station, target, angle } = visitor,
@@ -466,8 +491,11 @@ export function simulation(s, store, social) {
         pastimes.clear();
         Object.assign(visitor, { pos, room, at, pose, station, target, angle });
         const before = s.time;
-        leap(s, to);
-        checkWeek(before);
+        if (social?.advance) advanceLocally(to);
+        else {
+          leap(s, to);
+          checkWeek(before);
+        }
         if (bed)
           log(
             s,
@@ -476,7 +504,7 @@ export function simulation(s, store, social) {
               ? "Slept in the tent and woke with the sun"
               : "Slept until morning",
           );
-        if (dayOf(to) !== day)
+        if (!social?.advance && dayOf(to) !== day)
           store
             .restock?.(s.time)
             .then((x) => Object.assign(s, x))
@@ -1165,12 +1193,15 @@ export function simulation(s, store, social) {
       p.wait = 4 + k;
     });
   }
-  function tick(dt) {
+  function tick(dt, advancing = false) {
     if (s.randomState) s.randomState.tick++;
-    const speed =
-      (players.some((p) => p.s.chat != null) ? Math.min(1, s.speed) : s.speed) *
-      // Tea on the porch slows the valley only for people alone in it.
-      (players.length === 1 ? primary.pastimes.ease : 1);
+    const speed = advancing
+      ? 1
+      : (players.some((p) => p.s.chat != null)
+          ? Math.min(1, s.speed)
+          : s.speed) *
+        // Tea on the porch slows the valley only for people alone in it.
+        (players.length === 1 ? primary.pastimes.ease : 1);
     const day = Math.floor(s.time / 1440);
     const before = s.time;
     s.time += dt * speed * 0.5;
@@ -1179,7 +1210,7 @@ export function simulation(s, store, social) {
 
     if (day !== Math.floor(s.time / 1440))
       store
-        .restock(s.time)
+        .restock?.(s.time)
         .then((x) => Object.assign(s, x))
         .catch(() => {
           s.speed = 0;

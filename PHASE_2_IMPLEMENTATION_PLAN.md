@@ -1,6 +1,6 @@
 # Agentara Phase 2 — A society in the valley
 
-- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Start the local society](docs/phase-2/local.md).
+- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Phase 2B](#phase-2b--living-minds) is in development for all 50 residents. [Start the local society](docs/phase-2/local.md).
 - **Current target** · All 50 residents in 23 households, with a separate five-person test mode. Tourists keep existing routines. Cohorts below are validation milestones.
 - **Storage** · Docker PostgreSQL 16 locally and on the [GCP host](deploy/gcp/README.md). The original game stays on its own PGlite save. The Cloud Run gateway wakes the host on demand. AWS is an alternative only.
 
@@ -44,13 +44,22 @@ Covers 2.0, 2.8 and the infrastructure gates in 2.9. The [release record](docs/p
 
 ### Phase 2B — Living minds
 
-Extends 2.2 and 2.4. Keep routine movement independent of model latency.
+Extends 2.2 and 2.4. The first implementation runs across the full roster in the Node.js society. See [Living Minds in Mission Control](docs/phase-2/local.md#living-minds) for controls and interpretation. The deployed Phase 2A valley remains separate.
 
-- [ ] Give each person ongoing goals and projects with motivation, milestones, competing priorities, partial progress and reasons to revise or abandon them. Surface alternatives and interruptions in the life record.
-- [ ] Extend retrieval beyond recent context with relevance, source, confidence, recency and optional semantic search. Preserve promises, corrections and who heard what across compaction, resets of working context and restart. Track the difference between a spoken claim and a verified event.
-- [ ] Extend directional relationships with evidence, trust, familiarity, conflict and recovery. Preserve each visitor's own relationship and consent independently. Prove that a past interaction affects a later choice without disclosing another person's private conversation.
-- [ ] Validate fair scheduling under slow, unavailable and exhausted providers. Measure overlooked residents, stale replies, queue age and budget concentration. Exercise sleep, duties, school, bad weather and urgent interruptions.
-- [ ] Simulate overnight intervals locally where time advances. Reconcile skipped events and interrupted plans without inventing attendance. Keep the public clock owner-controlled and idle periods free of catch-up calls.
+- [x] **Personal projects.** Keep the biography goal, track a voluntary, time-based effort target, motivation, priority, milestones, interruptions, reviews, revisions and abandonment. Show alternatives in the life record. Keep travel, meals, sleep, school, shifts, weather and spending checks local.
+- [x] **Memory.** Rank up to six audience-filtered experiences by topic, source, confidence, recency and importance. Distinguish claims, private appraisals and observed events. Retain references to possible corrections and promises through working-memory compaction and reload. Read confirmed plans from their own records.
+- [x] **Relationships.** Track directional familiarity, trust, tension and recent evidence. Apply the observer’s history to future partner preferences. Preserve visitor-specific history, deletion and consent. Keep earlier opening lines within their original pair. Give speakers control over whether to propose a meeting or finish speaking.
+- [x] **Scheduling.** Prioritize waiting residents and let independent work continue during slow requests. Track waits, missed opportunities, fallbacks, stale answers and the distribution of estimated costs. Exercise a slow provider, a network failure and an exhausted allowance with isolated fixtures.
+- [x] **Overnight simulation.** Use local movement for explicit advances of up to one day. Warn before a longer jump crosses an outing and reconcile unresolved plans without giving attendance credit. Keep the shared clock owner-controlled. Paused and idle time create no catch-up inference.
+
+**First observation.** An isolated local run used seed 2601, normal starting conditions and 14,400 ticks at 4×. All 50 residents made choices. Of 23 residents who developed a recurring interest, 20 logged time toward it and two reached their effort target. The checkpoint restored the same projects. No provider or visitor was involved. This measures local behavior only.
+
+**Remaining validation and extensions**
+
+- [ ] Follow multiple weeks across different seeds. Measure how often projects change, conflict with obligations or stall. Extend milestones beyond time spent only when a service or event can verify the result.
+- [ ] Test ambiguous corrections and long-lived promises beyond the bounded index against full history. Benchmark the optional similarity scorer before considering embeddings. Preserve audience filtering for every scorer.
+- [ ] Compare later decisions across matched histories and observe conflict, recovery and spending concentration in extended, budgeted provider trials. Test each provider and mixed routes. Keep the live valley out of fixtures.
+- [ ] Rehearse overnight and multi-day boundaries across week rollover, paid purchases, weather changes and interrupted plans on a copy of a long-running world. Verify rollout and rollback before promoting to GCP.
 
 ### Phase 2C — Living society
 

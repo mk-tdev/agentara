@@ -103,3 +103,37 @@ export function onTheirMind(i, j, s, m) {
     ...shuffle(s, own).slice(0, 2),
   ];
 }
+
+// The observer owns this assessment. Silence, external delays and weather
+// carry no blame. Tension settles with time, trust needs fresh evidence.
+export function disposition(b, t) {
+  return {
+    trust: b?.trust ?? 0,
+    familiarity: b?.familiarity ?? b?.spoken ?? 0,
+    tension: Math.max(
+      0,
+      (b?.tension ?? 0) - Math.floor(Math.max(0, t - (b?.updated ?? t)) / 1440),
+    ),
+  };
+}
+export function experience(person, j, t, kind, id, delta) {
+  const b = (person.bonds[j] ??= { spoken: 0, friend: false });
+  const history = (b.evidence ??= []);
+  if (history.some((e) => e.kind === kind && e.id === id)) return;
+  const prior = disposition(b, t);
+  b.trust = Math.max(-20, Math.min(20, prior.trust + delta));
+  b.tension = Math.min(10, Math.max(0, prior.tension - delta));
+  b.familiarity =
+    (b.familiarity ??
+      Math.max(
+        0,
+        b.spoken - Number(kind === "conversation" && b.last === id),
+      )) + 1;
+  b.updated = t;
+  history.unshift({ kind, id, at: t, delta });
+  history.length = Math.min(history.length, 6);
+}
+export function preference(b, t) {
+  const { trust, familiarity, tension } = disposition(b, t);
+  return Math.tanh(trust / 5) + Math.min(0.5, familiarity / 20) - tension / 3;
+}

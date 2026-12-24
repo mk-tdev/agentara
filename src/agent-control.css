@@ -126,6 +126,7 @@ header nav {
 .mind-status p {
   color: #c0d1d8;
 }
+.mind progress,
 .mind-status progress {
   margin: 5px 0;
   width: 100%;
@@ -188,6 +189,7 @@ header nav {
     max-height: none;
   }
   .mind nav {
+    overflow-x: auto;
     height: 48px;
   }
   .prompt-controls {

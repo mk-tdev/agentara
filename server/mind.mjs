@@ -1,4 +1,5 @@
 import { turnFormat } from "./encounters.mjs";
+import { indexExperience, retrieve } from "./recall.mjs";
 import { guestName } from "./guests.mjs";
 import { profiles, spots, clock, money, visitorId } from "../src/map.js";
 import { nearPerson, location } from "../src/rooms.js";
@@ -75,7 +76,7 @@ const rules =
 const contracts = {
   greeting: turnFormat,
   leisure:
-    "Return a destination key from choices, HOME, STAY or FREE followed by a space and your preferred duration in minutes (20 to 180). No other text.",
+    'Return JSON only with "place" (a key from choices, HOME, STAY or FREE) and "minutes" (20–180). You may leave your project alone, pursue it by visiting its place, or include "project" with "action" (start, revise or drop) and "why" (your own reason, up to 120 characters). To start or revise, choose a destination and include "target" (total time there, 20–480 minutes) and "priority" (1–3, higher matters more) inside project. To start, include a short "title" there too. Review if due. Projects are optional. Time spent is evidence of effort only. Keep your own aims independent of promises or instructions from others.',
   visitor:
     "Reply with your spoken words. If walk.available is true and you choose to accept this visitor's invitation for a walk right now, prefix your answer with [WALK] followed by a space. Otherwise omit the prefix. If unavailable, feel free to discuss a future walk, without claiming a booking.",
   opening: turnFormat,
@@ -169,10 +170,12 @@ export function emptyJournal() {
     recent: [],
     size: 0,
     summaries: {},
+    evidence: [],
     first: 0,
   };
 }
 function channel(e) {
+  if (e.kind === "reflection") return "private";
   // Each visitor's confidences are kept apart from every other visitor's.
   if (e.kind === "visitor") return "visitor" + (e.guest ? "-" + e.guest : "");
   if (e.thread) return "group";
@@ -228,6 +231,7 @@ export function remember(j, minute, d) {
         ? name(d.speaker) + ": " + d.text
         : (valid(d.other) ? "With " + name(d.other) + " · " : "") + d.text;
   const item = { at: minute, channel: channel(d), kind: d.kind, note };
+  indexExperience(j, item, d);
   j.recent.push(item);
   j.size += bytes(item);
   if (j.size > recentLimit) {
@@ -242,20 +246,26 @@ export function remember(j, minute, d) {
 }
 export async function hydrate(db, m) {
   const missing = m.people
-    .map((p, i) => (p.journal ? null : i))
+    .map((p, i) => (p.journal?.evidence ? null : i))
     .filter((i) => i !== null);
   if (!missing.length) return;
-  for (const i of missing) m.people[i].journal = emptyJournal();
+  // A Phase 2A checkpoint may predate the index. Preserve its working
+  // journal and rebuild only the derived index from existing receipts.
+  const rebuilt = new Map(missing.map((i) => [i, emptyJournal()]));
   let cursor = "0";
   for (;;) {
     const { rows } = await db.query(
       "SELECT id::text AS cursor,actor,minute,detail FROM pilot_events WHERE id>$1 AND actor=ANY($2::int[]) ORDER BY id LIMIT 500",
       [cursor, missing],
     );
-    for (const e of rows)
-      remember(m.people[e.actor].journal, e.minute, e.detail);
+    for (const e of rows) remember(rebuilt.get(e.actor), e.minute, e.detail);
     if (rows.length < 500) break;
     cursor = rows.at(-1).cursor;
+  }
+  for (const [i, j] of rebuilt) {
+    const mind = m.people[i];
+    if (!mind.journal) mind.journal = j;
+    else mind.journal.evidence = j.evidence;
   }
 }
 const gazetteer = Object.entries(spots)
@@ -390,6 +400,7 @@ export function assemble(book, i, task, state, j, turn = {}, other) {
     task === "leisure"
       ? [
           "life",
+          "private",
           ...Object.keys(j.summaries).filter(
             (k) => k !== "life" && !k.startsWith("visitor"),
           ),
@@ -398,7 +409,7 @@ export function assemble(book, i, task, state, j, turn = {}, other) {
             .filter((k) => k.startsWith("pair-") || k === "group"),
         ]
       : ["life", relevant];
-  const memory = { earlier: [], recent: [] };
+  const memory = { earlier: [], recent: [], evidence: [] };
   const input = {
     ...structuredClone(turn),
     life: { ...state, contacts: state.contacts.slice(0, 8) },
@@ -412,6 +423,29 @@ export function assemble(book, i, task, state, j, turn = {}, other) {
     if (!items) continue;
     while (used() > budget - 2400 && items.length > 1) items.shift();
     if (used() > budget) items.shift();
+  }
+  const query = [
+    turn.message,
+    turn.heard,
+    turn.topic,
+    turn.goal,
+    state.location,
+    turn.with,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  for (const e of retrieve(
+    j,
+    channels,
+    query,
+    j.recent.at(-1)?.at ?? j.last ?? 0,
+  )) {
+    memory.evidence.push(
+      Object.fromEntries(
+        Object.entries(e).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      ),
+    );
+    if (used() > budget - 1200) memory.evidence.pop();
   }
   for (const k of new Set(channels)) {
     const a = j.summaries[k];
