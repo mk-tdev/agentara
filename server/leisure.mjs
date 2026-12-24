@@ -74,6 +74,25 @@ import {
   tentNear,
   tentSpot,
 } from "../src/wonders.js";
+import {
+  brink,
+  canyonNear,
+  descent,
+  faceAt,
+  ferrataNear,
+  last,
+  lasts,
+  meeting,
+  paces,
+  reach,
+} from "../src/cliff.js";
+import {
+  chamberAt,
+  hatch,
+  hatchNear,
+  ladder,
+  ladderNear,
+} from "../src/caverns.js";
 import { titles } from "../src/library.js";
 import { constellations } from "../src/stars.js";
 import { height } from "../src/terrain.js";
@@ -86,6 +105,7 @@ import {
   course,
   crew,
   raceTime,
+  weatherAt,
 } from "../src/almanac.js";
 import { sightKeys } from "../src/sights.js";
 import { vacant, resetMotion } from "./movement.mjs";
@@ -108,10 +128,15 @@ export function leisure(s, stop, log, shared = true) {
   s.lift ??= 0;
   s.cabin = s.easel = null;
   s.reading = false;
-  if (["balloon", "cable"].includes(me.room))
+  s.torch ??= false;
+  s.helmet ??= false;
+  s.brolly ??= null;
+  s.delved ??= {};
+  s.ferrata = s.canyon = null;
+  if (["balloon", "cable", "ferrata", "canyon"].includes(me.room))
     Object.assign(me, {
       room: null,
-      pos: spots[me.room === "cable" ? "cablecar" : "balloon"].slice(0, 2),
+      pos: spots[me.room === "cable" ? "cablecar" : me.room].slice(0, 2),
       pose: null,
     });
   s.picked ??= {};
@@ -195,9 +220,9 @@ export function leisure(s, stop, log, shared = true) {
     }
   }
   // Out of the basket or the cabin, onto the nearest clear ground.
-  function alight(near) {
+  function alight(near, from = 1.6) {
     let spot = null;
-    for (let r = 1.6; r < 9 && !spot; r += 0.5)
+    for (let r = from; r < 9 && !spot; r += 0.5)
       for (let i = 0; i < 16 && !spot; i++) {
         const c = [
           near[0] + Math.sin(i * 0.393) * r,
@@ -207,6 +232,17 @@ export function leisure(s, stop, log, shared = true) {
       }
     step(null, spot || near);
   }
+  // Nobody hangs on a steel cable in a thunderstorm.
+  const thunder = () =>
+    wetOut(s.time, s.sky) && weatherAt(s.time, s.sky).storm > 0.2;
+  function kitUp() {
+    s.helmet = true;
+    s.brolly = null;
+  }
+  function onto(room, at) {
+    step(room, [at.x, at.z], at.angle);
+    kitUp();
+  }
   // Whatever you are in the middle of, back on the square with everything
   // put away. What you own, caught and pressed stays yours.
   function restart() {
@@ -214,7 +250,9 @@ export function leisure(s, stop, log, shared = true) {
       from = me.room;
     s.fishing = s.toast = s.tea = s.sled = s.playing = s.bake = null;
     s.riding = s.biking = s.reading = false;
-    s.easel = s.cabin = null;
+    s.easel = s.cabin = s.ferrata = s.canyon = null;
+    s.torch = s.helmet = false;
+    s.brolly = null;
     s.warm = 0;
     s.horse = { ...stable };
     s.bike = { ...rack };
@@ -326,6 +364,60 @@ export function leisure(s, stop, log, shared = true) {
         .filter((v) => v.me.room === "cable" && v.s.cabin === c.cabin)
         .map((v) => v.s.bench || 0);
       s.bench = [0, 1, 2, 3].find((n) => !taken.includes(n)) ?? 0;
+    },
+    // Out of the backpack: a light, an umbrella and something for your head.
+    torch() {
+      s.torch = !s.torch;
+    },
+    helmet() {
+      if (!["ferrata", "canyon"].includes(me.room)) s.helmet = !s.helmet;
+    },
+    umbrella({ open }) {
+      s.brolly = open === true;
+    },
+    // Clip on at either end of the cable.
+    ferrata() {
+      const end = ferrataNear(me);
+      if (!end) return;
+      if (thunder())
+        return "There is thunder about, and that is a steel cable. Wait for it to pass.";
+      const d = end === "foot" ? 0 : reach;
+      onto("ferrata", faceAt(d));
+      s.ferrata = { d, go: 0, from: end };
+    },
+    climb({ go, quick }) {
+      if (me.room !== "ferrata" || s.ferrata.lower) return;
+      s.ferrata.go = Math.sign(Number(go)) || 0;
+      s.ferrata.quick = quick === true;
+    },
+    // Had enough? A rope brings you back to the foot.
+    lower() {
+      if (me.room === "ferrata") s.ferrata.lower = true;
+    },
+    canyon() {
+      const end = canyonNear(me);
+      if (!end) return;
+      if (thunder())
+        return "The water comes up fast in a thunderstorm. Wait for it to pass.";
+      onto("canyon", { x: brink[0], z: brink[1], angle: 0 });
+      s.canyon = { i: 0, t: 0, go: false };
+    },
+    // The next drop, whatever it is.
+    drop() {
+      if (me.room !== "canyon" || s.canyon.go) return;
+      s.canyon.go = true;
+      s.canyon.t = 0;
+    },
+    bail() {
+      if (me.room !== "canyon" || s.canyon.go) return;
+      const { i } = s.canyon;
+      s.canyon = null;
+      alight(i ? me.pos : brink, i ? 4.5 : 3);
+    },
+    // Up the shaft at the back of the cave, or down it.
+    ladder() {
+      if (ladderNear(me)) step(null, hatch, 0);
+      else if (hatchNear(me)) step("cave", ladder, 0);
     },
     camp() {
       const at = tentSpot(s, me);
@@ -749,7 +841,17 @@ export function leisure(s, stop, log, shared = true) {
         s.playing = null;
       if (
         s.riding &&
-        ["sit", "launch", "board", "wade", "dive", "cast"].includes(data.action)
+        [
+          "sit",
+          "launch",
+          "board",
+          "wade",
+          "dive",
+          "cast",
+          "ferrata",
+          "canyon",
+          "ladder",
+        ].includes(data.action)
       )
         dismount();
       if (
@@ -764,6 +866,9 @@ export function leisure(s, stop, log, shared = true) {
           "mount",
           "balloon",
           "cable",
+          "ferrata",
+          "canyon",
+          "ladder",
         ].includes(data.action)
       )
         park();
@@ -850,6 +955,62 @@ export function leisure(s, stop, log, shared = true) {
           );
         }
       }
+      if (me.room === "ferrata") {
+        const f = s.ferrata;
+        if (!s.inside) f.lower = true;
+        f.d += f.lower
+          ? -paces.lower * dt
+          : f.go * (f.quick ? paces.quick : paces.climb) * dt;
+        f.d = Math.max(0, Math.min(reach, f.d));
+        const at = faceAt(f.d);
+        me.pos = [at.x, at.z];
+        me.angle = at.angle;
+        const up = f.d >= reach,
+          down = f.d <= 0;
+        if ((up && f.go > 0) || (down && (f.go < 0 || f.lower))) {
+          const whole = f.from === (up ? "foot" : "top") && !f.lower;
+          s.ferrata = null;
+          alight([at.x, at.z], 0);
+          if (whole) {
+            s.climbs = (s.climbs || 0) + 1;
+            log(
+              s,
+              visitorId,
+              up
+                ? "Climbed the ferrata beside Silver Falls"
+                : "Climbed all the way down the ferrata",
+            );
+          }
+        }
+      }
+      if (me.room === "canyon") {
+        const c = s.canyon;
+        if (c.go) c.t += dt;
+        else if (!s.inside) actions.bail();
+        if (s.canyon) {
+          if (c.go && c.t >= lasts(c.i))
+            Object.assign(c, { i: c.i + 1, t: 0, go: false });
+          if (c.i >= last) {
+            s.canyon = null;
+            alight(meeting, 0);
+            s.descents = (s.descents || 0) + 1;
+            log(s, visitorId, "Came down the canyon through Silver Falls");
+          } else {
+            const at = descent(c.i, c.go ? c.t : 0);
+            me.pos = [at.x, at.z];
+            me.angle = at.angle;
+          }
+        }
+      }
+      if (me.room === "cave") {
+        const found = chamberAt(me.pos);
+        if (found && s.delved[found.key] == null) {
+          s.delved = { ...s.delved, [found.key]: Math.floor(s.time) };
+          log(s, visitorId, "Found " + found.name + " in the cave");
+        }
+      }
+      if (s.brolly === false && weatherAt(s.time, s.sky).rain < 0.05)
+        s.brolly = null;
       const fly = s.balloon;
       if (fly.state === "fly" || fly.state === "land") {
         drifting(fly, dt);

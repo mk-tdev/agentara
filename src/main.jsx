@@ -15,7 +15,20 @@ import {
   location,
   about,
   reachable,
+  roped,
 } from "./rooms.js";
+import {
+  brink,
+  canyonNear,
+  faceAt,
+  ferrataNear,
+  foot,
+  meeting,
+  reach as topOut,
+  stages,
+  top as summit,
+} from "./cliff.js";
+import { daylit, hatchNear, ladderNear, pond } from "./caverns.js";
 import { products } from "./town.js";
 import { places } from "./places.js";
 import React, { useState, useEffect, useRef } from "react";
@@ -1237,10 +1250,25 @@ function App() {
     swimming = vis.room === "swim",
     aloft = vis.room === "balloon",
     hanging = vis.room === "cable",
-    adrift = onLake || aboard || swimming || aloft || hanging,
+    climbing = vis.room === "ferrata" && s.ferrata,
+    canyoning = vis.room === "canyon" && s.canyon,
+    caving = vis.room === "cave" && !vis.at,
+    // Open because you said so, or because it is raining.
+    sheltered =
+      s.brolly ??
+      (weatherAt(s.time, s.sky).rain > 0.12 &&
+        !weatherAt(s.time, s.sky).snowing &&
+        s.outfit !== "rain"),
+    adrift = onLake || aboard || swimming || aloft || hanging || roped(vis),
     ferry = ferryAt(s.time),
     seat =
-      inside && !resting && !onLake && !swimming && !aloft && !hanging
+      inside &&
+      !resting &&
+      !onLake &&
+      !swimming &&
+      !aloft &&
+      !hanging &&
+      !roped(vis)
         ? seatNear(s, vis)
         : null,
     dry = !vis.room && !resting,
@@ -1260,7 +1288,44 @@ function App() {
     station = inside && dry && !riding ? cabinHere(s, vis) : null,
     sailing = onLake && fleet[vis.craft]?.kind === "sailboat",
     below = aloft ? balloonAt(s) : null,
-    canDescend = aloft && s.balloon.state === "fly";
+    canDescend = aloft && s.balloon.state === "fly",
+    // The cable, the canyon and the ladder, whichever is nearest first.
+    ways =
+      !inside || riding
+        ? []
+        : [
+            ferrataNear(vis) && [
+              "ferrata",
+              ferrataNear(vis) === "foot"
+                ? "Clip on and climb the via ferrata"
+                : "Clip on and climb down the via ferrata",
+              distance(vis.pos, ferrataNear(vis) === "foot" ? foot : summit),
+            ],
+            canyonNear(vis) && [
+              "canyon",
+              canyonNear(vis) === "foot"
+                ? "Go up with the guide and canyon down"
+                : "Rope up and canyon down",
+              distance(vis.pos, canyonNear(vis) === "foot" ? meeting : brink),
+            ],
+            ladderNear(vis) && ["ladder", "Climb the ladder to daylight", 0],
+            hatchNear(vis) && ["ladder", "Climb down into the cave", 0],
+          ]
+            .filter(Boolean)
+            .sort((a, b) => a[2] - b[2]),
+    stage = canyoning && stages[canyoning.i],
+    leap =
+      stage && !canyoning.go
+        ? [
+            "drop",
+            {
+              rope: `Abseil ${Math.round(stage.tall)} m beside the falls`,
+              zip: `Ride the zip line, ${Math.round(stage.tall)} m down`,
+              slide: "Slide down the rock",
+              jump: `Jump, ${Math.round(stage.tall)} m`,
+            }[stage.way],
+          ]
+        : null;
   const move =
     s.sled || s.playing
       ? null
@@ -1270,41 +1335,47 @@ function App() {
           : ["dismount", "Get down"]
         : canDescend
           ? ["descend", "Come down"]
-          : basket && flyable(s.time, s.sky)
-            ? ["balloon", "Climb into the balloon"]
-            : station?.cabin != null
-              ? ["cable", "Step into the cabin"]
-              : inside && bikeNear(s, vis)
-                ? ["cycle", "Take the bicycle"]
-                : inside && horseNear(s, vis)
-                  ? ["mount", "Ride the horse"]
-                  : catching
-                    ? catching.state === "wait"
-                      ? ["reel", "Reel in"]
-                      : catching.state === "bite"
-                        ? ["reel", "Something’s biting. Pull!"]
-                        : ["cast", "Let it go and cast again"]
-                    : canBoard
-                      ? ["board", "Board the ferry"]
-                      : canLeave
-                        ? [
-                            "disembark",
-                            ferry.leg === "here" ? "Go ashore" : "Step ashore",
-                          ]
-                        : boat >= 0
-                          ? [
-                              "launch",
-                              swimming
-                                ? "Climb into the " + fleet[boat].kind
-                                : "Take the " + fleet[boat].kind + " out",
-                            ]
-                          : canLand
-                            ? swimming
-                              ? ["ashore", "Climb out"]
-                              : ["land", "Step ashore"]
-                            : canCast
-                              ? ["cast", "Cast a line"]
-                              : null;
+          : roped(vis)
+            ? leap
+            : ways[0]
+              ? ways[0]
+              : basket && flyable(s.time, s.sky)
+                ? ["balloon", "Climb into the balloon"]
+                : station?.cabin != null
+                  ? ["cable", "Step into the cabin"]
+                  : inside && bikeNear(s, vis)
+                    ? ["cycle", "Take the bicycle"]
+                    : inside && horseNear(s, vis)
+                      ? ["mount", "Ride the horse"]
+                      : catching
+                        ? catching.state === "wait"
+                          ? ["reel", "Reel in"]
+                          : catching.state === "bite"
+                            ? ["reel", "Something’s biting. Pull!"]
+                            : ["cast", "Let it go and cast again"]
+                        : canBoard
+                          ? ["board", "Board the ferry"]
+                          : canLeave
+                            ? [
+                                "disembark",
+                                ferry.leg === "here"
+                                  ? "Go ashore"
+                                  : "Step ashore",
+                              ]
+                            : boat >= 0
+                              ? [
+                                  "launch",
+                                  swimming
+                                    ? "Climb into the " + fleet[boat].kind
+                                    : "Take the " + fleet[boat].kind + " out",
+                                ]
+                              : canLand
+                                ? swimming
+                                  ? ["ashore", "Climb out"]
+                                  : ["land", "Step ashore"]
+                                : canCast
+                                  ? ["cast", "Cast a line"]
+                                  : null;
   // Everything else to do from here, each with a key of its own.
   const lens = inside && (world.finder || world.scope),
     byFire =
@@ -1477,8 +1548,29 @@ function App() {
               "Grill your " + s.basket[0].kind,
               () => action("grill"),
             ],
+          canyoning &&
+            !canyoning.go && [
+              "x",
+              canyoning.i ? "Climb out here" : "Not today",
+              () => pastime("bail"),
+            ],
+          climbing &&
+            !climbing.lower && [
+              "x",
+              "Be lowered back down",
+              () => action("lower"),
+            ],
+          !roped(vis) &&
+            ways[1] && ["x", ways[1][1], () => pastime(ways[1][0])],
+          vis.room === "cave" && [
+            "t",
+            s.torch ? "Switch off the torch" : "Switch on the torch",
+            () => action("torch"),
+          ],
           vis.room === "cave" &&
-            vis.pos[1] < 1.1 &&
+            ((vis.pos[0] - pond.x) / (pond.w / 2 + 1.3)) ** 2 +
+              ((vis.pos[1] - pond.z) / (pond.d / 2 + 1.3)) ** 2 <
+              1 &&
             !resting && [
               "x",
               "Trail your hand in the water",
@@ -1600,7 +1692,7 @@ function App() {
               () => (close(), action("read")),
             ],
           inside &&
-            dry &&
+            (dry || caving) &&
             !riding &&
             !catching &&
             !s.easel &&
@@ -1609,8 +1701,28 @@ function App() {
               pack ? "Close your backpack" : "Open your backpack",
               () => setPack(!pack),
             ],
-          ...(pack && inside && dry && !riding && !catching && !s.easel
+          ...(pack &&
+          inside &&
+          (dry || caving) &&
+          !riding &&
+          !catching &&
+          !s.easel
             ? [
+                !caving && [
+                  "4",
+                  s.torch ? "Put the torch away" : "Take out the torch",
+                  () => action("torch"),
+                ],
+                !caving && [
+                  "5",
+                  sheltered ? "Close the umbrella" : "Open the umbrella",
+                  () => action("umbrella", { open: !sheltered }),
+                ],
+                [
+                  "6",
+                  s.helmet ? "Take off the helmet" : "Put on the safety helmet",
+                  () => action("helmet"),
+                ],
                 !s.tent &&
                   pitch && [
                     "1",
@@ -1644,8 +1756,6 @@ function App() {
           .filter(Boolean)
           // One thing to a key: whatever comes first.
           .filter((o, i, all) => all.findIndex((q) => q[0] === o[0]) === i);
-  const packed =
-    pack && ![pitch, canPaint(s, vis), canGaze(s, vis)].some(Boolean);
   world.option = (k) => {
     if (chat != null || lens) return false;
     if (s.reading) {
@@ -1678,6 +1788,7 @@ function App() {
   world.traced = (k) => {
     if (s.traced?.[k] == null) action("trace", { key: k });
   };
+  world.discovered = (name) => notify("You have found " + name);
   world.painted = (id, url) => {
     if (world.kept === id) return;
     world.kept = id;
@@ -1807,7 +1918,11 @@ function App() {
     close();
     if (adrift) {
       if (!inside) enter();
-      return notify("You are out on the water. Go ashore first.");
+      return notify(
+        roped(vis)
+          ? "You are on the rope. Finish, or come down first."
+          : "You are out on the water. Go ashore first.",
+      );
     }
     if (!inside) {
       await action("enter");
@@ -2311,6 +2426,11 @@ function App() {
                       ["Balloon burner", "Space"],
                       ["Bicycle bell, sunken bell", "X"],
                       ["Backpack: tent, easel, stars", "Q, then 1 to 3"],
+                      ["Backpack: torch, umbrella, helmet", "Q, then 4 to 6"],
+                      ["Torch in the cave", "T"],
+                      ["Via ferrata, canyon, ladder", "F"],
+                      ["Climb up, down (via ferrata)", "W, S"],
+                      ["Be lowered down, climb out", "X"],
                       ["Lie in the tent, pack it up", "C, U"],
                       ["Borrow a book, read when resting", "R"],
                       ["Join the race", "R"],
@@ -2587,12 +2707,6 @@ function App() {
                       : "Watch the float. It dips when something bites."}
                   </span>
                 )}
-                {packed && (
-                  <span>
-                    Nothing in it is any use right here. The tent wants flat
-                    ground off the path, and the stars want a clear night.
-                  </span>
-                )}
                 {basket && !flyable(s.time, s.sky) && (
                   <span>
                     The balloon is tied down. It flies by day, in dry weather.
@@ -2646,6 +2760,24 @@ function App() {
                       : "W to paddle, A and D to steer, S to slow. Drag to look around."}{" "}
                     Come in close to land.
                   </span>
+                )}
+                {climbing && (
+                  <span>
+                    {climbing.lower
+                      ? "Hold on. You are on your way down."
+                      : `${Math.round(faceAt(climbing.d).y - faceAt(0).y)} m up, ${Math.round(faceAt(topOut).y - faceAt(climbing.d).y)} m to the top. ` +
+                        (matchMedia("(pointer: coarse)").matches
+                          ? "Push the stick up to climb, down to go back."
+                          : "W climbs, S goes back down, Shift climbs faster.")}
+                  </span>
+                )}
+                {canyoning && !canyoning.go && (
+                  <span>
+                    Drop {canyoning.i + 1} of {stages.length}
+                  </span>
+                )}
+                {caving && !s.torch && daylit(vis.pos) < 0.25 && (
+                  <span>It is dark in here. Your torch will help.</span>
                 )}
                 {swimming && !canLand && vis.pose !== "float" && (
                   <span>

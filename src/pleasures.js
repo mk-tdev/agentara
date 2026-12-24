@@ -220,52 +220,6 @@ export function makePleasures(scene, materials) {
       0xd4d8da,
     );
   }
-  // The way in behind the falls: a dark mouth under a brow of rock.
-  {
-    const x = 50,
-      z = -226.1,
-      y = height(50, -225);
-    const mouth = new T.Mesh(
-      new T.SphereGeometry(1, 28, 18, 0, 2 * PI, 0, PI / 2).scale(
-        1.05,
-        2.25,
-        0.9,
-      ),
-      new T.MeshBasicMaterial({ color: 0x05090b }),
-    );
-    mouth.position.set(x, y - 0.1, z);
-    scene.add(mouth);
-    // Broken blocks of the cliff itself, half sunk into it.
-    const blocks = [];
-    for (let i = 0; i < 11; i++) {
-      const a = (i / 10) * PI,
-        s = 0.95 + rand() * 0.5;
-      blocks.push([
-        x + Math.cos(a) * (1.5 + s * 0.35),
-        y + Math.sin(a) * (2.25 + s * 0.35),
-        z - 0.25 + (rand() - 0.5) * 0.3,
-        s,
-        rand() * 6,
-      ]);
-    }
-    for (const [dx, dz, s] of [
-      [-2.9, 0.3, 1.1],
-
-      [-3.8, 0.1, 0.8],
-
-      [2, 1.2, 0.45],
-      [-2, 1.3, 0.4],
-      [2.7, 0.7, 0.85],
-    ])
-      blocks.push([
-        x + dx,
-        height(x + dx, z + dz) + s * 0.1,
-        z + dz,
-        s,
-        rand() * 6,
-      ]);
-    scene.add(makeBoulders(blocks));
-  }
   scene.add(kit.build(materials));
   const pyre = new Kit();
   pyre.place(bonfire.x, fy, bonfire.z);

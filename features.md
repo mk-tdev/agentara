@@ -44,7 +44,11 @@ Added after that, from the second list of ideas:
 - **Breathing:** at the summit and on the island, with the wind or the waves
 - **Riding:** saddle the farm's horse, walk or canter, and leave it anywhere. It finds its own way home
 - **Foraging:** twelve kinds of flowers, berries, mushrooms and more by season, pressed into your album
-- **The cave behind Silver Falls:** a dark pool that glows where you touch it
+- **The cave behind Silver Falls:** walk in at the mouth. Six chambers joined by tunnels: a pool that glows where you touch it, a hall of columns, crystals, an underground lake with stepping stones, old rock paintings, and a shaft with a ladder up to the mountain. The small map fills in as you explore
+- **Silver Falls:** nine drops from pool to pool, with side streams, spray and wet rock
+- **Via ferrata:** clip on and climb 176 m beside the falls, over a wire bridge. You can turn around, or be lowered back down
+- **Canyoning:** abseil, zip, slide and jump down through the falls. You can climb out between drops
+- **In the backpack:** a torch, an umbrella and a safety helmet with a lamp
 - **Deep winter:** skating on the frozen cove, a sled run, and snowmen that stand until the thaw
 - **Concerts and film nights:** a band under the lamps at the bandstand, a film at the cinema, and people in the seats
 - **Birthdays and festivals:** cake for whoever's day it is, a midsummer bonfire, a harvest supper, and winter lights with carols
@@ -101,7 +105,7 @@ Status: **in progress**. See [how to run it](docs/phase-2/local.md).
 - Many visitors at once, each with a name, wallet and private conversations
 - Sixteen people to choose from when you arrive, and any time in Settings
 - Visitors talk to each other, privately or all together, and can mute someone
-- Visitors see each other on the horse, on the bicycle, in the balloon and in the cable car
+- Visitors see each other on the horse, on the bicycle, in the balloon, in the cable car, on the via ferrata and in the canyon
 
 ### What we want
 

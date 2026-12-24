@@ -651,7 +651,8 @@ body:has(.side) .view {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 84px;
+  /* Clear of the buttons, however many rows of them there are. */
+  top: 84px;
   transform: translateX(-50%);
   background: var(--ink);
   color: var(--paper);
@@ -979,9 +980,13 @@ select {
   body:has(.side) .prompt {
     display: none;
   }
-  .prompt,
-  .toast {
+  .prompt {
     bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  .toast {
+    top: calc(162px + env(safe-area-inset-top));
+    width: max-content;
+    max-width: 230px;
   }
   .prompt {
     flex-wrap: wrap;

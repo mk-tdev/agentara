@@ -1,3 +1,11 @@
+import {
+  chambers,
+  chamberAt,
+  ladder,
+  lake as mere,
+  passages,
+  pond,
+} from "./caverns.js";
 import { rooms, location, about, indoors } from "./rooms.js";
 import { ferryAt, toWorld } from "./crossing.js";
 import React, { memo } from "react";
@@ -22,6 +30,84 @@ import { height } from "./terrain.js";
 import { checkpoints } from "./hikes.js";
 import { trees } from "./nature.js";
 
+// Which chambers each passage of the cave joins.
+const joins = passages.map((p) =>
+  [p[0], p.at(-1)].map(([x, , z]) => {
+    const far = (c) => Math.hypot((x - c.x) / c.rx, (z - c.z) / c.rz);
+    return (
+      chamberAt([x, z])?.key ??
+      [...chambers].sort((a, b) => far(a) - far(b))[0].key
+    );
+  }),
+);
+// A sketch of as much of the cave as you have seen.
+const Cave = ({ known }) => {
+  const seen = (k) => k === "glow" || known?.[k] != null;
+  return (
+    <>
+      <rect x="-37.6" y="-37.6" width="75.2" height="75.4" fill="#40392f" />
+      <g stroke="#d9cbb0" strokeLinecap="round">
+        {passages.map(
+          (p, k) =>
+            joins[k].some(seen) &&
+            p
+              .slice(1)
+              .map((b, i) => (
+                <line
+                  key={k + "-" + i}
+                  x1={p[i][0]}
+                  y1={p[i][2]}
+                  x2={b[0]}
+                  y2={b[2]}
+                  strokeWidth={p[i][3] + b[3]}
+                />
+              )),
+        )}
+      </g>
+      {chambers.map(
+        (c) =>
+          seen(c.key) && (
+            <ellipse
+              key={c.key}
+              cx={c.x}
+              cy={c.z}
+              rx={c.rx}
+              ry={c.rz}
+              fill="#efe4cc"
+            >
+              <title>{c.name.replace(/^the /, "")}</title>
+            </ellipse>
+          ),
+      )}
+      <ellipse
+        cx={pond.x}
+        cy={pond.z}
+        rx={pond.w / 2}
+        ry={pond.d / 2}
+        fill="#4fc3d0"
+      />
+      {seen("lake") && (
+        <ellipse
+          cx={mere.x}
+          cy={mere.z}
+          rx={mere.rx}
+          ry={mere.rz}
+          fill="#7fa9b5"
+        />
+      )}
+      {seen("skylight") && (
+        <circle
+          cx={ladder[0]}
+          cy={ladder[1]}
+          r="1.3"
+          fill="#ffc917"
+          stroke="#1d2a30"
+          strokeWidth=".4"
+        />
+      )}
+    </>
+  );
+};
 const coast = [];
 for (let x = bounds.west; x <= bounds.east; x += 4) coast.push([x, shore(x)]);
 const path = (list) =>
@@ -235,7 +321,8 @@ export function MapInset({ s, world }) {
     />
   );
   if (room) {
-    const { w, d, items, key } = room;
+    const { w, d, items, key } = room,
+      big = key === "cave" ? 4 : 1;
     return (
       <svg
         aria-label="Floor plan"
@@ -243,12 +330,13 @@ export function MapInset({ s, world }) {
         onClick={navigate}
         viewBox={[-w / 2 - 0.6, -d / 2 - 0.6, w + 1.2, d + 1.4].join(" ")}
       >
+        {key === "cave" && <Cave known={s.delved} />}
         <rect
           x={-w / 2}
           y={-d / 2}
           width={w}
           height={d}
-          fill="#fff"
+          fill={key === "cave" ? "none" : "#fff"}
           stroke="#5d4a3a"
           strokeWidth=".25"
         />
@@ -263,7 +351,13 @@ export function MapInset({ s, world }) {
             fill={o.flat ? "#eee4d4" : "#cdbca6"}
           />
         ))}
-        <rect x="-.8" y={d / 2 - 0.15} width="1.6" height=".4" fill="#ffc917" />
+        <rect
+          x={-0.8 * big}
+          y={d / 2 - 0.15 * big}
+          width={1.6 * big}
+          height={0.4 * big}
+          fill="#ffc917"
+        />
         {seen.map(
           ([p, i]) =>
             p.room === key && (
@@ -271,14 +365,16 @@ export function MapInset({ s, world }) {
                 key={i}
                 cx={p.at?.[0] ?? p.pos[0]}
                 cy={p.at?.[1] ?? p.pos[1]}
-                r=".32"
+                r={0.32 * big}
                 fill={dot(i)}
                 stroke="#fff"
-                strokeWidth=".1"
+                strokeWidth={0.1 * big}
               />
             ),
         )}
-        {s.inside && visitor.room === key && arrow(visitor.pos, 0.36)}
+        {s.inside &&
+          visitor.room === key &&
+          arrow(visitor.pos, big > 1 ? 1.9 : 0.36)}
       </svg>
     );
   }

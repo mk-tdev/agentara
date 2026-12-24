@@ -68,6 +68,8 @@ const doing = (s, id) => {
     {
       balloon: "Up in the balloon",
       cable: "In the cable car",
+      ferrata: "On the via ferrata",
+      canyon: "Down in the canyon",
       lake: "Out on the lake",
       swim: "Swimming",
       ferry: "On the ferry",

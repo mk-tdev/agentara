@@ -79,7 +79,7 @@ export const laden = ({ room, seated, pose, sled }) =>
   !seated &&
   !sled &&
   pose !== "sleep" &&
-  !["swim", "sauna", "lake", "race", "cable"].includes(room);
+  !["swim", "sauna", "lake", "race", "cable", "canyon"].includes(room);
 export function makePack() {
   const cloth = new T.MeshStandardMaterial({
       vertexColors: true,

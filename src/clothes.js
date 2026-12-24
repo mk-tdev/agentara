@@ -34,7 +34,8 @@ export const outfits = {
 };
 // Which clothes suit the moment.
 export function attire({ room, wet, rain = 0, snow = 0, winter, minor }) {
-  if (room === "swim") return "swim";
+  if (room === "swim" || room === "canyon") return "swim";
+  if (room === "ferrata") room = null;
   if (room === "sauna") return minor ? null : "robe";
   if (room && !["ferry", "lake", "race"].includes(room)) return null;
   if (wet) return "swim";

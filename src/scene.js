@@ -48,13 +48,20 @@ import { makeSigns } from "./signs.js";
 import { makeQuiet } from "./quiet.js";
 import { attire } from "./clothes.js";
 import { makePack, laden } from "./pack.js";
+import { makeFalls } from "./falls.js";
+import { makeRopes } from "./ropes.js";
+import { makeGear } from "./gear.js";
+import { makeMouth } from "./mouth.js";
+import { chambers, entering, leaving } from "./caverns.js";
+import { pools } from "./gorge.js";
+import { faceAt, paces, reach as topOut, stages } from "./cliff.js";
 import { portraitOf } from "./residents.js";
 import { looks, freeze, kettle, onPorch } from "./delights.js";
 import { deepAt, hull, hulls, fend, lidAt } from "./water.js";
 import { band } from "./gatherings.js";
 import { fleet } from "./water.js";
 import { height, drawnAt, skim, rise } from "./terrain.js";
-import { rooms, line, doors, indoors } from "./rooms.js";
+import { rooms, line, doors, indoors, roped, floorOf } from "./rooms.js";
 import { steer } from "../server/movement.mjs";
 import { settled, anisotropy } from "./assets.js";
 import { makeWeather, air } from "./weather.js";
@@ -138,7 +145,9 @@ export async function start(world, progress) {
   const materials = makeMaterials(),
     town = makeBuildings(scene, materials),
     props = makeProps(scene, materials, land.waves),
-    mountain = makeMountain(scene, materials),
+    falls = makeFalls(scene),
+    ropes = makeRopes(scene, materials),
+    kitBag = makeGear(),
     ferry = makeFerry(scene, materials),
     craft = makeCraft(scene, materials, stir),
     hearth = makeCampfire(scene, materials),
@@ -166,6 +175,8 @@ export async function start(world, progress) {
   layer.after(veil);
   const calmly = matchMedia("(prefers-reduced-motion: reduce)");
   world.debugged = {
+    falls,
+    ropes,
     horse,
     under,
     pleasures,
@@ -176,6 +187,14 @@ export async function start(world, progress) {
     heavens,
     retreats,
   };
+  makeMountain(scene, materials);
+  makeMouth(scene, materials);
+  // The beam of the torch, out of doors.
+  const beam = new T.SpotLight(0xfff1d8, 0, 60, 0.42, 0.6, 1.2),
+    lit = new T.Vector3(0, 0, 1),
+    grasp = new T.Vector3(),
+    brow = new T.Vector3();
+  scene.add(beam, beam.target);
   const crew = paddlers.map((n) => folk.findIndex((p) => p?.name === n)),
     player = folk.findIndex((p) => p?.name === "Kwame Mensah");
   progress(0.5, "Waking the residents");
@@ -597,6 +616,8 @@ export async function start(world, progress) {
     p.pos = to;
     return true;
   }
+  const clip = { go: 0, quick: false };
+  let threshold = 0;
   function drive(dt) {
     let v = vector();
     const fast = down.has("shift");
@@ -624,6 +645,30 @@ export async function start(world, progress) {
       if (p.room === "balloon" || p.room === "cable") {
         if (v && world.follow !== visitorId) world.centerVisitor?.();
         return;
+      }
+      // On the cable, forward is up. In the canyon you wait for the next drop.
+      if (roped(p)) {
+        if (v && world.follow !== visitorId) world.centerVisitor?.();
+        const go = p.room === "ferrata" && v ? -Math.sign(Math.round(v[1])) : 0,
+          quick = !!go && fast;
+        if (go !== clip.go || quick !== clip.quick) {
+          Object.assign(clip, { go, quick });
+          if (p.room === "ferrata") world.send?.("climb", { go, quick });
+        }
+        return;
+      }
+      clip.go = 0;
+      clip.quick = false;
+      // In at the mouth of the cave, and out again, without a button.
+      if (
+        v &&
+        performance.now() - threshold > 1500 &&
+        (p.room
+          ? p.room === "cave" && leaving(p.pos, p.angle)
+          : entering(p.pos, p.angle))
+      ) {
+        threshold = performance.now();
+        return world.send?.("door");
       }
       // Diving, you go where you look: down, up or along.
       if (diver.state.on) {
@@ -752,6 +797,16 @@ export async function start(world, progress) {
   // March to the ground, checking each building's box on the way.
   function groundAt(x, y) {
     return hit(x, y, ({ origin, direction }) => {
+      if (roomKey === "cave") {
+        // Uneven ground: feel along the ray for the floor, inside the walls.
+        for (let t = 0.3; t < 160; t += 0.12) {
+          const x = origin.x + direction.x * t,
+            z = origin.z + direction.z * t;
+          if (origin.y + direction.y * t < floorOf(roomKey, x, z))
+            return { pos: [x, z] };
+        }
+        return null;
+      }
       if (roomKey) {
         const t = -origin.y / direction.y;
         return t > 0
@@ -1422,9 +1477,23 @@ export async function start(world, progress) {
     const was = lately.room;
     if (s.inside && lately.inside) {
       const outdoors = (r) =>
-        !r || ["ferry", "lake", "swim", "balloon", "cable"].includes(r);
+        !r ||
+        [
+          "ferry",
+          "lake",
+          "swim",
+          "balloon",
+          "cable",
+          "ferrata",
+          "canyon",
+        ].includes(r);
       if (self.room !== was && !(outdoors(self.room) && outdoors(was)))
-        cue("door", focus.x, focus.z);
+        cue(
+          [self.room, was].includes("cave") ? "echo" : "door",
+          focus.x,
+          focus.z,
+        );
+      if (roped(self) && self.room !== was) cue("clip", focus.x, focus.z);
       if (!!self.at !== lately.seated && self.room === was)
         cue(soak || lately.soak ? "soak" : "sit", focus.x, focus.z);
     }
@@ -1468,12 +1537,23 @@ export async function start(world, progress) {
     let tailored = 0;
     if ((s.tolls || 0) > (lately.tolls ?? 1e9)) under.ring();
     lately.tolls = s.tolls || 0;
-    if (self.room === "swim" || soak) wetFor = soak ? 25 : 90;
+    if (self.room === "swim" || self.room === "canyon" || soak)
+      wetFor = soak ? 25 : 90;
     else if (self.room && self.room !== "ferry") wetFor = 0;
     else wetFor = Math.max(0, wetFor - dt);
 
     const pouring = !roomKey && air.now.rain > 0.12 && air.now.snowing < 0.5;
     weather.umbrellas.begin();
+    ropes.begin();
+    // Something in the cave nobody had shown you.
+    for (const c of chambers)
+      if (
+        s.delved?.[c.key] != null &&
+        lately.delved &&
+        lately.delved[c.key] == null
+      )
+        world.discovered?.(c.name);
+    lately.delved = s.delved || {};
 
     const night = sky.state.night;
     const active = roomScene?.scene || scene;
@@ -1495,6 +1575,7 @@ export async function start(world, progress) {
         // Until there is word of what is carrying them, they are not in the air.
         !(other && p.room === "balloon" && !p.gear?.balloon) &&
         !(other && p.room === "cable" && p.gear?.cabin == null) &&
+        !(other && roped(p) && !p.gear?.[p.room]) &&
         indoors(p) === roomKey;
       const afloat = p.room === "ferry";
       // Stepping between deck and pier happens in place.
@@ -1556,7 +1637,9 @@ export async function start(world, progress) {
         mounted = carrier.riding && !p.room && !!steed?.here,
         rides_ = mounted || cycles,
         flies = p.room === "balloon" && (visitor || !!kits[i]?.flight),
-        hangs = p.room === "cable" && carrier.cabin != null;
+        hangs = p.room === "cable" && carrier.cabin != null,
+        climbs = p.room === "ferrata" && carrier.ferrata,
+        jumps = p.room === "canyon" && carrier.canyon;
       if (visitor && !roomKey)
         horse.update(
           dt,
@@ -1586,7 +1669,7 @@ export async function start(world, progress) {
             : afloat
               ? deck + ferry.now.y
               : p.room
-                ? 0
+                ? floorOf(p.room, m.x, m.z)
                 : footing(m.x, m.z);
       const [wx, wz] = afloat ? toWorld(ferry.now, [m.x, m.z]) : [m.x, m.z];
       m.y = m.y == null || swims ? y : damp(m.y, y, 16, dt);
@@ -1598,6 +1681,7 @@ export async function start(world, progress) {
         !p.room &&
         at &&
         distance(at, [hammock.x, hammock.z]) < 0.5;
+      q.root.rotation.order = "XYZ";
       q.root.rotation.x = slung ? extras.sling.rotation.x : 0;
       if (slung)
         q.root.position
@@ -1685,6 +1769,57 @@ export async function start(world, progress) {
         rides.cabin(carrier.cabin, q.root.position, false, place);
         q.root.rotation.y = rides.cabinYaw + (place % 2 ? PI : 0);
       }
+      let drop = null;
+      if (climbs) {
+        // Between reports from the server, keep climbing at the same pace.
+        const pace = climbs.lower
+          ? -paces.lower
+          : climbs.go * (climbs.quick ? paces.quick : paces.climb);
+        m.d = m.rope === "ferrata" ? m.d + pace * dt : climbs.d;
+        m.d += (climbs.d - m.d) * (1 - Math.exp(-dt * 5));
+        m.d = clamp(m.d, 0, topOut);
+        ropes.stand(m.d, q.root);
+      }
+      if (jumps) {
+        const c = (m.c ??= { ...jumps });
+        if (m.rope !== "canyon" || c.i !== jumps.i || c.go !== jumps.go)
+          Object.assign(c, jumps);
+        else if (c.go)
+          c.t += dt + (jumps.t + 0.05 - c.t) * (1 - Math.exp(-dt * 3));
+        const from = m.at_ || (m.at_ = new T.Vector3());
+        drop = ropes.place(c, q.root);
+        // Landing and standing up again happen over a moment, not at once.
+        if (m.rope === "canyon" && from.distanceTo(q.root.position) < 6)
+          q.root.position.lerpVectors(
+            from,
+            q.root.position,
+            1 -
+              Math.exp(
+                -dt * (drop.kind === "wade" || drop.kind === "edge" ? 7 : 22),
+              ),
+          );
+        from.copy(q.root.position);
+        q.root.rotation.x = m.pitch = damp(
+          m.rope === "canyon" ? m.pitch : 0,
+          q.root.rotation.x,
+          7,
+          dt,
+        );
+        // The big splash.
+        if (
+          m.kind &&
+          m.kind !== "wade" &&
+          m.kind !== "edge" &&
+          drop.kind === "wade"
+        ) {
+          const big = { jump: 1.25, slide: 0.95, zip: 0.9, rope: 0.35 }[m.kind];
+          falls.splash(drop.x, stages[c.i].to, drop.z, big);
+          cue(big > 0.5 ? "plunge" : "wade", drop.x, drop.z, big);
+        }
+        m.kind = drop.kind;
+      } else m.kind = null;
+      if (m.rope === "ferrata" && !climbs) q.root.rotation.z = 0;
+      m.rope = climbs ? "ferrata" : jumps ? "canyon" : null;
       const d = camera.position.distanceTo(q.root.position);
       const others =
         near && i !== visitorId ? people[visitorId].root.position : null;
@@ -1696,11 +1831,20 @@ export async function start(world, progress) {
           hangs ||
           gliding ||
           p.pose === "sled" ||
+          (climbs && faceAt(m.d).up > 0.45) ||
+          (drop && drop.kind !== "wade") ||
           (swims && !swimmer.state.wading)
             ? 0
-            : m.speed,
+            : climbs
+              ? Math.min(m.speed, 1.6)
+              : m.speed,
         pose:
-          paddling || rides_ || hangs || p.pose === "sled"
+          paddling ||
+          rides_ ||
+          hangs ||
+          p.pose === "sled" ||
+          drop?.kind === "slide" ||
+          drop?.kind === "zip"
             ? "sit"
             : p.moving
               ? null
@@ -1710,6 +1854,8 @@ export async function start(world, progress) {
           rides_ ||
           hangs ||
           p.pose === "sled" ||
+          drop?.kind === "slide" ||
+          drop?.kind === "zip" ||
           (!!at && p.pose !== "run"),
         talking:
           (s.chat === i && world.speaking) || (other && marks[i].until > now),
@@ -1740,6 +1886,14 @@ export async function start(world, progress) {
       else if (swims) swimmer.pose(dt, t, q, m.speed, p.pose === "float");
       else if (i === visitorId) swimmer.dry(dt, q, d);
       if (saddle) q.brace(saddle);
+      if (climbs) {
+        ropes.climb(q, m.d, i);
+        const rung = Math.floor(m.d / 2.6);
+        if (rung !== m.rung && m.rung != null && d < 30)
+          cue("clip", m.x, m.z, visitor ? 0.8 : 0.5);
+        m.rung = rung;
+      }
+      if (drop) ropes.canyon(q, m.c, drop, i, t);
       if (gliding && d < 140) {
         m.stroke =
           (m.stroke || i) + dt * (m.speed > 0.4 ? 2.1 + m.speed * 0.25 : 0);
@@ -1797,7 +1951,7 @@ export async function start(world, progress) {
       if (visitor && s.reading && at) q.brace(retreats.read(q, s));
       // Footsteps, for anyone near enough to hear.
       const away = Math.hypot(wx - focus.x, wz - focus.z);
-      if (flies || hangs) {
+      if (flies || hangs || climbs || drop) {
         // Nothing underfoot.
       } else if (rides_ || gliding || (s.sled && visitor))
         treading.push([visitor ? 0 : away, wx, wz]);
@@ -1810,11 +1964,14 @@ export async function start(world, progress) {
           }
         } else if (q.footfall())
           cue(
-            p.room
-              ? "wood"
-              : air.snowK.value > 0.5 && footing(wx, wz) - height(wx, wz) < 0.1
-                ? "snow"
-                : underfoot(wx, wz),
+            p.room === "cave"
+              ? "gravel"
+              : p.room
+                ? "wood"
+                : air.snowK.value > 0.5 &&
+                    footing(wx, wz) - height(wx, wz) < 0.1
+                  ? "snow"
+                  : underfoot(wx, wz),
             wx,
             wz,
             (i === visitorId ? 0.8 : 0.55) * (m.speed > 2.7 ? 1.4 : 1),
@@ -1842,6 +1999,8 @@ export async function start(world, progress) {
         !rides_ &&
         !flies &&
         !hangs &&
+        !climbs &&
+        !drop &&
         !soak &&
         !gliding &&
         !["sled", "dance"].includes(p.pose) &&
@@ -1854,15 +2013,76 @@ export async function start(world, progress) {
             s.easel ||
             s.reading ||
             onPorch(p) ||
-            s.outfit === "rain")
+            (s.outfit === "rain" && !s.brolly))
         ) &&
         (i === visitorId ||
           other ||
           (folk[i] && !folk[i].minor && i % 5 !== 3));
-      const under =
-        !roomKey &&
-        weather.umbrellas.hold(i, q.root, q.tall, pouring && dryHands, dt);
+      const mind = visitor || other ? carrier.brolly : null,
+        under =
+          !roomKey &&
+          weather.umbrellas.hold(
+            i,
+            q.root,
+            q.tall,
+            dryHands && (mind ?? pouring),
+            dt,
+          );
       if (under && d < 40) q.brace(under);
+      // A torch in the free hand, pointing where you look.
+      if (visitor || other) {
+        const holds =
+            carrier.torch &&
+            !at &&
+            !p.pose &&
+            !paddling &&
+            !swims &&
+            !rides_ &&
+            !flies &&
+            !hangs &&
+            !climbs &&
+            !drop &&
+            !(
+              visitor &&
+              (s.fishing || s.toast || s.easel || s.playing || s.sled)
+            ),
+          a = q.root.rotation.y;
+        vec.set(Math.sin(a), -0.12, Math.cos(a));
+        if (visitor && world.follow === visitorId) {
+          vec.copy(dir);
+          if (!world.eye) vec.y += 0.06;
+          // Never back over your own shoulder.
+          const ahead = vec.x * Math.sin(a) + vec.z * Math.cos(a);
+          if (ahead < 0.35)
+            vec.set(
+              vec.x + Math.sin(a) * (0.7 - ahead),
+              vec.y,
+              vec.z + Math.cos(a) * (0.7 - ahead),
+            );
+        }
+        const way = (m.beam ??= vec.clone());
+        way.lerp(vec.normalize(), 1 - Math.exp(-dt * 12)).normalize();
+        if (holds) {
+          kitBag.grip(q, way, grasp, under ? -1 : 1);
+          if (d < 60)
+            q.brace({
+              hands: under ? [grasp, null] : [null, grasp],
+              elbows: vec.set(0, -1, 0).clone(),
+            });
+        }
+        kitBag.show(i, q, {
+          torch: holds,
+          helmet: carrier.helmet || !!climbs || !!drop,
+          dir: way,
+          left: !!under,
+        });
+        if (visitor) {
+          lit.copy(way);
+          brow.set(m.x, q.root.position.y + q.tall * 0.95, m.z);
+          if (!holds) grasp.copy(brow);
+          world.beam = !!holds;
+        }
+      }
       // Anyone fishing holds a rod, sitting or standing.
       const f = i === visitorId ? s.fishing : null;
       if (!p.moving && !roomKey && d < 120 && (f || p.pose === "fish")) {
@@ -1937,18 +2157,35 @@ export async function start(world, progress) {
           ? boat.kind === "kayak"
             ? 1.2
             : 1.26
-          : (s.riding || s.sled || s.biking) && !self.room
-            ? 1.24
-            : !self.at && self.room !== "cable"
-              ? 1.62
-              : self.pose === "sleep"
-                ? 0.4
-                : 1.24;
+          : self.room === "canyon"
+            ? 1.15
+            : (s.riding || s.sled || s.biking) && !self.room
+              ? 1.24
+              : !self.at && self.room !== "cable"
+                ? 1.62
+                : self.pose === "sleep"
+                  ? 0.4
+                  : 1.24;
       const inRoom = !!roomKey;
       // Come around behind the visitor when they walk on their own.
       if (self.trip && self.moving && !pointers.size)
         chase.yaw +=
           turn(chase.yaw, self.angle + PI) * (1 - Math.exp(-dt * 1.6));
+      // On the rope, hang back to one side, so that there is something to see.
+      if (roped(self) && !pointers.size && now - glanced > 2500) {
+        // Going down, look back at yourself with the falls behind you.
+        const away =
+          self.room !== "canyon" || !s.canyon
+            ? 0.6
+            : !s.canyon.go || s.canyon.t > stages[s.canyon.i].down
+              ? 0.3
+              : stages[s.canyon.i].way === "rope"
+                ? 0.75
+                : 2.9;
+        chase.yaw +=
+          turn(chase.yaw, people[visitorId].root.rotation.y + PI + away) *
+          (1 - Math.exp(-dt * (away > 2 ? 4 : 1.5)));
+      }
       let look = null;
       if (s.chat != null) {
         const o = people[s.chat].root.position;
@@ -2005,7 +2242,19 @@ export async function start(world, progress) {
         focus.add(vec);
         let want = s.chat != null ? Math.min(chase.want, 2.9) : chase.want;
         const back = dir.clone().multiplyScalar(-1);
-        if (inRoom) {
+        if (inRoom && roomScene.clear) {
+          for (let q = 0.3; q < want; q += 0.1)
+            if (
+              !roomScene.clear(
+                focus.x + back.x * q,
+                focus.y + back.y * q,
+                focus.z + back.z * q,
+              )
+            ) {
+              want = Math.max(0.5, q - 0.15);
+              break;
+            }
+        } else if (inRoom) {
           const r = rooms[roomKey],
             h = roomScene.h - 0.25;
           for (let q = 0.3; q < want; q += 0.1)
@@ -2020,6 +2269,13 @@ export async function start(world, progress) {
             }
         } else {
           want = clearance(focus, back, want);
+          // Between two drops, keep out of the water coming down behind you.
+          if (self.room === "canyon" && s.canyon?.i && back.z < -0.05)
+            want = clamp(
+              (focus.z - pools[s.canyon.i][0] - 1.5) / -back.z,
+              0.9,
+              want,
+            );
           // Right after a jump the pier is in the way. Stay on the water side.
           if (wading)
             for (let q = 0.4; q < want; q += 0.15)
@@ -2060,7 +2316,11 @@ export async function start(world, progress) {
         roomView.z = damp(roomView.z, f.z, 5, dt);
       }
       facing(roomView.yaw, roomView.pitch);
-      focus.set(roomView.x, 0.8, roomView.z);
+      focus.set(
+        roomView.x,
+        0.8 + floorOf(roomKey, roomView.x, roomView.z),
+        roomView.z,
+      );
       cam.copy(focus).addScaledVector(dir, -roomView.dist);
     } else {
       if (world.follow != null) {
@@ -2248,11 +2508,15 @@ export async function start(world, progress) {
         x: roomKey ? spots[roomKey][0] : focus.x,
         z: roomKey ? spots[roomKey][1] : focus.z,
         up: mine
-          ? ["balloon", "cable"].includes(self.room)
+          ? ["balloon", "cable", "ferrata", "canyon"].includes(self.room)
             ? cam.y
             : Math.max(0, height(focus.x, focus.z)) + 2
           : cam.y,
         room: roomKey,
+        into:
+          roomKey === "cave"
+            ? Math.hypot(focus.x, focus.z - rooms.cave.d / 2)
+            : 0,
         minute: minutes % 1440,
         tune,
         pyre: roomKey ? null : sounds.pyre,
@@ -2307,6 +2571,19 @@ export async function start(world, progress) {
         dt,
       ),
     );
+    if (roomKey === "cave" && mine)
+      roomScene.carry({
+        torch: world.beam,
+        helmet: s.helmet,
+        hand: grasp,
+        head: brow,
+        dir: lit,
+      });
+    beam.intensity = !roomKey && s.inside && world.beam ? 25 + 95 * night : 0;
+    if (beam.intensity) {
+      beam.position.copy(grasp);
+      beam.target.position.copy(grasp).addScaledVector(lit, 10);
+    }
     renderer.toneMappingExposure = roomKey ? 0.9 : 0.82 + night * 0.75;
 
     if (roomScene)
@@ -2327,7 +2604,18 @@ export async function start(world, progress) {
         visitor: s.inside ? self.at || self.pos : [1e5, 0],
         stir,
       });
-      mountain.update(t, night, camera);
+      falls.update(
+        t,
+        dt,
+        camera,
+        {
+          fog: scene.fog.color,
+          sun: sky.sun.color,
+          shine: sky.sun.intensity * (1 - night),
+          night,
+        },
+        renderer.domElement.height,
+      );
       hearth.update(t, minutes % 1440, camera, Math.min(1, air.now.rain * 1.4));
       wildlife.update(
         t,
@@ -2445,7 +2733,8 @@ export async function start(world, progress) {
     let n = 0;
     if (route.length > 1) {
       if (crumbs.parent !== active) active.add(crumbs, spotRing);
-      const y = (x, z) => (roomKey ? 0.04 : footing(x, z) + 0.06);
+      const y = (x, z) =>
+        roomKey ? floorOf(roomKey, x, z) + 0.04 : footing(x, z) + 0.06;
       let carry = 0.8;
       for (let i = 1; i < route.length && n < 240; i++) {
         const [a, b] = [route[i - 1], route[i]],

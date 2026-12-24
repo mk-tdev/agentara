@@ -1007,7 +1007,7 @@ function view() {
 let scenery;
 const film = makeFilm();
 export function makeRoom(key, materials, env) {
-  if (key === "cave") return makeCave(env);
+  if (key === "cave") return makeCave(env, materials);
   const { w, d, items } = rooms[key],
     kind = kinds[key],
     grand = ["church", "cinema"].includes(key),

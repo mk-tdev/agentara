@@ -1,6 +1,7 @@
 // The valley's quiet noises. Birds, dogs, crickets, frogs and the alligator are
 // field recordings (see the credits in the README). Water, wind, fire, footsteps
 // and everything you touch are made on the spot from filtered noise.
+import { middle } from "./gorge.js";
 import { lake, shore, campfire, fountain } from "./town.js";
 import { streamAt, height } from "./terrain.js";
 import { spots, distance } from "./map.js";
@@ -540,6 +541,28 @@ export const kinds = {
       ),
     );
   },
+  bats(t, v, p) {
+    for (let i = 0; i < 9; i++)
+      burst(
+        t + i * 0.06 + any(0, 0.03),
+        any(900, 1500),
+        0.035,
+        0.03 * v,
+        p,
+        1.2,
+        0.3,
+      );
+    for (let i = 0; i < 4; i++) {
+      const f = any(5200, 7400);
+      tone(t + any(0, 0.7), f, f * 0.7, 0.04, 0.008 * v, p);
+    }
+  },
+  // A steel gate snapping shut on a cable or a rung.
+  clip(t, v, p) {
+    tone(t, 2300, 2100, 0.05, 0.03 * v, p);
+    tone(t + 0.05, 3100, 2900, 0.07, 0.024 * v, p);
+    burst(t, 4200, 0.02, 0.05 * v, p, 3, 0.1);
+  },
   shimmer(t, v, p) {
     [0, 4, 7, 12, 16].forEach((n, i) =>
       tone(
@@ -843,6 +866,8 @@ const carries = {
   sip: 10,
   pick: 12,
   echo: 40,
+  bats: 24,
+  clip: 22,
 
   cry: 420,
   croak: 120,
@@ -1024,6 +1049,8 @@ export function listen({
   sail = 0,
   rope = 0,
   aloft = 0,
+  // How far into the cave.
+  into = 0,
 }) {
   if (!ctx || ctx.state !== "running") return;
   const now = ctx.currentTime,
@@ -1061,7 +1088,21 @@ export function listen({
     "brook",
     Math.max(
       brook < 9 ? 0.05 + near(brook, 11) * 0.3 : 0,
-      near(distance([x, z], spots.falls), 75) * 0.75,
+      // All the way up the face, not only at the foot of it.
+      (near(
+        distance(
+          [x, z],
+          [
+            middle(Math.min(-224, Math.max(-300, z))),
+            Math.min(-224, Math.max(-300, z)),
+          ],
+        ),
+        75,
+      ) *
+        near(aloft, 120) *
+        near(into, 26) *
+        0.75) /
+        (high || 1),
     ) * high,
   );
   // A light breeze, more of it on the water and up high.

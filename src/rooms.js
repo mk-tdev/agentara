@@ -11,6 +11,7 @@ import {
   segment,
 } from "./map.js";
 import { blocks, cabins } from "./town.js";
+import { size, floorAt, open as open_ } from "./caverns.js";
 
 // Coordinates are local to each room, with the entrance centered on the south
 // wall. Furniture doubles as the floor plan for walking and collision checks.
@@ -358,15 +359,21 @@ rooms.lunch.stairs = [2.3, -4.1];
     });
 }
 {
-  // Behind the falls: a sandy floor, and a pool that glows when it is stirred.
-  const r = makeRoom("cave", 13, 12);
-  r.add("pool", 0.4, -2.3, 7, 4.6);
-  r.add("rock", -5, -3.6, 2, 3.4);
-  r.add("rock", 5.3, -4, 1.8, 3);
-  r.add("rock", -5.4, 3.6, 1.6, 2.4);
-  r.add("rock", 5.5, 2.4, 1.4, 2.2);
-  r.station(-2.6, 1.3, pi, "sit", "Sitting by the glowing pool", {
-    at: [-2.6, 0.75],
+  // Behind the falls: a pool that glows when it is stirred, and beyond it a
+  // whole cave. Its floor plan is not a box, so it brings its own.
+  const r = makeRoom("cave", size.w, size.d);
+  r.station(-2.6, 30.9, pi, "sit", "Sitting by the glowing pool", {
+    at: [-2.6, 30.35],
+  });
+  Object.assign(rooms.cave, {
+    valid: open_,
+    floor: floorAt,
+    route: navigation(open_, 0.4, [
+      -size.w / 2,
+      size.w / 2,
+      -size.d / 2,
+      size.d / 2,
+    ]),
   });
 }
 // Homes grow with the household.
@@ -417,11 +424,27 @@ const offstage = {
   race: "dock",
   balloon: "balloon",
   cable: "cablecar",
+  ferrata: "ferrata",
+  canyon: "canyon",
 };
 // Out in the water, `pos` is an ordinary place on the map.
-const wet = new Set(["lake", "swim", "race", "balloon", "cable"]);
+const wet = new Set([
+  "lake",
+  "swim",
+  "race",
+  "balloon",
+  "cable",
+  "ferrata",
+  "canyon",
+]);
 export const adrift = (p) =>
-  ["lake", "ferry", "swim", "balloon", "cable"].includes(p?.room);
+  ["lake", "ferry", "swim", "balloon", "cable", "ferrata", "canyon"].includes(
+    p?.room,
+  );
+// On the rock or in the water of the falls, wherever the route takes you.
+export const roped = (p) => ["ferrata", "canyon"].includes(p?.room);
+// How high the floor is. Only the cave has anything but a flat one.
+export const floorOf = (key, x, z) => rooms[key]?.floor?.(x, z) ?? 0;
 // Decks and open water have their own idea of where you can be.
 const open = { ferry: onDeck, lake: afloat, swim: swimmable };
 export const indoors = (p) =>

@@ -19,6 +19,8 @@ import {
   local,
 } from "./town.js";
 import { height, streamLevel, fbm, slope, smooth, sheet } from "./terrain.js";
+import { mouth } from "./gorge.js";
+import { cutGLSL, well } from "./caverns.js";
 import { trees, boulders, woods, forest, random } from "./nature.js";
 import { color, normal, paint, matte } from "./assets.js";
 import { parting } from "./gap.js";
@@ -204,6 +206,7 @@ float crag(vec3 q){vec2 a=vec2(q.x+q.z*.6,q.y*.55+q.z*.5-q.x*.2);
       .replace(
         "#include <map_fragment>",
         `
+${cutGLSL}
 vec2 p=vW.xz;vec3 wn=normalize(vWN);float up=wn.y;
 float far=smoothstep(60.,420.,length(vViewPosition));
 float near=1.-far;float n1=cloud(p*.021),n2=cloud(p*.11+31.),n3=vnoise(p*1.7);
@@ -224,6 +227,12 @@ rk=mix(vec3(dot(rk,vec3(.33))),rk,.28)*vec3(1.26,1.29,1.34);
 float rocky=smoothstep(.86,.70,up+(n2-.5)*.16)*smoothstep(4.,16.,vW.y);
 rocky=max(rocky,smoothstep(120.,205.,vW.y+(n1-.5)*70.)*.82);
 c=mix(c,rk,rocky);
+// Spray keeps the rock beside the falls dark, and mossy where it is not bare.
+if(p.y<-216.&&p.y>-304.&&vW.y>80.){
+ float off=abs(p.x-(65.9+(-218.7-p.y)*.156))+(n3-.5)*1.6+(n2-.5)*5.;
+ float damp=smoothstep(8.5,3.2,off)*smoothstep(-216.,-222.,p.y);
+ c*=mix(vec3(1.),vec3(.40,.43,.45),damp);
+ c=mix(c,vec3(.062,.082,.036)*(.6+.9*n3),damp*smoothstep(.46,.72,n2*.55+vnoise(p*.9+vW.y*.35)*.5)*.75);}
 float snow=smoothstep(178.,238.,vW.y+(n1-.5)*85.+(n2-.5)*30.)*smoothstep(.47,.70,up+(n2-.5)*.1);
 c=mix(c,vec3(.86,.9,.96)*(.82+.25*texture2D(tSnow,p/14.).r),snow);
 // Shoreline shingle, then sand and silt below the surface.
@@ -411,7 +420,10 @@ function makeStream(waves) {
     tint = [],
     index = [];
   const last = stream.findIndex((p) => inland(...p) < 0.2);
-  const line = stream.slice(0, last + 2);
+  // Above the plunge pool the falls have water of their own.
+  const top = stream.findIndex((p) => p[1] > mouth - 0.3);
+  const line = stream.slice(top, last + 2),
+    levels = streamLevel.slice(top, last + 2);
   let run = 0;
   line.forEach((p, i) => {
     const a = line[Math.max(0, i - 1)],
@@ -421,7 +433,7 @@ function makeStream(waves) {
     for (const s of [-1, 1]) {
       pos.push(
         p[0] - ((b[1] - a[1]) / l) * s * 2.5,
-        streamLevel[i] + 0.15 * smooth(-205, -225, p[1]),
+        levels[i] + 0.06,
         p[1] + ((b[0] - a[0]) / l) * s * 2.5,
       );
       uv.push(s * 0.55, run / 4.5);
@@ -429,12 +441,10 @@ function makeStream(waves) {
         0.25,
         1.1,
         Math.abs(
-          streamLevel[Math.max(0, i - 1)] -
-            streamLevel[Math.min(line.length - 1, i + 1)],
+          levels[Math.max(0, i - 1)] - levels[Math.min(line.length - 1, i + 1)],
         ) / l,
       );
-      // The falls get their white from the streaks drawn over them.
-      const g = f * (1 - 0.62 * smooth(-212, -226, p[1]));
+      const g = f;
       tint.push(0.09 + g * 0.6, 0.19 + g * 0.54, 0.19 + g * 0.56);
     }
     if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
@@ -1032,7 +1042,8 @@ float steep=length(vec2(texture2D(tGround,uv0+du).r-texture2D(tGround,uv0-du).r,
 float keep=step(max(mk.r,mk.g),.22)*step(.95,gy)*step(steep,.72)*step(gy+patchy*50.,190.)*step(mk.b*.8,spot.z)*step(uv0.x,1.)*step(0.,uv0.x);
 float fade=1.-smoothstep(${(span * 0.32).toFixed(1)},${(span * 0.49).toFixed(1)},distance(b,eye));
 float town=1.-smoothstep(30.,55.,length((b-vec2(0.,2.))*vec2(.8,1.)));
-float grow=keep*fade*(.5+.75*patchy)*(.75+.5*spot.z)*(1.-.62*town)*(1.-.62*snowK);
+if(b.y<-218.5&&b.y>-305.)keep*=step(4.2,abs(b.x-(65.9+(-218.7-b.y)*.156)));
+float grow=keep*step(${(well.r + 0.35).toFixed(2)},distance(b,vec2(${well.x.toFixed(2)},${well.z.toFixed(2)})))*fade*(.5+.75*patchy)*(.75+.5*spot.z)*(1.-.62*town)*(1.-.62*snowK);
 float an=spot.z*43.;mat2 rot=mat2(cos(an),-sin(an),sin(an),cos(an));
 vec3 transformed=position*grow;transformed.xz=rot*transformed.xz*1.25;
 float gust=sin(wind*1.7+b.x*.35+b.y*.2)*.5+sin(wind*4.3+b.x*1.3)*.2;

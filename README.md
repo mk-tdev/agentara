@@ -74,7 +74,9 @@ Walking around, a prompt appears whenever there is something restful to do.
 - **Just watch.** The leaf button drifts from one view of the valley to the next. Any key or touch comes back.
 - **Riding (F).** The horse waits at the farm. W A S D rides, Shift canters. Left alone, it walks home.
 - **Foraging (X).** Twelve things to pick, three in each season. **Album** keeps one of each, pressed.
-- **The cave.** Behind Silver Falls. X trails your hand through the pool.
+- **The cave.** Behind Silver Falls. Walk in at the mouth. T switches on the torch, X trails your hand through the pool. A ladder in the last chamber leads up to the mountain. `src/caverns.js` holds its shape, for walking, drawing and the camera alike.
+- **Via ferrata and canyoning.** F at the yellow boards by the falls. W and S climb, X has you lowered down. In the canyon F takes the next drop and X climbs out. Neither runs in a thunderstorm. Routes are in `src/cliff.js`, the tiers of the falls in `src/gorge.js`.
+- **Torch, umbrella, helmet.** Q opens the backpack, then 4, 5 and 6.
 - **Winter.** Walk out onto the frozen cove to skate. X takes the sled at the top of the run above the Ranger Cabin, and N builds a snowman, in three goes.
 - **Scuba diving (Z).** Once you are out of your depth. W swims where you look, Space rises, Q sinks, and V looks through the mask. The weeds are thickest near the shore, and a rowboat lies on the bottom of the west bay.
 - **Bears and deer.** Three bears live in the forest beside the trail, from spring to autumn. They look up, huff and walk off if you come close, and never harm anyone. Deer graze in the clearings by day.

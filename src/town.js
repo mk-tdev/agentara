@@ -449,11 +449,13 @@ export const laterSpots = {
   supper: [longTable.x, longTable.z + 2.6, "the long table"],
   rink: [rink.x, shore(rink.x) - 1.2, "the skating cove"],
   sledding: [sledRun.from[0], sledRun.from[1] - 1, "the sled run"],
-  cave: [50, -223.4, "the cave behind the falls"],
+  cave: [50, -224.1, "the cave behind the falls"],
   spring: [28.7, -177.4, "the hot spring"],
   balloon: [115.6, 22.9, "the balloon meadow"],
   cablecar: [28.4, -63.6, "the cable car"],
   cabletop: [4.6, -338.4, "the top of the cable car"],
+  ferrata: [55.6, -223.6, "the Silver Falls ferrata"],
+  canyon: [57, -221.2, "the canyon"],
 };
 // Warm water comes up here all year, on a ledge above the woods.
 export const pool = { x: 33, z: -178.5, r: 3.1 };
@@ -465,6 +467,8 @@ export const boards = [
   ["Hot Spring", "A short walk along the hill", 6.7, -172.9, 0.35],
   ["Cable Car", "Up to Heron Hut", 26.4, -61.4, 0.5],
   ["Cable Car", "Down to the town", 5.4, -340.5, 0.9],
+  ["Via Ferrata", "Clip on. 176 m up the rock", 57.9, -223.6, -0.75],
+  ["Canyoning", "From the top, nine drops", 58.5, -220, -1],
   ["Balloon Meadow", "By day, in dry weather", 113.5, 23.7, -0.6],
 ];
 // Both stations stand on ground dug level for them.

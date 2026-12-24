@@ -15,6 +15,7 @@ import {
   cabins,
   isle,
 } from "./town.js";
+import { gorgeLevel, inPool, middle } from "./gorge.js";
 export const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -126,6 +127,9 @@ for (const [x, z] of stream)
       Math.min(streamLevel.at(-1) ?? Infinity, natural(x, z) - 0.75),
     ),
   );
+stream.forEach(([, z], i) => {
+  streamLevel[i] = gorgeLevel(z) ?? streamLevel[i];
+});
 const box = (b, x, z, m) => {
   const c = Math.cos(b.a || 0),
     s = Math.sin(b.a || 0),
@@ -292,6 +296,15 @@ function exact(x, z) {
         bed = streamLevel[i] - 0.55 - 0.35 * chute;
       h += (Math.min(h, bed) - h) * (1 - smooth(1.1, 4.2, d));
       h += (bed + 0.09 * d * d - h) * chute * (1 - smooth(2.6, 6, d));
+    }
+  }
+  // The falls themselves come down in steps, from pool to pool.
+  if (x > 55 && x < 90) {
+    const water = gorgeLevel(z);
+    if (water != null) {
+      const off = Math.abs(x - middle(z)),
+        floor = water - (inPool(z) ? 1.15 : 0.5) + 0.12 * off * off;
+      h += (floor - h) * (1 - smooth(2.9, 6, off)) * smooth(-308, -304, z);
     }
   }
   return h;

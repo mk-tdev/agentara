@@ -12,8 +12,8 @@ test("the drawn ground matches the sheet of triangles at every corner", () => {
 });
 test("the overview camera never ends up inside a mountain", () => {
   let worst = 0;
-  for (let x = -1040; x <= 1040; x += 6.3)
-    for (let z = -1180; z <= 980; z += 6.3) {
+  for (let x = -1040; x <= 1040; x += 4.1)
+    for (let z = -1180; z <= 980; z += 4.1) {
       const eye = skim(x, z);
       worst = Math.max(worst, drawnAt(x, z) - height(x, z));
       // Clear of the ground, with room for the near edge of the picture.

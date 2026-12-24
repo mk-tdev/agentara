@@ -2,7 +2,7 @@
 import * as T from "three";
 import { Kit, prism } from "./kit.js";
 import { roads, hut, hutTable, summitCross, stream, boards } from "./town.js";
-import { height, streamLevel } from "./terrain.js";
+import { height } from "./terrain.js";
 import { spots } from "./map.js";
 import { checkpoints, elevation } from "./hikes.js";
 import { paint } from "./assets.js";
@@ -313,120 +313,4 @@ export function makeMountain(scene, materials) {
       );
   }
   scene.add(kit.build(materials));
-
-  // White water: threads of foam sliding down over the stream.
-  const foam = paint(
-    256,
-    512,
-    (g) => {
-      for (let i = 0; i < 420; i++) {
-        const x = rand() * 256,
-          y = rand() * 512,
-          l = 50 + rand() * 210,
-          mid = 1 - Math.abs(x / 128 - 1);
-        g.strokeStyle = `rgba(255,255,255,${(0.1 + rand() * 0.55) * Math.min(1, 0.25 + mid * 1.6)})`;
-        g.lineWidth = 0.8 + rand() * 3.4;
-        for (const o of [-512, 0, 512]) {
-          g.beginPath();
-          g.moveTo(x, y + o);
-          g.quadraticCurveTo(
-            x + (rand() - 0.5) * 16,
-            y + o + l / 2,
-            x,
-            y + o + l,
-          );
-          g.stroke();
-        }
-      }
-    },
-    { repeat: true },
-  );
-  const sheet = foam.clone();
-  sheet.needsUpdate = true;
-  const ribbon = (map, wide, lift, long, opacity) => {
-    const pos = [],
-      uv = [],
-      idx = [];
-    let run = 0;
-    const part = stream
-      .map((p, i) => [p[0], streamLevel[i], p[1]])
-      .filter((p) => p[2] < -207);
-    part.forEach((p, i) => {
-      const q = part[i - 1] || p;
-      run += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-      for (const s of [-1, 1]) {
-        pos.push(p[0] + s * wide, p[1] + lift, p[2] + lift * 0.7);
-        uv.push((s + 1) / 2, -run / long);
-      }
-      if (i) idx.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2 - 1, i * 2, i * 2 + 1);
-    });
-    const g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    const m = new T.Mesh(
-      g,
-      new T.MeshStandardMaterial({
-        map,
-        transparent: true,
-        opacity,
-        depthWrite: false,
-        side: T.DoubleSide,
-        roughness: 0.6,
-      }),
-    );
-    m.renderOrder = 2;
-    scene.add(m);
-  };
-  ribbon(foam, 2.3, 0.3, 26, 0.95);
-  ribbon(sheet, 1.7, 0.6, 17, 0.8);
-  // Drifting spray where the stream drops off the face.
-  const drop = stream
-    .map((p, i) => [p[0], streamLevel[i], p[1]])
-    .filter((p) => p[2] < -216);
-  const puff = paint(64, 64, (g) => {
-      const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      r.addColorStop(0, "rgba(255,255,255,.9)");
-      r.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = r;
-      g.fillRect(0, 0, 64, 64);
-    }),
-    count = 420,
-    spray = new T.BufferGeometry(),
-    place = new Float32Array(count * 3);
-  spray.setAttribute("position", new T.BufferAttribute(place, 3));
-  const mat = new T.PointsMaterial({
-      map: puff,
-      size: 4.5,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-      color: 0xf1f8fa,
-    }),
-    mist = new T.Points(spray, mat);
-  mist.frustumCulled = false;
-  mist.renderOrder = 3;
-  scene.add(mist);
-  const seeds = Array.from({ length: count }, () => [rand(), rand(), rand()]);
-  return {
-    update(t, night, camera) {
-      foam.offset.y = (t * 0.42) % 1;
-      sheet.offset.y = (t * 0.71) % 1;
-      mist.visible =
-        camera.position.distanceTo(new T.Vector3(...drop.at(-1))) < 420;
-      if (!mist.visible) return;
-      mat.color.setScalar(1 - night * 0.8);
-      seeds.forEach(([a, b, c], i) => {
-        const f = ((t * (0.05 + c * 0.03) + a) % 1) * (drop.length - 1),
-          j = Math.floor(f),
-          p = drop[j],
-          q = drop[Math.min(drop.length - 1, j + 1)];
-        place[i * 3] = p[0] + (q[0] - p[0]) * (f - j) + (b - 0.5) * 3.4;
-        place[i * 3 + 1] = p[1] + (q[1] - p[1]) * (f - j) + 0.3 + c * 1.1;
-        place[i * 3 + 2] = p[2] + (q[2] - p[2]) * (f - j) + c * 1.2;
-      });
-      spray.attributes.position.needsUpdate = true;
-    },
-  };
 }

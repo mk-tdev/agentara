@@ -193,6 +193,11 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
       balloon: b.state !== "rest" || b.at || b.d ? b : undefined,
       cabin: v.cabin ?? undefined,
       bench: v.bench || undefined,
+      ferrata: v.ferrata ?? undefined,
+      canyon: v.canyon ?? undefined,
+      torch: v.torch || undefined,
+      helmet: v.helmet || undefined,
+      brolly: v.brolly ?? undefined,
     };
   };
   const figure = (g) => {
@@ -388,6 +393,11 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
         "balloon",
         "cabin",
         "bench",
+        "ferrata",
+        "canyon",
+        "torch",
+        "helmet",
+        "brolly",
         "easel",
         "reading",
         "passenger",

@@ -252,36 +252,237 @@ export function makeRides(scene, materials) {
     );
   }
   scene.add(works.build(mats));
-  const car = (color) => {
-    const k = new Kit(),
-      w = cabinPlan.wide,
-      d = cabinPlan.long,
-      h = 2.05;
+  // A proper gondola: a rounded body lofted from sill to roof, tinted wraparound
+  // windows in dark frames, sliding doors, and a sprung arm up to the rope.
+  const w = cabinPlan.wide,
+    d = cabinPlan.long,
+    tall = 2.12;
+  // Half width and half length at a height, tucked in at the floor and roof.
+  const outline = [
+    [-0.16, 0.6, 0.72],
+    [-0.1, 0.74, 0.84],
+    [0.06, 0.875, 0.965],
+    [0.34, 0.93, 1.05],
+    [0.7, 0.95, 1.085],
+    [1.1, 0.935, 1.07],
+    [1.55, 0.89, 1.01],
+    [1.86, 0.82, 0.93],
+    [2.0, 0.74, 0.85],
+    [2.09, 0.58, 0.69],
+    [tall, 0.3, 0.38],
+    [tall + 0.01, 0.01, 0.01],
+  ];
+  const girth = (y) => {
+    let i = 1;
+    while (i < outline.length - 1 && outline[i][0] < y) i++;
+    const [y0, a0, b0] = outline[i - 1],
+      [y1, a1, b1] = outline[i],
+      k = clamp((y - y0) / (y1 - y0), 0, 1);
+    return [a0 + (a1 - a0) * k, b0 + (b1 - b0) * k];
+  };
+  // A rounded rectangle, so the corners are curves and the sides nearly flat.
+  const ringAt = (a, y, grow = 0) => {
+    const [u, v] = girth(y),
+      c = Math.cos(a),
+      s = Math.sin(a),
+      k = (Math.abs(c) ** 4.6 + Math.abs(s) ** 4.6) ** (-1 / 4.6);
+    return [c * k * (u + grow), y, s * k * (v + grow)];
+  };
+  // Part of the shell between two heights and two angles.
+  const skin = (y0, y1, a0, a1, grow = 0, rows = 8, cols = 20) => {
+    const pos = [],
+      uv = [],
+      index = [];
+    for (let j = 0; j <= rows; j++)
+      for (let i = 0; i <= cols; i++) {
+        const y = y0 + ((y1 - y0) * j) / rows,
+          a = a0 + ((a1 - a0) * i) / cols;
+        pos.push(...ringAt(a, y, grow));
+        uv.push(i / cols, j / rows);
+        if (i && j) {
+          const n = j * (cols + 1) + i;
+          index.push(n - cols - 2, n - 1, n - cols - 1, n - cols - 1, n - 1, n);
+        }
+      }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  };
+  const strip = (points, r) =>
+    new T.TubeGeometry(
+      new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p))),
+      points.length * 3,
+      r,
+      6,
+    );
+  Object.assign(mats, {
+    // Lacquer outside, and the same sheet seen from the bench.
+    body: new T.MeshPhysicalMaterial({
+      vertexColors: true,
+      roughness: 0.3,
+      metalness: 0.25,
+      clearcoat: 1,
+      clearcoatRoughness: 0.12,
+      side: T.DoubleSide,
+    }),
+    tinted: new T.MeshPhysicalMaterial({
+      color: 0x27383f,
+      roughness: 0.05,
+      metalness: 0.1,
+      clearcoat: 1,
+      transparent: true,
+      opacity: 0.3,
+      depthWrite: false,
+      side: T.DoubleSide,
+      envMapIntensity: 1.7,
+    }),
+  });
+  const plates = paint(1024, 128, (g) => {
+    g.clearRect(0, 0, 1024, 128);
+    g.fillStyle = "#f4efe2";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = '800 92px "Overpass Variable", sans-serif';
+    for (let i = 0; i < cabinCount; i++)
+      g.fillText(String(i + 1), 51 + i * 102.4, 70);
+  });
+  const car = (color, i) => {
+    const k = new Kit();
     k.place(0, 0, 0);
-    k.box("paint", w, 0.12, d, 0, 0.06, 0, color);
-    k.box("paint", w - 0.1, 0.02, d - 0.1, 0, 0.13, 0, 0x4b4f50);
-    k.box("paint", w + 0.08, 0.12, d + 0.08, 0, h, 0, 0xe9e4d6);
-    for (const s of [-1, 1]) {
-      k.box("paint", 0.05, 0.62, d, (s * w) / 2, 0.43, 0, color);
-      k.box("paint", w, 0.62, 0.05, 0, 0.43, (s * d) / 2, color);
-      k.box("paint", 0.055, 0.05, d, (s * w) / 2, 0.76, 0, 0xe9e4d6);
-      k.box("paint", w, 0.05, 0.055, 0, 0.76, (s * d) / 2, 0xe9e4d6);
-      k.box("pane", 0.02, 1.22, d - 0.1, (s * w) / 2, 1.37, 0, 0xffffff);
-      k.box("pane", w - 0.1, 1.22, 0.02, 0, 1.37, (s * d) / 2, 0xffffff);
-      k.box("timber", w - 0.12, 0.05, 0.42, 0, 0.5, s * 0.83, 0xc59a6f);
-      k.box("timber", w - 0.12, 0.34, 0.05, 0, 0.28, s * 0.64, 0xa97f56);
-      for (const v of [-1, 1])
-        k.box("paint", 0.07, 1.3, 0.07, (s * w) / 2, 1.38, (v * d) / 2, color);
+    const put = (mat, g, c) => k.add(mat, g, 0, 0, 0, 0, 0, 0, c),
+      all = [0, 2 * PI],
+      band = 0x23292c;
+    // Undertray, painted skirt with a pale line round it, and the roof.
+    put("body", skin(-0.16, 0.1, ...all, 0, 5, 72), 0x2b3134);
+    put("body", skin(0.1, 0.74, ...all, 0, 10, 72), color);
+    put("body", skin(0.6, 0.655, ...all, 0.007, 1, 72), 0xf1ece0);
+    put("body", skin(1.83, tall + 0.01, ...all, 0, 9, 72), 0xe9e7e0);
+    put("body", skin(1.79, 1.86, ...all, 0.006, 2, 72), band);
+    put("body", skin(0.72, 0.79, ...all, 0.006, 2, 72), band);
+    put("tinted", skin(0.78, 1.8, ...all, -0.006, 10, 72), 0xffffff);
+    // Rubber-edged posts between the panes: corners, and either side of a door.
+    const door = 0.36;
+    for (const a of [0.86, PI - 0.86, PI + 0.86, 2 * PI - 0.86])
+      put("body", skin(0.76, 1.82, a - 0.05, a + 0.05, 0.004, 10, 3), band);
+    for (const m of [0, PI]) {
+      for (const s of [-1, 1])
+        put(
+          "body",
+          skin(
+            0.12,
+            1.82,
+            m + s * door - 0.026,
+            m + s * door + 0.026,
+            0.005,
+            14,
+            2,
+          ),
+          band,
+        );
+      put("body", skin(0.12, 1.82, m - 0.008, m + 0.008, 0.006, 14, 1), band);
+      // Handles, and the rail the doors run on.
+      for (const s of [-0.07, 0.07]) {
+        const p = ringAt(m + s, 0.98, 0.03);
+        k.box("metal", 0.025, 0.26, 0.025, ...p, 0xc9cecd);
+      }
+      put(
+        "metal",
+        skin(0.1, 0.125, m - 0.62, m + 0.62, 0.022, 1, 14),
+        0xaab0af,
+      );
     }
-    k.pole("metal", 0.05, 1.45, 0, 2.78, 0, 0x6c7472);
-    k.box("metal", 0.12, 0.16, 0.62, 0, 3.52, 0, 0x4a5051);
+    // Racks for skis and poles on the uphill and downhill ends.
+    for (const m of [PI / 2, -PI / 2])
+      for (const y of [0.4, 0.86])
+        for (const s of [-1, 1]) {
+          const p = ringAt(m + s * 0.3, y, 0.055);
+          k.box("metal", 0.2, 0.05, 0.12, ...p, 0x8e9695);
+        }
+    // Floor, benches with padded seats and backs, and a pole to hold.
+    k.box("body", w - 0.16, 0.05, d - 0.16, 0, 0.09, 0, 0x565d5f);
+    for (let n = -4; n <= 4; n++)
+      k.box("metal", 0.012, 0.012, d - 0.5, n * 0.16, 0.12, 0, 0x7b8382);
+    for (const s of [-1, 1]) {
+      k.box("body", w - 0.28, 0.07, 0.4, 0, 0.485, s * 0.83, 0x8a3b2c);
+      k.box(
+        "body",
+        w - 0.36,
+        0.42,
+        0.05,
+        0,
+        0.79,
+        s * 0.985,
+        0x8a3b2c,
+        s * 0.1,
+      );
+      k.box("body", w - 0.26, 0.34, 0.03, 0, 0.29, s * 0.68, 0x3a4144);
+      k.box("body", 0.012, 0.075, 0.4, 0, 0.487, s * 0.83, 0x5f271d);
+    }
+    // The hanger: a bent arm, a damper, and the grip that bites the rope.
+    put(
+      "metal",
+      strip(
+        [
+          [0, 2.08, 0],
+          [0, 2.35, 0],
+          [0.03, 2.7, 0],
+          [0.05, 3.1, 0],
+          [0.02, 3.4, 0],
+          [0, 3.52, 0],
+        ],
+        0.045,
+      ),
+      0x59625f,
+    );
+    k.box("metal", 0.34, 0.07, 0.62, 0, 2.15, 0, 0x4b5351);
+    for (const s of [-1, 1]) {
+      k.pole("metal", 0.026, 0.42, 0, 2.31, s * 0.17, 0x9da5a3, s * 0.5);
+      k.pole(
+        "metal",
+        0.05,
+        0.05,
+        0,
+        3.6,
+        s * 0.15,
+        0x2f3535,
+        0,
+        PI / 2,
+        0.05,
+        16,
+      );
+    }
+    k.box("metal", 0.13, 0.13, 0.46, 0, 3.52, 0, 0x3f4746);
+    k.box("metal", 0.07, 0.1, 0.2, 0.07, 3.6, 0, 0xc09a33);
     const g = new T.Group();
     g.add(k.build(mats));
+    // A number at each end, below the glass.
+    for (const m of [PI / 2, -PI / 2]) {
+      const plate = new T.PlaneGeometry(0.34, 0.4),
+        q = plate.attributes.uv;
+      for (let j = 0; j < 4; j++) q.setX(j, (i + q.getX(j)) / cabinCount);
+      const o = new T.Mesh(
+        plate,
+        new T.MeshStandardMaterial({
+          map: plates,
+          transparent: true,
+          roughness: 0.5,
+          depthWrite: false,
+        }),
+      );
+      const p = ringAt(m, 0.36, 0.012);
+      o.position.set(...p);
+      o.rotation.set(0, m > 0 ? 0 : PI, 0);
+      g.add(o);
+    }
     scene.add(g);
     return g;
   };
-  const colors = [0xb23a2a, 0x2f6f78, 0xd39a2a, 0x4d7a4a, 0x8a3f57],
-    cars = Array.from({ length: cabinCount }, (_, i) => car(colors[i % 5]));
+  // One company, one livery: two shades of it, turn and turn about.
+  const colors = [0x9c1f1a, 0x7d1814],
+    cars = Array.from({ length: cabinCount }, (_, i) => car(colors[i % 2], i));
   let lifted = null,
     clack = 0;
   const stand = new Kit();

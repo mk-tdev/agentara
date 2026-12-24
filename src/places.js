@@ -36,7 +36,7 @@ const about = {
   churchyard: "Old names and a view down to the lake.",
   lookout: "First stop above the trees. The whole town at your feet.",
   trailhead: "Both trails start here, behind the church. Check the weather.",
-  falls: "Meltwater comes off the south face in one long drop.",
+  falls: "Meltwater comes off the south face in nine drops, pool to pool.",
   eagle: "A ledge at the turn of the path. The nest is on the next one along.",
   hut: "Six bunks, a stove, and one long table. Leave your boots by the door.",
   summit: "Highest point above the town. Lake, valley, and snow behind you.",
@@ -59,7 +59,11 @@ const about = {
   supper: "Room for fourteen. Birthdays, harvest supper, and most lunches.",
   rink: "Freezes hard in deep winter. Skates are by the shore.",
   sledding: "Deep snow, a steep start, and a long slide out.",
-  cave: "Behind the water, in the dark, something glows.",
+  cave: "Six chambers behind the water, with a lake, paintings and a back way out. Bring your torch.",
+  ferrata:
+    "Iron rungs and a steel cable, 176 meters up beside the falls, with a wire bridge on the way.",
+  canyon:
+    "Down through the falls by rope, zip line, slide and jump. A guide can take you up.",
   spring:
     "Warm all year, on a ledge off the Falls Path. Best after dark, or in snow.",
   balloon:
@@ -92,7 +96,8 @@ export const places = Object.fromEntries(
           ? "Homes"
           : [...blocks, ...cabins].some((b) => b.key === k)
             ? "Shops and buildings"
-            : checkpoints.includes(k)
+            : checkpoints.includes(k) ||
+                ["cave", "ferrata", "canyon"].includes(k)
               ? "On the mountain"
               : "Outdoors",
         about: isHome(k) ? "Home of the " + names + " household." : about[k],
