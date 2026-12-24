@@ -16,3 +16,17 @@ test("every seat, bed and counter can be reached from the door", () => {
         follow(a, b, pathIn(k, a, b), (p, q) => line(k, p, q), `${k} ${label}`);
   }
 });
+
+test("sleepers lie along the bed, head to the pillow", () => {
+  let n = 0;
+  for (const [key, room] of Object.entries(rooms))
+    for (const t of room.stations.filter((t) => t.pose === "sleep")) {
+      const bed = room.items.find(
+        (o) => ["bed", "bunk"].includes(o.type) && o.x === t.at[0],
+      );
+      assert.ok(bed, key);
+      assert.equal(t.angle, bed.a, "lying across the bed in " + key);
+      n++;
+    }
+  assert.ok(n > 40);
+});

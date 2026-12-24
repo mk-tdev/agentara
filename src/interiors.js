@@ -195,6 +195,24 @@ function goods(kit, type, w, y, rand, z = 0) {
         );
     });
 }
+// A quilt with enough loft to tuck someone under, and room for their toes.
+// `at` is how far along the bed this piece lies from the middle of the quilt.
+function quilt(w, wide, long, at = 0) {
+  const g = new T.BoxGeometry(wide, 0.24, long, 14, 2, 16),
+    p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    if (p.getY(i) <= 0) continue;
+    const x = p.getX(i) / (w / 2),
+      z = p.getZ(i) + at,
+      crown = 0.225 + 0.085 * Math.exp(-(((z - 0.57) / 0.2) ** 2));
+    p.setY(
+      i,
+      crown * (1 - Math.min(1, x ** 6)) + Math.sin(z * 9 + x * 5) * 0.01,
+    );
+  }
+  g.computeVertexNormals();
+  return g;
+}
 const furniture = {
   counter(kit, { w, d, goods: g }, rand) {
     kit.box("timber", w, 0.9, d - 0.1, 0, 0.47, 0, 0xb58c66);
@@ -338,20 +356,21 @@ const furniture = {
     kit.box("timber", w, 0.62, 0.06, 0, 0.31, d / 2, 0xb98e63);
     kit.box("cloth", w - 0.08, 0.17, d - 0.12, 0, 0.42, 0, 0xf1ece1);
     const c = [0x6f8794, 0x9a5b4c, 0x7c8b68, 0xc3a679, 0x8a7391][n % 5];
-    // A quilt with enough loft to tuck someone under.
-    const g = new T.BoxGeometry(w + 0.05, 0.24, d * 0.66, 12, 2, 10),
-      p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i) / (w / 2);
-      if (p.getY(i) > 0)
-        p.setY(
-          i,
-          0.17 - 0.17 * x ** 6 + Math.sin(p.getZ(i) * 9 + x * 5) * 0.012,
-        );
-    }
-    g.computeVertexNormals();
-    kit.add("cloth", g, 0, 0.58, d * 0.15, 0, 0, 0, c);
-    kit.box("cloth", w + 0.06, 0.03, 0.22, 0, 0.76, -d * 0.15, 0xf1ece1);
+    const mid = d * 0.15,
+      fold = -d * 0.15;
+    kit.add("cloth", quilt(w, w + 0.05, d * 0.66), 0, 0.58, mid, 0, 0, 0, c);
+    // The sheet turned down over its top edge.
+    kit.add(
+      "cloth",
+      quilt(w, w + 0.08, 0.22, fold - mid),
+      0,
+      0.592,
+      fold,
+      0,
+      0,
+      0,
+      0xf1ece1,
+    );
     kit.add(
       "cloth",
       new T.SphereGeometry(0.3, 14, 8).scale(1.15, 0.28, 0.65),
@@ -381,20 +400,9 @@ const furniture = {
     [0, 1.13].forEach((y, k) => {
       kit.box("timber", w, 0.14, d, 0, y + 0.32, 0, 0xb98e63);
       kit.box("cloth", w - 0.1, 0.13, d - 0.1, 0, y + 0.44, 0, 0xf1ece1);
-      const g = new T.BoxGeometry(w - 0.02, 0.2, d * 0.64, 12, 2, 10),
-        p = g.attributes.position;
-      for (let i = 0; i < p.count; i++)
-        if (p.getY(i) > 0)
-          p.setY(
-            i,
-            0.15 -
-              0.15 * (p.getX(i) / (w / 2)) ** 6 +
-              Math.sin(p.getZ(i) * 9) * 0.01,
-          );
-      g.computeVertexNormals();
       kit.add(
         "cloth",
-        g,
+        quilt(w, w - 0.02, d * 0.64),
         0,
         y + 0.57,
         d * 0.15,

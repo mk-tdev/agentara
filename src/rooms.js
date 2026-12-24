@@ -309,8 +309,8 @@ rooms.lunch.stairs = [2.3, -4.1];
   for (const x of [-4.3, -2.65, -1]) {
     r.add("bunk", x, -2.72, 1.05, 2.1);
     for (const [s, y] of [
-      [-0.37, 0.6],
-      [0.37, 1.73],
+      [-0.37, 0.56],
+      [0.37, 1.69],
     ])
       r.station(x + s, -1.27, 0, "sleep", "Asleep in a bunk", {
         at: [x, -2.72],
@@ -332,9 +332,9 @@ rooms.lunch.stairs = [2.3, -4.1];
   // Yours: a bed, a stove, a chair by the window and a wall to fill.
   const r = makeRoom("mycabin", 8.4, 7);
   r.add("bed", -3.3, -2.2, 1.15, 2.1);
-  r.station(-2.2, -1.9, -pi / 2, "sleep", "Asleep in your own bed", {
+  r.station(-2.2, -1.9, 0, "sleep", "Asleep in your own bed", {
     at: [-3.3, -2.2],
-    y: 0.6,
+    y: 0.56,
   });
   r.add("stove", 0.2, -3, 1, 0.8);
   r.station(0.2, -2, pi, "look", "Warming up by the stove");
@@ -383,7 +383,7 @@ for (let h = 0; ; h++) {
     r.add("bed", x, -d / 2 + 1.1, 1.05, 2.1);
     r.station(x + 0.35, -d / 2 + 2.55, 0, "sleep", "Sleeping", {
       at: [x, -d / 2 + 1.1],
-      y: 0.6,
+      y: 0.56,
     });
   }
   r.add("kitchen", W - 1.75, -d / 2 + 0.4, 3.4, 0.7);

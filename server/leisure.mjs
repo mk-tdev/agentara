@@ -118,6 +118,8 @@ export function leisure(s, stop, log) {
   s.found ??= {};
   s.lanterns ??= [];
   s.passenger ??= null;
+  // Your bed once had you lying across it.
+  if (me.room === "mycabin" && me.pose === "sleep") me.angle = 0;
   // Nobody is left treading water overnight.
   if (me.room === "swim")
     Object.assign(me, { room: null, pos: spots.beach.slice(0, 2), pose: null });
