@@ -40,6 +40,99 @@ async function api(action, data = {}) {
   if (!r.ok) throw Error(value.error || "Control unavailable");
   return value;
 }
+function SocietyLog({ community: c, pick }) {
+  if (!c) return null;
+  const active = c.trips.filter((p) => p.ended == null).length;
+  return (
+    <section className="society-log">
+      <h2>Shared calendar · {active} open</h2>
+      {c.trips.length === 0 && <p>No group or visitor invitations yet.</p>}
+      {c.trips.map((p) => (
+        <details key={p.id}>
+          <summary>
+            <b>
+              {p.status} · R{p.revision}
+            </b>{" "}
+            Day {day(p.at)} / {time(p.at)} · {p.pair.map(first).join(" + ")}
+            {p.visitor != null ? " + visitor" : ""}
+          </summary>
+          <p>
+            {p.route.map(place).join(" → ")} · home by {time(p.until)}
+          </p>
+          {p.pair.map((i) => (
+            <button key={i} onClick={() => pick(i, true)}>
+              {first(i)} · {p.optional.includes(i) ? "optional" : "required"} ·{" "}
+              {p.answers[i] ?? "pending"}
+            </button>
+          ))}
+          {p.history.map((e, k) => (
+            <p key={k}>
+              <b>
+                {time(e.minute)} · R{e.revision}
+              </b>{" "}
+              {e.by != null && name(e.by) + " · "}
+              {e.text}
+            </p>
+          ))}
+        </details>
+      ))}
+      <details>
+        <summary>Letters, messages and notices · {c.messages.length}</summary>
+        {c.messages.map((x) => (
+          <p key={x.id}>
+            <b>
+              #{x.id} · {x.medium} · {name(x.author)}
+            </b>{" "}
+            {x.to != null ? "→ " + name(x.to) : " · square"}{" "}
+            {x.via != null && " via " + name(x.via)} ·{" "}
+            {x.status ??
+              (x.delivered != null
+                ? "posted"
+                : x.carrier != null
+                  ? "in transit"
+                  : "awaiting courier")}
+            <br />
+            {x.correction != null && "Correction to #" + x.correction + " · "}
+            {x.text}
+            {x.retelling && (
+              <>
+                <br />
+                Passed on as “{x.retelling}”
+              </>
+            )}
+            <br />
+            Read by {Object.keys(x.read).map(name).join(", ") || "nobody yet"}
+          </p>
+        ))}
+      </details>
+      <details>
+        <summary>Hand-offs · {c.favors.length}</summary>
+        {c.favors.map((f) => (
+          <p key={f.id}>
+            {name(f.from)} → {name(f.to)} · {f.item} · {f.status}
+          </p>
+        ))}
+      </details>
+      <details>
+        <summary>
+          Returning ferry parties · {Object.keys(c.visits).length}
+        </summary>
+        {Object.entries(c.visits).map(([id, v]) => (
+          <p key={id}>
+            Party {Number(id) + 1} · {v.visits} visits · {v.history.length}{" "}
+            recent recommendations{" "}
+            {v.choice &&
+              " · chose " +
+                place(v.choice.place) +
+                " from visit " +
+                v.choice.fromVisit}
+          </p>
+        ))}
+      </details>
+      <h2>Pair invitations</h2>
+    </section>
+  );
+}
 function Bond({ data, i, k }) {
   const a = data.people[i],
     b = data.people[k],
@@ -978,6 +1071,7 @@ function App() {
               <h1>{screen}</h1>
               {screen === "Plans" && (
                 <>
+                  <SocietyLog community={data.community} pick={pick} />
                   {!data.plans.length && (
                     <p>
                       No invitations yet. Residents must meet in person first.

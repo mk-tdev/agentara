@@ -1,7 +1,7 @@
 # Agentara Phase 2 — A society in the valley
 
-- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Phase 2B](#phase-2b--living-minds) has passed release checks for all 50 residents. [Start the local society](docs/phase-2/local.md).
-- **Current target** · All 50 residents in 23 households, with a separate five-person test mode. Tourists keep existing routines. Cohorts below are validation milestones.
+- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Phase 2B](#phase-2b--living-minds) has passed release checks for all 50 residents. [Phase 2C](#phase-2c--living-society) adds shared plans, communication, handoffs and ferry-party memory. [Start the local society](docs/phase-2/local.md).
+- **Current target** · All 50 residents in 23 households, with a separate five-person test mode. Ferry parties retain their schedules and can remember local advice. Cohorts below are validation milestones.
 - **Storage** · Docker PostgreSQL 16 locally and on the [GCP host](deploy/gcp/README.md). The original game stays on its own PGlite save. The Cloud Run gateway wakes the host on demand. AWS is an alternative only.
 
 ### Implemented scope and remaining work
@@ -65,11 +65,26 @@ Extends 2.2 and 2.4. The Node.js society runs this for the full roster. See [Liv
 
 Completes 2.3 and 2.5–2.7, then extends 2.9.
 
-- [ ] Deliver letters, pass messages through intermediaries and publish notice-board items. Track author, audience, delivery, reading, hearsay and correction. Show nearby speech and waiting behavior only when observable.
-- [ ] Extend pair agreements to three or more people, optional attendees, reservations, revised terms, conflicts, late replies, withdrawal, cancellation, rescheduling and future visitor commitments. Confirm human participation explicitly. Test simultaneous proposals and restart in transit.
-- [ ] Execute multi-stop trips with physical attendance, shared transport, regrouping, weather alternatives and a safe return. Verify resident access to the cable car and hot spring. Record actual routes and partial outcomes.
-- [ ] Implement single-day favors, item custody, deliveries and hand-offs. Check distance, remaining stock, recipient acknowledgement and retry safety. Let the participants remember help and decide what it means.
-- [ ] After the resident gates, give the six tourist parties continuity, agency and knowledge boundaries across ferry visits. Preserve existing ferry routines when disabled.
+- [x] Deliver letters, pass messages through intermediaries and publish notice-board items. Track author, audience, delivery, reading, hearsay and correction. Show nearby speech and waiting behavior only when observable.
+- [x] Extend pair agreements to three or more people, optional attendees, reservations, revised terms, conflicts, late replies, withdrawal, cancellation, rescheduling and future visitor commitments. Confirm human participation explicitly. Test simultaneous proposals and restart in transit.
+- [x] Execute multi-stop trips with physical attendance, shared transport, regrouping, weather alternatives and a safe return. Verify resident access to the cable car and hot spring. Record actual routes and partial outcomes.
+- [x] Implement single-day favors, item custody, deliveries and hand-offs. Check distance, remaining stock, recipient acknowledgement and retry safety. Let the participants remember help and decide what it means.
+- [x] After the resident gates, give the six tourist parties continuity, agency and knowledge boundaries across ferry visits. Preserve existing ferry routines when disabled.
+
+**Phase 2C release checks.** All 50 residents can use the [Living Society controls](docs/phase-2/local.md#living-society). Mission Control → Plans shows replies and revisions, actual stops, private delivery records, handoffs and ferry visits. [Operational evidence](docs/phase-2/operations.md#phase-2c-release-rehearsal) covers deployment and recovery.
+
+The controlled Kenji and Kofi test revises the time, walks to the trailhead and lookout, reopens the database in transit and checks next-day memories. A separate three-person test requires physical regrouping and all three returns home. Other tests cover safety-screened provider responses using an offline adapter, optional attendees, conflicts, consent, stale replies, weather, cabin seats and hot spring access.
+
+**Independent observation.** A fresh seven-day local run with seed 4096 used no visitor, assigned meetings, injected dialogue or provider calls. All 50 made decisions. The results reflect one seed. A completed pair walk requires its endpoint, and a completed group plan also requires return home.
+
+| Type | Proposed | Refused | Countered | Accepted | Completed |
+|---|---:|---:|---:|---:|---:|
+| Pair | 152 | 32 | 0 | 120 | 42 |
+| Group | 1 | 0 | 0 | 1 | 1 |
+
+Two of three letters reached a door and were read. Two reports reached recipients through intermediaries. Four notices recorded 112 reads by other residents. Nine purchased loaves were offered and received. All six ferry parties had visit records. Counteroffers were verified in a fixture only. One completed group plan is too little evidence to estimate a typical completion rate.
+
+**Current limits.** In-person group proposals support up to four people and eight stops. The visitor confirmation card currently supports an individual meeting in Market Square. The implemented same-day favors are carrying letters, passing word and handing over a paid loaf. Additional errands, further goods, visitor-led itineraries and wider transport choices remain extensions. The original five-person and standalone modes keep their existing routines.
 
 **Exit criteria for 2B and 2C.** Prove the [pilot sequence](#first-end-to-end-demonstration) with controlled fixtures, then observe independent behavior in a separate save. Report proposals, refusals, counteroffers, accepted and completed outings separately, including zero counts. Never force a social outcome to pass a test.
 

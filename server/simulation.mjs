@@ -1153,6 +1153,7 @@ export function simulation(s, store, social) {
     }
   }
   const tourism = travelers(s, {
+    advice: social?.advice,
     destination,
     settle,
     arrived,
@@ -1277,19 +1278,26 @@ export function simulation(s, store, social) {
       )
         p.wait = Math.min(p.wait, 2 + (i % 9));
       if (!speed || engaged(i)) continue;
+      if (social?.ride?.(i)) continue;
       const meeting = !p.trip && social?.commitment(i);
       if (p.trip) {
         if (social?.waitForPartner(i)) continue;
         const info = profiles[i];
-        const round = p.trip.round;
+        const round = p.trip.round,
+          errand = p.trip.errand;
         if (advance(s, p, dt * speed * pacing(p, info))) {
-          if (round) {
+          if (errand) {
+            p.wait = 4;
+            p.last = "";
+            p.status = "Outside";
+          } else if (round) {
             settle(s, i, round);
             p.wait = 26 + draw(s) * 36;
           } else arrived(i);
         }
       } else if (meeting) {
-        if (p.last !== meeting) destination(s, i, meeting);
+        if (p.last !== meeting || (rooms[meeting] && p.room !== meeting))
+          destination(s, i, meeting);
         else p.wait = Math.max(0, p.wait - dt * speed);
       } else if ((p.wait -= dt * speed) <= 0 || leaving(i)) {
         const info = profiles[i],

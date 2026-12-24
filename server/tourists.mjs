@@ -92,7 +92,18 @@ function arrive(p, until) {
 }
 export function travelers(
   s,
-  { destination, settle, arrived, log, busy, announce, asleep, pace, pay },
+  {
+    destination,
+    settle,
+    arrived,
+    log,
+    busy,
+    announce,
+    asleep,
+    pace,
+    pay,
+    advice,
+  },
 ) {
   let leg = ferryAt(s.time).leg;
 
@@ -236,6 +247,8 @@ export function travelers(
         !(minute < 780 && k === "cinema") &&
         fits(p, info, k),
     );
+    const tip = advice?.(s.people.indexOf(p), list);
+    if (tip && list.includes(tip)) return tip;
     const unseen = list.filter((k) => !p.seen.includes(k));
     if (unseen.length) list = unseen;
     return (

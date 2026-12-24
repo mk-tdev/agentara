@@ -45,7 +45,7 @@ export function vacant(s, p, key, point) {
   }
   return true;
 }
-function opening(s, p, key, pos, radius = 2) {
+export function opening(s, p, key, pos, radius = 2) {
   if (vacant(s, p, key, pos)) return pos.slice(0, 2);
   for (let r = 0.4; r <= radius; r += 0.28)
     for (let i = 0; i < 20; i++) {

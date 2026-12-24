@@ -355,6 +355,16 @@ export function leisure(s, stop, log, shared = true) {
     cable() {
       const c = cabinHere(s, me);
       if (!c || c.cabin == null || me.at) return;
+      const residentSeats = s.people
+        .filter((p) => p.room === "cable" && p.gear?.cabin === c.cabin)
+        .map((p) => p.gear.bench);
+      if (
+        residentSeats.length +
+          others().filter((v) => v.me.room === "cable" && v.s.cabin === c.cabin)
+            .length >=
+        4
+      )
+        return "This cabin is full. Please wait for the next one.";
       const { x, z } = cabinAt(s.lift, c.cabin);
       step("cable", [x, z]);
       me.pose = "sit";
@@ -363,7 +373,10 @@ export function leisure(s, stop, log, shared = true) {
       const taken = others()
         .filter((v) => v.me.room === "cable" && v.s.cabin === c.cabin)
         .map((v) => v.s.bench || 0);
-      s.bench = [0, 1, 2, 3].find((n) => !taken.includes(n)) ?? 0;
+      s.bench =
+        [0, 1, 2, 3].find(
+          (n) => !taken.includes(n) && !residentSeats.includes(n),
+        ) ?? 0;
     },
     // Out of the backpack: a light, an umbrella and something for your head.
     torch() {

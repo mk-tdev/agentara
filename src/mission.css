@@ -889,3 +889,8 @@ main.today {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.society-log details {border-bottom:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.society-log summary {cursor:pointer;font:12px/1.6 var(--mono)}
+.society-log b {text-transform:uppercase;color:var(--red);font:700 11px/1.6 var(--mono)}
+.society-log button {margin:4px;font:11px var(--mono);padding:6px;border:1px solid var(--line)}
+.society-log p {font-size:14px}

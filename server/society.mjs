@@ -1,3 +1,5 @@
+import { community } from "./community.mjs";
+import { seatNear } from "../src/seats.js";
 import { archivedSpeech } from "./recall.mjs";
 import { draw } from "./entropy.mjs";
 import { routine, visitMinutes, affordable } from "./routine.mjs";
@@ -156,6 +158,14 @@ export async function society(
   }
   function build(i, task, turn, other, archive) {
     const life = state(i);
+    const trip = commons?.calendar.active(i);
+    if (trip && task === "leisure")
+      life.calendar = {
+        route: trip.route,
+        at: trip.at,
+        status: trip.status,
+        revision: trip.revision,
+      };
     // The town's primary visitor counter does not belong to a guest.
     if (task === "visitor")
       life.visitorEncounters = turn.visitor?.timesMet ?? 0;
@@ -268,6 +278,7 @@ export async function society(
   if (m.started) profiles.forEach((_, i) => (heads[i] = s.people[i].log[0]));
   // A crash after the cashier committed can leave the diary and daily
   // purchase limit behind. Never run the transaction again or move the actor.
+  let commons;
   const appliedOrders = [];
   function purchased({ id, actor, place, minute }) {
     const purchases = (s.people[actor].purchases ??= {});
@@ -277,14 +288,17 @@ export async function society(
     );
     log(s, actor, purchaseText(place), { minute });
     milestone(actor, m.people[actor], place, minute, "purchase", record);
+    commons?.receipt({ actor, id, place, minute });
     appliedOrders.push(id);
   }
-  for (const receipt of (await store.pendingOrders?.()) ?? [])
-    purchased(receipt);
+
   activity();
   m.started = true;
   function current(i) {
-    return m.plans.find((p) => p.pair.includes(i) && active(p));
+    return (
+      m.plans.find((p) => p.pair.includes(i) && active(p)) ??
+      commons?.calendar.active(i)
+    );
   }
   function slot(i, t) {
     const a = profiles[i],
@@ -603,6 +617,26 @@ export async function society(
     const { provider } = routeFor(routes.settings, i);
     return model.money.blocked || provider === "local" || !vault.get(provider);
   };
+  if (!small)
+    commons = community({
+      s,
+      m,
+      now,
+      enabled,
+      record,
+      local,
+      allowed,
+      occupied,
+      canHear,
+      visiting,
+      vet,
+      available,
+      paired: (i) =>
+        m.plans.find((p) => p.pair.includes(i) && active(p)) || gathering(i),
+      travelers: env.PHASE2_TOURISTS !== "0",
+    });
+  for (const receipt of (await store.pendingOrders?.()) ?? [])
+    purchased(receipt);
   const dialogue = conversations({
     m,
     s,
@@ -667,6 +701,16 @@ export async function society(
       person = s.people[i],
       choice = mind.leisure;
     (mind.visits ??= {})[key] = now();
+    if (commons && key === "spring") {
+      const seat = seatNear(s, person);
+      if (seat?.place === "spring")
+        Object.assign(person, {
+          at: [...seat.at, seat.y],
+          angle: seat.angle,
+          pose: seat.pose,
+          status: "Resting in the hot spring",
+        });
+    }
     milestone(i, mind, key, now(), "arrival", record);
     if (!choice || choice.place !== key) return;
     // Old saves used an absolute end time. Adopt their remaining time once.
@@ -799,6 +843,9 @@ export async function society(
     "eagle",
     "hut",
     "summit",
+    "spring",
+    "cablecar",
+    "cabletop",
     "campfire",
   ];
   const forChildren = new Set([
@@ -821,11 +868,12 @@ export async function society(
           !queue.busy(i) &&
           !local(i) &&
           available(i, t) &&
-          !(mind.nextChoice > t) &&
-          !(mind.leisure?.end > t) &&
-          (mind.choiceAt == null ||
-            s.people[i].wait <= 15 ||
-            mind.choiceAt + 210 <= t)
+          ((commons?.pending(i) && !(mind.choiceAt > t - 6)) ||
+            (!(mind.nextChoice > t) &&
+              !(mind.leisure?.end > t) &&
+              (mind.choiceAt == null ||
+                s.people[i].wait <= 15 ||
+                mind.choiceAt + 210 <= t)))
         );
       }),
     );
@@ -857,10 +905,15 @@ export async function society(
     ask(
       i,
       "leisure",
-      { choices, routine: suggestion, ...ambitions(i, mind) },
+      {
+        choices,
+        routine: suggestion,
+        ...ambitions(i, mind),
+        community: commons?.view(i),
+      },
       id,
     )
-      .then((answer) => {
+      .then(async (answer) => {
         if (
           closing ||
           !available(i, now()) ||
@@ -868,7 +921,17 @@ export async function society(
           now() - t > 15
         )
           return queue.stale(i);
-        const { key, requested, project } = readChoice(answer.text);
+        const { key, requested, project, social } = readChoice(answer.text);
+        if (social && commons && key) {
+          const valid = () =>
+            !closing &&
+            !skipping &&
+            now() - t <= 15 &&
+            person.last === lastPlace &&
+            available(i, now());
+          await commons.decide(i, social, valid);
+          if (!valid()) return;
+        }
         const source = {
           via: answer.via,
           call: answer.call,
@@ -978,6 +1041,7 @@ export async function society(
     if (s.randomState) s.randomState.lastSocial = t;
     activity();
     for (const p of m.plans) if (active(p)) update(p);
+    commons?.step();
     for (const i of ids) {
       attendDuties(i, t);
       const mind = m.people[i];
@@ -1054,7 +1118,10 @@ export async function society(
         .sort((a, b) => b[1] - a[1])[0][0];
       if (!local(i)) {
         if (!dialogue.open(i, best, "opening")) continue;
-      } else localInvite(i, best);
+      } else {
+        commons?.initiative(i, best);
+        if (!commons?.localGroup(i, best, candidates)) localInvite(i, best);
+      }
       m.lastOpening = t;
       return;
     }
@@ -1062,6 +1129,9 @@ export async function society(
   }
   function commitment(i) {
     if (!enabled.has(i)) return;
+    const target = commons?.calendar.target(i);
+    if (target) return target;
+    if (commons?.pending(i) && available(i, now())) return s.people[i].last;
     if (dialogue.active(i)?.count) return s.people[i].last;
     const p = current(i);
     if (p?.status === "invited") return s.people[i].last;
@@ -1097,6 +1167,7 @@ export async function society(
       speed: s.speed,
       ids,
       plans: m.plans,
+      community: commons?.state,
       dialogues: m.dialogues.map(({ id, pair, count, start }) => ({
         id,
         pair,
@@ -1196,9 +1267,17 @@ export async function society(
     },
     changeCredential: (...args) => vault.change(...args),
     step,
+    visible: commons?.visible,
+    appointment: (v, data) =>
+      commons ? commons.appointment(v, data) : "Meetings unavailable.",
+    ride: commons?.calendar.ride,
+    advice: commons?.advice,
     crossesPlan(to) {
-      return m.plans.some(
-        (p) => active(p) && p.status !== "invited" && p.at <= to,
+      return (
+        commons?.state.trips.some(
+          (p) => commons.calendar.open(p) && p.at <= to,
+        ) ||
+        m.plans.some((p) => active(p) && p.status !== "invited" && p.at <= to)
       );
     },
     async advance(to, run) {
@@ -1213,6 +1292,7 @@ export async function society(
             person.leisure = null;
         }
         await run();
+        commons?.calendar.jump();
         for (const p of m.plans.filter(active)) {
           if (p.status === "walking" ? p.until < to : p.at < to)
             mark(
@@ -1280,6 +1360,7 @@ export async function society(
     applyRoutes,
     enabled,
     waitForPartner(i) {
+      if (commons?.calendar.active(i)) return commons.calendar.wait(i);
       const p = current(i);
       if (p?.status !== "walking") return false;
       const self = s.people[i],
@@ -1310,6 +1391,8 @@ export async function society(
       invitations.delete(whose(v));
       const guest = whose(v),
         who = v.guest?.name || v.called;
+      if (commons && everydayIntent(message) === "walk" && walkAvailable(i, v))
+        commons.invite(i, v, commons.later(i, v));
       record(i, "visitor", reply, {
         question: message,
         ...(guest ? { guest } : {}),
@@ -1343,6 +1426,7 @@ export async function society(
       const walk = {
         available: everydayIntent(message) === "walk" && walkAvailable(i, v),
       };
+      if (walk.available) walk.later = commons?.later(i, v);
       const turn = {
         message,
         recent: history
@@ -1385,9 +1469,16 @@ export async function society(
       const recall = past && /walk|meet|met |yesterday|outing/i.test(message);
       const raw = answer.text ?? (recall ? past.text : await offline());
       const accepts = raw?.startsWith("[WALK] ");
-      const reply = accepts ? raw.slice(7).trim() : raw;
+      const future = raw?.startsWith("[LATER] ");
+      const reply = future
+        ? raw.slice(8).trim()
+        : accepts
+          ? raw.slice(7).trim()
+          : raw;
       if (!reply) return null;
       if (!offline) await screen(model, i, { ...turn, reply }, "reply");
+      if (!offline && future && walk.later && walkAvailable(i, v))
+        commons.invite(i, v, walk.later);
       if (!offline && accepts && walk.available && walkAvailable(i, v))
         invitations.set(guest, {
           actor: i,

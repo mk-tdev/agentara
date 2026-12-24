@@ -39,4 +39,6 @@ With the app running paused, run `sudo docker exec -i agentara node --env-file=/
 
 For Phase 2B, add `-e VERIFY_LIVING_MINDS=1` to docker exec on the new build to check all 50 resident records. By default the check requires no connected visitors. Use `-e VERIFY_RECONNECT=1` only for an approved graceful restart with main pages connected. Active interactions end at restart. Always require a paused clock, no temporary worlds and no pending calls. Save, back up PostgreSQL and verify the archive before replacing the container.
 
+For Phase 2C, keep VERIFY_LIVING_MINDS=1 on both images and add VERIFY_SOCIETY=1 on the candidate only. It checks the owner-only shared calendar, correspondence, custody and ferry records. Use the saved clock and history comparison on the same database before and after. Build from the checked out source and existing verified asset manifest. Keep the previous image and private backup through the rollback window.
+
 An isolated paid trial uses its own ledger. Set PHASE2_TRIAL_DAY (UTC YYYY-MM-DD) and PHASE2_TRIAL_USD (the combined estimated cost for that date) on the main app container to reserve that amount against the same daily ceiling. The adjustment expires at UTC midnight and never affects guest worlds. Keep the trial transcripts out of the permanent save.

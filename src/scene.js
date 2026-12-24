@@ -1630,7 +1630,7 @@ export async function start(world, progress) {
       m.speed = damp(m.speed, p.moving || v > 0.35 ? v : 0, 9, dt);
       if (i >= folk.length) kits[i] = lend(i, p, m, dt, t);
       const visitor = i === visitorId,
-        carrier = visitor ? s : (other && p.gear) || {},
+        carrier = visitor ? s : p.gear || {},
         steed = visitor ? horse : herd[i],
         wheels_ = visitor ? rides : kits[i]?.cycle,
         cycles = carrier.biking && !p.room && !!wheels_,

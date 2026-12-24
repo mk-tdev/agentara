@@ -39,16 +39,19 @@ const hits = (a, b) => [...a].filter((w) => b.has(w)).length;
 export function indexExperience(j, item, d) {
   const index = (j.evidence ??= []);
   const { channel, kind, at, note } = item;
-  const speech = kind === "message" || kind === "visitor";
+  const speech =
+    kind === "correspondence" || kind === "message" || kind === "visitor";
   const claim = kind === "visitor" ? d.question : d.text;
   const source =
-    kind === "visitor"
-      ? channel
-      : kind === "message"
-        ? (profiles[d.speaker]?.name ?? "speaker")
-        : ["relationship", "reflection", "decision"].includes(kind)
-          ? "self"
-          : "valley";
+    kind === "correspondence"
+      ? (profiles[d.author]?.name ?? "correspondent")
+      : kind === "visitor"
+        ? channel
+        : kind === "message"
+          ? (profiles[d.speaker]?.name ?? "speaker")
+          : ["relationship", "reflection", "decision"].includes(kind)
+            ? "self"
+            : "valley";
   const correction =
     speech &&
     /\b(?:actually|correction|i meant|i was wrong|i meant to say|no longer)\b/i.test(
@@ -71,7 +74,22 @@ export function indexExperience(j, item, d) {
         : "observed",
     note: note.slice(0, 320).toWellFormed(),
   };
-  if (correction) {
+  if (kind === "correspondence") {
+    e.message = d.message;
+    if (d.correction != null) {
+      e.correction = true;
+      const prior = index.find(
+        (x) =>
+          x.message === d.correction &&
+          x.source === source &&
+          x.channel === channel,
+      );
+      if (prior) {
+        e.possibleRevisionOf = prior.id;
+        prior.correctedBy = e.id;
+      }
+    }
+  } else if (correction) {
     const topic = words(claim);
     // A correction can challenge only its own speaker's account. A tie
     // leaves the claim open rather than silently choosing the newest one.

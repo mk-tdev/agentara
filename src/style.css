@@ -1415,3 +1415,14 @@ body:has(.reader, .finder.stars) .toast {
   color: var(--paper);
   z-index: 6;
 }
+.nearby-life {
+ position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+ width: max-content; max-width: min(92vw,420px); max-height: 32vh; overflow: auto;
+ padding: 10px 14px; background: var(--paper); border-radius: 6px; box-shadow: var(--shadow);
+}
+.nearby-life small,.nearby-life summary {display:block; font-weight:700}
+.nearby-life summary {cursor:pointer}
+.nearby-life p {overflow-wrap:anywhere}
+.appointment {display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;background:var(--wash)}
+.appointment strong,.appointment span {width:100%}
+.appointment button {font-size:13px;padding:6px 9px}

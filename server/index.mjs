@@ -104,6 +104,7 @@ const digest = (s) => createHash("sha256").update(s).digest();
 const env = guestWorld
   ? {
       guestWorld,
+      PHASE2_TOURISTS: process.env.PHASE2_TOURISTS,
       PHASE2_DAILY_USD: "5",
       PHASE2_VAULT_KEY: process.env.PHASE2_VAULT_KEY,
     }
@@ -147,7 +148,8 @@ if (phase2)
 let sim = simulation(s, store, social);
 sim.command({ action: "leave" });
 const capacity = Math.min(200, Number(process.env.MAX_VISITORS) || 24),
-  gather = () => visits({ s, sim, store, open: shared, capacity });
+  gather = () =>
+    visits({ s, sim, store, open: shared, visible: social?.visible, capacity });
 const worlds =
   phase2 && !guestWorld
     ? directory({ database, secure, visitors: capacity, published: !!site })
@@ -534,6 +536,14 @@ const server = http.createServer(async (req, res) => {
           ["invite", "talk", "leave", "close", "restart"].includes(action)
         )
           social.clearOffer(v);
+        if (action === "appointment" && social) {
+          const error = social.appointment(v, data);
+          if (error) return send({ error }, 400);
+          touch();
+          await save();
+          broadcast();
+          return send({});
+        }
         const refused = g.player.command(data);
         if (
           !refused &&

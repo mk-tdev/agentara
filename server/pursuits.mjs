@@ -21,6 +21,7 @@ export function readChoice(text) {
     key: v.place.toLowerCase(),
     requested: Math.max(20, Math.min(180, v.minutes)),
     project: v.project,
+    social: v.social,
   };
 }
 

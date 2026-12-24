@@ -41,6 +41,12 @@ assert.equal((await request({ action: "overview" })).status, 401);
 const login = await request({ action: "login", token });
 assert.equal(login.status, 200);
 const { data, status } = await request({ action: "overview" }, login.cookie);
+if (process.env.VERIFY_SOCIETY === "1") {
+  assert.ok(data.community);
+  for (const field of ["messages", "trips", "favors", "items"])
+    assert.ok(Array.isArray(data.community[field]));
+  assert.ok(data.community.visits);
+}
 if (process.env.VERIFY_LIVING_MINDS === "1") {
   assert.ok(data.attention);
   for (const actor of data.ids) {

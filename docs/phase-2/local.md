@@ -84,6 +84,20 @@ Only an explicit local simulation advance can run the accelerated overnight path
 
 For isolated observations, run `node tools/living-trial.mjs --weeks` for two 14-day local runs or `node tools/living-trial.mjs --offline` for a mixed provider test. Each creates fresh in-memory worlds. Neither uses a key. The optional `--openai` mode spends real money using OPENAI_API_KEY. It stops paid calls at 480 requests or a $0.50 allowance and finishes the day locally. Check remaining owner budget before running it. Its database is separate from the main ledger.
 
+### Living Society
+
+Use **Mission Control → Plans** to inspect the shared calendar, expand a trip to see revisions, individual replies, actual stops and the return outcome. Letters, relayed messages, public notices, bakery handoffs and returning ferry parties have separate sections. The owner sees the records. A visitor sees the square board only on site, a nearby talking or waiting indicator without a transcript, and their own invitation.
+
+Ask a free adult resident in person about a walk. If they offer a future meeting, confirm it in the conversation before the deadline. A later time appears only if offered and feasible. Selecting it requires another confirmation. Return to Market Square in person and arrive within 15 valley minutes. You can withdraw. A chat message or a disconnected browser cannot count as attendance. The visit never moves your avatar automatically.
+
+In **Agent Control → Prompts → Free time**, the resident can choose an optional social action alongside the existing place and project decision. Written language and retellings from a model pass the reply safety check. A local decision can share an observed place and visit time. An unread letter stays out of the recipient's prompt. The carrier sees only the address of a sealed letter. Spoken reports are attributed to their source. A resident can hand over a purchased walnut loaf once, on that same day, if the person receiving it agrees in range. No extra currency or stock is minted.
+
+Group proposals currently require an in-person organizer and up to three other residents. A route has one to eight stops within the same daylight window. Invitations can be made up to a week ahead. Accepted plans hold the calendar until participants are released. Actual cabin seats are assigned together at boarding. Walking, weather, missed meetings and partial returns all count toward the observed outcome. Unavailable seats and missed meetings can prevent completion.
+
+All six ferry parties use local choices and remember recommendations across visits. Set PHASE2_TOURISTS=0 to use the original ferry behavior. The standalone game and five-person test mode retain their original routines. Private community data stays in the existing PostgreSQL pilot_state checkpoint and individual events in pilot_events. No extra migrations, service or keys are needed. Both reset scopes clear these records.
+
+For an independent local week run `node tools/society-trial.mjs 4096 7`. This uses a fresh in-memory world, no provider access, no guest commands and no arranged encounters. Counts refer to proposals, including those still open at the end. Group completions include verified returns home. The pair totals use the existing pair walk endpoint.
+
 ### Master reset
 
 Use **Master reset** in Agent Control, choose a scope, then type **RESET VALLEY** and confirm. Back up first if you want to recover the world. Both options restart at Day 1, 9:42 AM with the original households, starting balances and inventory. They erase the current Phase 2 lives, history, plans, relationships learned during play, economy, visitor progress and model request contents. The server rejects a stale confirmation or an active conversation. It resets only the application tables in one transaction.

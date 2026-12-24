@@ -55,13 +55,17 @@ function publicFigure(p, moving, news) {
     last: !p.moving && checkpoints.includes(p.last) ? p.last : undefined,
     craft: p.craft,
     status: p.status,
+    gear:
+      p.room === "cable" && p.gear
+        ? { cabin: p.gear.cabin, bench: p.gear.bench }
+        : undefined,
     lodge: p.lodge,
     until: p.until,
     log: news,
   };
 }
 
-export function visits({ s, sim, store, open, capacity = 24 }) {
+export function visits({ s, sim, store, open, visible, capacity = 24 }) {
   const here = new Map(),
     arriving = new Map(),
     pages = new Set();
@@ -299,6 +303,7 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
       );
       const mine = JSON.stringify({
         ...personal(v),
+        neighborhood: visible?.(v),
         inside: !!v.inside,
         chat: v.chat ?? null,
         events: newsFor(s, v, open),

@@ -264,6 +264,72 @@ function Week({ s, visit }) {
   );
 }
 
+function Appointment({ p, chat }) {
+  if (!p) return null;
+  const respond = (reply) =>
+    action("appointment", { id: p.id, revision: p.revision, reply });
+  const open = p.status === "inviting";
+  return (
+    <section className="appointment">
+      <strong>
+        {open ? "Invitation" : "Meeting"} · {first(p.i)}
+      </strong>
+      <span>
+        Day {Math.floor(p.at / 1440) + 1} · {clock(p.at)} · {place(p.where)}
+      </span>
+      {open && chat !== p.i ? (
+        <small>Return to the conversation to confirm.</small>
+      ) : open ? (
+        <>
+          <button className="way" onClick={() => respond("accept")}>
+            Confirm meeting
+          </button>
+          {p.alternative != null && (
+            <button onClick={() => respond("later")}>
+              Later · {clock(p.alternative)}
+            </button>
+          )}
+        </>
+      ) : (
+        <small>Arrive in person within 15 valley minutes.</small>
+      )}
+      <button className="link" onClick={() => respond("withdraw")}>
+        {open ? "Decline" : "Withdraw"}
+      </button>
+    </section>
+  );
+}
+function Neighborhood({ info }) {
+  if (!info) return null;
+  const { appointment, waiting, speaking, notices } = info;
+  if (!appointment && !waiting.length && !speaking.length && !notices.length)
+    return null;
+  return (
+    <aside className="nearby-life">
+      {appointment && <Appointment p={appointment} />}
+      {!!notices.length && (
+        <details>
+          <summary>Square notice board · {notices.length}</summary>
+          {notices.map((x) => (
+            <p key={x.id}>
+              <b>
+                {first(x.author)} · #{x.id}
+              </b>{" "}
+              {x.correction != null && "Correction to #" + x.correction + " · "}
+              {x.text}
+            </p>
+          ))}
+        </details>
+      )}
+      {!!speaking.length && (
+        <small>{speaking[0].map(first).join(" and ")} are talking nearby</small>
+      )}
+      {!!waiting.length && (
+        <small>Waiting nearby · {waiting.map(first).join(", ")}</small>
+      )}
+    </aside>
+  );
+}
 function Chat({ i, close, ai, settings, adrift }) {
   const [messages, setMessages] = useState([]),
     [input, edit] = useState(""),
@@ -438,6 +504,9 @@ function Chat({ i, close, ai, settings, adrift }) {
           <Send size={18} />
         </button>
       </form>
+      {world.state.neighborhood?.appointment?.i === i && (
+        <Appointment p={world.state.neighborhood.appointment} chat={i} />
+      )}
       <footer>
         {world.state.phase2 && messages.length > 0 && (
           <button
@@ -2556,6 +2625,9 @@ function App() {
           world={world}
           done={() => action("shut")}
         />
+      )}
+      {inside && chat == null && !world.quiet && !race?.me && (
+        <Neighborhood info={s.neighborhood} />
       )}
       {race?.me && inside && (
         <div className="banner" role="status">
