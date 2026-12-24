@@ -1,0 +1,1062 @@
+import { routine, visitMinutes } from "./routine.mjs";
+import { conversations } from "./encounters.mjs";
+import {
+  assemble,
+  budget,
+  contextFor,
+  hydrate,
+  promptBook,
+  promptParts,
+  recentLimit,
+  remember,
+  recallVisitor,
+} from "./mind.mjs";
+import {
+  profiles,
+  spots,
+  first,
+  clock,
+  distance,
+  visitorId,
+} from "../src/map.js";
+import { location, nearPerson } from "../src/rooms.js";
+import { rooms, adrift } from "../src/rooms.js";
+import { feasible, minutes } from "../src/hikes.js";
+import { wetOut, weekday, dayName } from "../src/almanac.js";
+import { asleep, dayOff } from "./simulation.mjs";
+import { pilot, routeFor } from "../src/pilot.js";
+import { initialize, checkpoint, policy } from "./control.mjs";
+import { gateway } from "./models.mjs";
+import {
+  everydayIntent,
+  screen,
+  policyText,
+  permittedText,
+} from "./boundaries.mjs";
+import { credentials } from "./credentials.mjs";
+
+const names = profiles.map((p) => p.name);
+export function discussionFacts(i, t) {
+  const p = profiles[i];
+  function schedule(when) {
+    const closed = p.work === "school" && [0, 6].includes(weekday(when));
+    return {
+      day: dayName(when),
+      duty: closed
+        ? "school closed"
+        : !p.work || dayOff(p, i, when)
+          ? "day off"
+          : spots[p.work][2] +
+            " " +
+            clock(p.shift) +
+            " to " +
+            clock(p.shift + p.hours),
+    };
+  }
+  return {
+    today: schedule(t),
+    tomorrow: schedule(t + 1440),
+    verifiedPlaces: [
+      "plaza",
+      "pitch",
+      "park",
+      "trailhead",
+      "lookout",
+      "coffee",
+      "gym",
+    ].map((k) => spots[k][2]),
+    speakers: pilot.map((k) => ({ name: first(k), role: profiles[k].job })),
+  };
+}
+const venues = [
+  "park",
+  "pitch",
+  "plaza",
+  "garden",
+  "dock",
+  "orchard",
+  "pier",
+  "trailhead",
+];
+const active = (p) =>
+  ["invited", "confirmed", "travelling", "walking"].includes(p.status);
+const freeAfter = (i, t) =>
+  profiles[i].work &&
+  !dayOff(profiles[i], i, t) &&
+  !(profiles[i].work === "school" && [0, 6].includes(weekday(t)))
+    ? profiles[i].shift + profiles[i].hours + 10
+    : 480;
+const related = (i, j) =>
+  profiles[i].family.includes(j) || profiles[i].ties.some((t) => t.i === j);
+function allowed(i, j) {
+  const a = profiles[i],
+    b = profiles[j];
+  if (a.child || b.child) return a.home === b.home && a.minor !== b.minor;
+  return a.minor === b.minor || related(i, j);
+}
+const link = (m, i, j) => m.people[i].links[j] ?? 0;
+const shared = (i, j) =>
+  profiles[i].likes.filter((k) => profiles[j].likes.includes(k));
+const venue = (i, j, day) => {
+  if (profiles[i].child || profiles[j].child) return "park";
+  const likes = [
+    ...shared(i, j),
+    ...profiles[i].likes,
+    ...profiles[j].likes,
+  ].filter((k) => venues.includes(k));
+  return (
+    likes[day % likes.length] ?? ["park", "plaza", "garden"][(day + i + j) % 3]
+  );
+};
+const roster = () => ({
+  names,
+  people: profiles.map(() => ({ links: {}, memory: [], next: 0 })),
+  plans: [],
+  next: 0,
+  sequence: 0,
+  feed: [],
+});
+
+// The social layer never adds private messages or provider settings to the
+// valley object. Only an agreed destination can influence navigation.
+export async function society(
+  s,
+  db,
+  store,
+  small = false,
+  env = process.env,
+  post = fetch,
+) {
+  const m = (await initialize(db)) ?? roster();
+  if (JSON.stringify(m.names) !== JSON.stringify(names))
+    throw Error(
+      "Roster changed. Migrate identities before opening this world.",
+    );
+  await hydrate(db, m);
+  const book = await promptBook(db);
+  const generation = crypto.randomUUID();
+  function state(i) {
+    return contextFor(i, s, m, discussionFacts(i, s.time));
+  }
+  function build(i, task, turn, other) {
+    return assemble(book, i, task, state(i), m.people[i].journal, turn, other);
+  }
+  function ask(i, task, turn, topic, other) {
+    const req = build(i, task, turn, other);
+    if (req.bytes > budget)
+      return Promise.resolve({ via: "local", reason: "Context above limit" });
+    return model.ask(i, req.instructions, req.input, topic);
+  }
+  const ids = small
+    ? pilot
+    : [
+        ...pilot,
+        ...profiles.map((_, i) => i).filter((i) => !pilot.includes(i)),
+      ];
+  const enabled = new Set(ids);
+  const routes = await policy(db),
+    vault = await credentials(db, env),
+    model = gateway(db, routes.settings, env, post, vault);
+  await model.loadUsage();
+  const jobs = new Set(),
+    events = [],
+    heads = [];
+  const now = () => Math.floor(s.time);
+  let last = -1,
+    closing = false;
+  function record(actor, kind, text, detail = {}, minute = now()) {
+    const item = { actor, minute, detail: { kind, text, ...detail } };
+    remember(m.people[actor].journal, minute, item.detail);
+    events.push(item);
+    m.feed.unshift(item);
+    m.feed.length = Math.min(60, m.feed.length);
+  }
+  function both(p, kind, text, detail = {}) {
+    for (const actor of p.pair) {
+      const other = p.pair.find((j) => j !== actor);
+      const event = {
+        plan: p.id,
+        conversation: p.conversation,
+        other,
+        ...detail,
+      };
+      record(actor, kind, text, event);
+      if (kind === "outcome" || kind === "message") {
+        const person = m.people[actor];
+        person.memory.unshift({ minute: now(), text, kind, ...event });
+        person.memory.length = Math.min(12, person.memory.length);
+      }
+    }
+  }
+  function activity() {
+    profiles.forEach((_, i) => {
+      const log = s.people[i].log;
+      if (log[0] === heads[i]) return;
+      const start = log.indexOf(heads[i]);
+      for (const e of log.slice(0, start < 0 ? log.length : start).reverse()) {
+        record(i, "activity", e.text, {}, e.t);
+      }
+      heads[i] = log[0];
+    });
+  }
+  // On restart the existing logs have already been indexed with the checkpoint.
+  if (m.started) profiles.forEach((_, i) => (heads[i] = s.people[i].log[0]));
+  activity();
+  m.started = true;
+  function current(i) {
+    return m.plans.find((p) => p.pair.includes(i) && active(p));
+  }
+  function slot(i, t) {
+    const a = profiles[i],
+      midnight = t - (t % 1440),
+      earliest = t + 100;
+    // Late shifts leave room for a walk and a return before work.
+    if (a.work && earliest + 100 < midnight + a.shift) return earliest;
+    return Math.max(earliest, midnight + freeAfter(i, t) + 75);
+  }
+  function mark(p, status, reason) {
+    p.status = status;
+    p.ended = now();
+    if (status === "met") {
+      for (const i of p.pair) {
+        const j = p.pair.find((v) => v !== i);
+        m.people[i].links[j] = Math.min(
+          100,
+          link(m, i, j) + (i === p.pair[0] ? 2 : 1),
+        );
+        s.people[i].links[j]++;
+      }
+    }
+    both(p, "outcome", reason);
+  }
+  // Only the offline simulator uses a calculated invitation. Live residents choose their own terms.
+  function localInvite(i, j) {
+    const a = now(),
+      day = Math.floor(a / 1440),
+      where = venue(i, j, day);
+    const at = Math.ceil(Math.max(slot(i, a), slot(j, a)) / 10) * 10;
+    if (at - day * 1440 > 1190) return;
+    const p = {
+      id: ++m.sequence,
+      pair: [i, j],
+      where,
+      at,
+      status: "invited",
+      sent: a,
+    };
+    m.plans.unshift(p);
+    for (const k of p.pair) m.people[k].next = a + 230;
+    record(
+      i,
+      "decision",
+      related(i, j)
+        ? "Reached out to a familiar face"
+        : shared(i, j).length
+          ? "Found a common interest"
+          : "Wanted to meet someone new",
+      { plan: p.id, other: j },
+    );
+    both(
+      p,
+      "plan",
+      names[i] +
+        " proposed a walk at " +
+        spots[where][2] +
+        " at " +
+        clock(at) +
+        ".",
+    );
+  }
+  function localResponse(p) {
+    if (p.chatOnly || p.spoken || !p.pair.every(local))
+      return mark(p, "expired", "The previous invitation is no longer active.");
+    const [, j] = p.pair;
+    const available = slot(j, p.at - 100);
+    const proposed = Math.max(available, p.at);
+    if (proposed % 1440 > 1160 || p.at - now() < 60)
+      return mark(
+        p,
+        "declined",
+        "The invitation conflicted with the day's schedule.",
+      );
+    if (proposed !== p.at) {
+      p.at = proposed;
+      both(
+        p,
+        "plan",
+        names[j] + " requested a later time at " + clock(p.at) + ".",
+      );
+    }
+    p.status = "confirmed";
+    both(
+      p,
+      "plan",
+      "Agreed to meet at " + spots[p.where][2] + " at " + clock(p.at) + ".",
+    );
+  }
+  function update(p) {
+    const t = now(),
+      [a, b] = p.pair;
+    if (!p.pair.every((i) => enabled.has(i)))
+      return mark(p, "cancelled", "This pair is outside the active cohort.");
+    if (p.status === "walking") {
+      if (t > p.until || wetOut(t, s.sky) || p.pair.some(occupied)) {
+        mark(p, "interrupted", "The shared walk ended before both arrived.");
+      } else if (
+        p.pair.every(
+          (i) =>
+            !s.people[i].trip &&
+            !s.people[i].room &&
+            s.people[i].last === p.finish,
+        ) &&
+        nearPerson(s.people[a], s.people[b], 5)
+      ) {
+        mark(
+          p,
+          "completed",
+          first(a) +
+            " and " +
+            first(b) +
+            " finished their walk at " +
+            spots[p.finish][2] +
+            ".",
+        );
+      }
+      return;
+    }
+    if (t > p.at + 24)
+      return mark(
+        p,
+        "missed",
+        "Meeting window passed without a verified encounter.",
+      );
+    if (p.status === "invited") {
+      if (p.pendingTurn && !jobs.has(p.id))
+        return mark(p, "ended", "Conversation interrupted by restart.");
+      if (t - p.sent > 20 || !canHear(a, b))
+        return mark(p, "expired", "Conversation ended before agreement.");
+      if (t >= p.at - 55)
+        return mark(p, "expired", "No response before departure.");
+      if (t >= p.sent + 2 && !jobs.has(p.id)) {
+        localResponse(p);
+      }
+      return;
+    }
+    if (t < p.at - 70) return;
+    if (wetOut(t, s.sky))
+      return mark(
+        p,
+        "cancelled",
+        "Called off the outdoor plan because of the weather.",
+      );
+    p.status = "travelling";
+    const arrived = p.pair.every((i) => {
+      const person = s.people[i];
+      return (
+        !occupied(i) && !person.trip && !person.room && person.last === p.where
+      );
+    });
+    if (arrived && t >= p.at - 5 && nearPerson(s.people[a], s.people[b], 5)) {
+      mark(
+        p,
+        "met",
+        first(a) + " and " + first(b) + " met at " + spots[p.where][2] + ".",
+      );
+      if (p.activity === "meet") return;
+      p.status = "walking";
+      delete p.ended;
+      p.finish = p.where === "plaza" ? "park" : "plaza";
+      p.until = t + 88;
+      both(p, "plan", "Walking together to " + spots[p.finish][2] + ".");
+    }
+  }
+  const canHear = (i, j) =>
+    !occupied(i) && !occupied(j) && nearPerson(s.people[i], s.people[j], 3);
+  const occupied = (i) =>
+    [s.companion, s.chat, s.walkingTo, s.passenger].includes(i);
+  // An operator can arrange a meeting, never a response. Existing plans take priority.
+  const gathering = (i) => m.circle && !m.circle.ended && pilot.includes(i);
+  const present = (i) => {
+    const p = s.people[i];
+    return (
+      !current(i) &&
+      !occupied(i) &&
+      !p.room &&
+      !p.trip &&
+      p.last === "plaza" &&
+      distance(p.pos, spots.plaza) < 5
+    );
+  };
+  const assembled = () =>
+    pilot.every(present) &&
+    pilot.every((i) =>
+      pilot.every((j) => i === j || nearPerson(s.people[i], s.people[j], 8)),
+    );
+  function convene(topic) {
+    if (m.circle && !m.circle.ended)
+      return { error: "A discussion is already scheduled." };
+    if (typeof topic !== "string" || !topic.trim() || topic.length > 240)
+      return { error: "Enter a topic up to 240 characters." };
+    if (!permittedText(topic)) return { error: "Choose a safe topic." };
+    if (
+      pilot.some(
+        (i) =>
+          !enabled.has(i) ||
+          routeFor(routes.settings, i).provider === "local" ||
+          !vault.get(routeFor(routes.settings, i).provider),
+      )
+    )
+      return { error: "Set a model and credential for all five first." };
+    if (model.money.blocked || model.limit - model.used < 10)
+      return { error: "This discussion needs ten remaining calls." };
+    const t = now(),
+      day = t - (t % 1440) + (t % 1440 > 1150 ? 1440 : 0),
+      start = day + Math.max(...pilot.map((i) => freeAfter(i, day)));
+    m.circle = {
+      id: crypto.randomUUID(),
+      topic: topic.trim(),
+      start: Math.max(t, start),
+      until: start - (start % 1440) + 1290,
+      status: "scheduled",
+      turns: [],
+    };
+    for (const i of pilot)
+      record(
+        i,
+        "plan",
+        "Invited to a group discussion at Market Square after work.",
+        { thread: m.circle.id },
+      );
+    return { circle: m.circle };
+  }
+  function endCircle(c, reason) {
+    c.status = reason;
+    c.ended = now();
+    for (const i of pilot)
+      record(i, "outcome", "Market Square discussion · " + reason, {
+        thread: c.id,
+      });
+  }
+  function discuss(t) {
+    const c = m.circle;
+    if (!c || c.ended || t < c.start) return;
+    if (t > c.until || t - c.began > 45)
+      return endCircle(c, "meeting window closed");
+    if (wetOut(t, s.sky)) return endCircle(c, "cancelled by weather");
+    if (!assembled()) {
+      if (c.began) return endCircle(c, "group separated");
+      c.status = "gathering";
+      return;
+    }
+    if (jobs.has(c.id) || closing) return;
+    // A saved in-flight turn has uncertain billing. Never retry it automatically.
+    if (c.pending) return endCircle(c, "interrupted by restart");
+    c.began ??= t;
+    const speaker = pilot[c.turns.length % pilot.length];
+    c.pending = true;
+    c.status = "speaking";
+    jobs.add(c.id);
+    ask(
+      speaker,
+      "discussion",
+      {
+        place: "Market Square",
+        time: clock(t),
+        facts: discussionFacts(speaker, t),
+        topic: c.topic,
+        turn: c.turns.length + 1,
+        totalTurns: 10,
+        said: c.turns.map((e) => ({ by: first(e.speaker), words: e.text })),
+      },
+      "circle:" + c.id,
+    )
+      .then((answer) => {
+        if (closing || c.ended) return;
+        c.pending = false;
+        if (!assembled() || now() > c.until || now() - c.began > 45)
+          return endCircle(c, "interrupted");
+        if (!answer.text || !permittedText(answer.text))
+          return endCircle(c, answer.reason || "Turn withheld");
+        const { text, ...source } = answer;
+        const detail = { speaker, thread: c.id, topic: c.topic, ...source };
+        c.turns.push({ minute: now(), text, ...detail });
+        for (const i of pilot) {
+          record(i, "message", text, detail);
+          const memory = m.people[i].memory;
+          memory.unshift({ minute: now(), kind: "message", text, ...detail });
+          memory.length = Math.min(12, memory.length);
+        }
+        if (c.turns.length === 10) endCircle(c, "completed");
+      })
+      .finally(() => jobs.delete(c.id));
+  }
+  const local = (i) =>
+    model.money.blocked || routeFor(routes.settings, i).provider === "local";
+  const dialogue = conversations({
+    m,
+    s,
+    now,
+    jobs,
+    ask,
+    both,
+    record,
+    local,
+    canHear,
+    gathering,
+    current,
+    closing: () => closing,
+  });
+  function encounter(i, j) {
+    if (
+      jobs.size ||
+      i === j ||
+      ![i, j].every(
+        (k) => enabled.has(k) && !local(k) && m.people[k].next <= now(),
+      ) ||
+      !allowed(i, j)
+    )
+      return;
+    dialogue.open(i, j, "greeting");
+  }
+  // A resident considers their next activity when free, not at a town-wide
+  // appointment. Movement, weather, the person's own time preference and
+  // intervening obligations determine when they get another opportunity.
+  const routineFor = (i) => routine(s, i, m.people[i].visits);
+  function arrived(i, key) {
+    if (!enabled.has(i)) return;
+    const mind = m.people[i],
+      person = s.people[i],
+      choice = mind.leisure;
+    (mind.visits ??= {})[key] = now();
+    if (!choice || choice.place !== key) return;
+    // Old saves used an absolute end time. Adopt their remaining time once.
+    const stay = visitMinutes(
+      key,
+      choice.duration ?? Math.max(0, choice.end - now()),
+      false,
+    );
+    person.wait = 2 * stay;
+    mind.nextChoice = now() + stay + 20;
+    mind.leisure = null;
+  }
+  function routineChoice(i) {
+    if (!enabled.has(i)) return;
+    const suggestion = routineFor(i);
+    if (["commute", "break", "home"].includes(suggestion.kind))
+      return suggestion.place;
+    if (suggestion.kind === "interest" && Math.random() < 0.6)
+      return suggestion.place;
+  }
+  function attendDuties(i, t) {
+    const person = s.people[i],
+      mind = m.people[i];
+    if (person.trip || occupied(i)) return;
+    const a = profiles[i],
+      minute = t % 1440;
+    if (mind.leisure?.place === person.last) arrived(i, person.last);
+    const needSleep = asleep(a, minute);
+    const shift =
+      a.work && minute >= a.shift - 70 && minute < a.shift + a.hours;
+    if (needSleep || shift) {
+      const need = routineFor(i);
+      if (
+        ["commute", "duty", "sleep"].includes(need.kind) &&
+        person.last !== need.place &&
+        !(
+          need.kind === "duty" &&
+          minute > a.shift + 220 &&
+          minute < a.shift + 280 &&
+          person.wait > 0
+        )
+      ) {
+        mind.leisure = null;
+        person.wait = 0;
+      }
+    }
+    if (!needSleep && person.pose === "sleep")
+      person.wait = Math.min(person.wait, 2);
+  }
+  let invitation;
+  function walkAvailable(i) {
+    const p = profiles[i],
+      t = now(),
+      minute = t % 1440;
+    if (
+      !p ||
+      p.minor ||
+      !s.inside ||
+      s.chat !== i ||
+      adrift(s.people[visitorId]) ||
+      !nearPerson(s.people[i], s.people[visitorId]) ||
+      gathering(i) ||
+      current(i) ||
+      s.people[i].pose === "sleep" ||
+      asleep(p, minute) ||
+      asleep(p, minute + 30)
+    )
+      return false;
+    return (
+      !p.work ||
+      dayOff(p, i, t) ||
+      (p.work === "school" && [0, 6].includes(weekday(t))) ||
+      minute < p.shift - 45 ||
+      minute >= p.shift + p.hours
+    );
+  }
+  function available(i, t) {
+    const p = profiles[i],
+      minute = t % 1440;
+    if (
+      dialogue.active(i) ||
+      asleep(p, minute) ||
+      occupied(i) ||
+      gathering(i) ||
+      (current(i) && current(i).at - t <= 70) ||
+      s.people[i].trip ||
+      s.people[i].pose === "sleep"
+    )
+      return false;
+    if (p.child && minute > 1140) return false;
+    const onDuty =
+      p.work &&
+      !dayOff(p, i, t) &&
+      !(p.work === "school" && [0, 6].includes(weekday(t)));
+    if (onDuty && minute >= p.shift - 45 && minute < p.shift + p.hours)
+      return false;
+    return true;
+  }
+  const publicPlaces = [
+    ...venues,
+    "coffee",
+    "gym",
+    "library",
+    "bakery",
+    "lunch",
+    "books",
+    "florist",
+    "beach",
+    "sea",
+    "grocer",
+    "cinema",
+    "bridge",
+    "overlook",
+    "clearing",
+    "stage",
+    "jetty",
+    "linden",
+    "playground",
+    "church",
+    "churchyard",
+    "lookout",
+    "falls",
+    "eagle",
+    "hut",
+    "summit",
+    "campfire",
+  ];
+  const forChildren = new Set([
+    "library",
+    "park",
+    "pitch",
+    "playground",
+    "books",
+    "plaza",
+    "garden",
+    "linden",
+  ]);
+  function chooseLeisure(t) {
+    if (jobs.size || model.money.blocked || (m.circle && !m.circle.ended))
+      return;
+    const ready = ids
+      .filter((i) => {
+        const mind = m.people[i];
+        return (
+          !local(i) &&
+          available(i, t) &&
+          !(mind.nextChoice > t) &&
+          !(mind.leisure?.end > t) &&
+          (mind.choiceAt == null ||
+            s.people[i].wait <= 15 ||
+            mind.choiceAt + 210 <= t)
+        );
+      })
+      .sort(
+        (i, j) => (m.people[i].choiceAt ?? -1) - (m.people[j].choiceAt ?? -1),
+      );
+    for (const i of ready.slice(0, 5)) consider(i, t);
+  }
+  function consider(i, t) {
+    const mind = m.people[i],
+      who = profiles[i],
+      person = s.people[i],
+      here = location(person),
+      lastPlace = person.last;
+    const choices = Object.fromEntries(
+      publicPlaces
+        .filter(
+          (k) =>
+            k !== who.work &&
+            k !== lastPlace &&
+            (!who.child || forChildren.has(k)) &&
+            (!wetOut(t, s.sky) || rooms[k]) &&
+            feasible(who, here, k, t % 1440),
+        )
+        .map((k) => [k, spots[k][2]]),
+    );
+    const id = "leisure:" + t + ":" + i;
+    mind.choiceAt = t;
+    mind.nextChoice = t + 90;
+    jobs.add(id);
+    ask(i, "leisure", { choices, routine: routineFor(i), goal: who.goal }, id)
+      .then((answer) => {
+        if (
+          closing ||
+          !available(i, now()) ||
+          person.last !== lastPlace ||
+          now() - t > 15
+        )
+          return;
+        const match = /^([a-z]+)(?:\s+(\d{1,3}))?$/i.exec(
+          answer.text?.trim() ?? "",
+        );
+        const key = match?.[1].toLowerCase();
+        const requested = Math.max(20, Math.min(180, Number(match?.[2] ?? 60)));
+        const source = {
+          via: answer.via,
+          call: answer.call,
+          model: answer.model,
+        };
+        const place =
+          key === "home"
+            ? who.home
+            : key === "stay"
+              ? lastPlace
+              : Object.hasOwn(choices, key)
+                ? key
+                : null;
+        if (key === "free") {
+          mind.leisure = null;
+          const duration = requested;
+          mind.nextChoice = t + duration + Math.ceil(person.wait / 2);
+          record(i, "decision", "Left free time open.", {
+            ...source,
+            duration,
+          });
+        } else if (place && spots[place]) {
+          const duration = visitMinutes(place, requested, place === lastPlace);
+          const start = now(),
+            eta =
+              place === lastPlace
+                ? 0
+                : Math.ceil(minutes(here, spots[place], who.pace));
+          const end = start + eta + duration;
+          mind.leisure = { place, start, end, duration, voluntary: true };
+          mind.nextChoice = end;
+          if (place === lastPlace) {
+            mind.leisure = null;
+            person.wait = duration * 2;
+            mind.nextChoice = end + 45;
+          }
+          record(
+            i,
+            "decision",
+            (place === lastPlace ? "Stayed at " : "Chose ") +
+              spots[place][2] +
+              " for about " +
+              duration +
+              " minutes.",
+            { ...source, place, duration, requested },
+          );
+        } else
+          record(i, "decision", "Continued independently.", {
+            ...source,
+            reason: answer.reason || "Unrecognized choice",
+          });
+      })
+      .finally(() => {
+        jobs.delete(id);
+      });
+  }
+  function localChoice(i, place) {
+    if (!enabled.has(i)) return;
+    const mind = m.people[i],
+      suggestion = routineFor(i);
+    mind.leisure = null;
+    const reason = suggestion.place === place ? suggestion.reason : null;
+    record(
+      i,
+      "decision",
+      "Heading to " +
+        spots[place][2] +
+        "." +
+        (reason ? " " + reason + "." : ""),
+      {
+        place,
+        via: "local",
+      },
+    );
+  }
+  function step() {
+    const t = now(),
+      minute = t % 1440;
+    if (t === last || closing) return;
+    last = t;
+    activity();
+    for (const p of m.plans) if (active(p)) update(p);
+    for (const i of ids) attendDuties(i, t);
+    dialogue.step();
+    discuss(t);
+    m.plans = m.plans.filter((p, k) => active(p) || k < 60);
+    const day = Math.floor(t / 1440);
+    if (t < m.next || jobs.size) return;
+    const localWindow = minute >= 450 && minute <= 1080;
+    m.next = t + 1;
+    const free = ids.filter(
+      (i) =>
+        !dialogue.active(i) &&
+        !occupied(i) &&
+        !gathering(i) &&
+        (!current(i) || (!local(i) && current(i).at - t > 70)) &&
+        !asleep(profiles[i], minute) &&
+        m.people[i].next <= t &&
+        !s.people[i].trip &&
+        s.people[i].pose !== "sleep" &&
+        (!local(i) || (localWindow && slot(i, t) - day * 1440 <= 1190)),
+    );
+    for (const i of free) {
+      const candidates = free.filter(
+        (j) =>
+          i !== j && local(i) === local(j) && allowed(i, j) && canHear(i, j),
+      );
+      if (!candidates.length) continue;
+      const score = (j) =>
+        Number(related(i, j)) * 4 +
+        shared(i, j).length * 2 +
+        Math.tanh(link(m, i, j) / 5) +
+        Number(!!m.people[i].bonds[j]?.friend) +
+        Math.random();
+      const best = candidates
+        .map((j) => [j, score(j)])
+        .sort((a, b) => b[1] - a[1])[0][0];
+      if (!local(i)) {
+        if (!dialogue.open(i, best, "opening")) continue;
+      } else localInvite(i, best);
+      return;
+    }
+    chooseLeisure(t);
+  }
+  function commitment(i) {
+    if (!enabled.has(i)) return;
+    if (dialogue.active(i)?.count) return s.people[i].last;
+    const p = current(i);
+    if (p?.status === "invited") return s.people[i].last;
+    const wet = wetOut(s.time, s.sky);
+    if (!p && gathering(i) && now() >= m.circle.start && !wet) return "plaza";
+    if (!p || (p.status === "confirmed" && p.at - now() > 70)) {
+      const mind = m.people[i],
+        l = mind.leisure;
+      if (!available(i, now())) return;
+      if (l && now() >= l.start && now() < l.end) {
+        if (!wet || rooms[l.place]) return l.place;
+        mind.leisure = null;
+        mind.nextChoice = now();
+      }
+      return;
+    }
+    if (wet) return;
+    if (p.status === "walking") return p.finish;
+    if (p.status !== "travelling") return;
+    if (now() > p.at + 24) return;
+    if (s.people[i].last === p.where) return p.where;
+    const eta = minutes(
+      location(s.people[i]),
+      spots[p.where],
+      profiles[i].pace,
+    );
+    if (s.time >= p.at - Math.min(70, Math.ceil(eta * 1.2 + 12)))
+      return p.where;
+  }
+  function overview() {
+    return {
+      time: s.time,
+      speed: s.speed,
+      ids,
+      plans: m.plans,
+      dialogues: m.dialogues.map(({ id, pair, count, start }) => ({
+        id,
+        pair,
+        count,
+        start,
+      })),
+      feed: m.feed,
+      limit: model.limit,
+      used: model.used,
+      money: model.money,
+      credentials: vault.status(),
+      generation,
+      circle: m.circle,
+      suggestedModel:
+        env.OPENAI_MODEL && /^gpt-[a-z0-9.-]+$/.test(env.OPENAI_MODEL)
+          ? env.OPENAI_MODEL
+          : "gpt-6-luna",
+      ...routes,
+      people: profiles.map((_, i) => {
+        const p = s.people[i],
+          { links, memory, bonds } = m.people[i];
+        return {
+          pos: location(p).slice(0, 2),
+          target: p.trip ? p.target : null,
+          place: p.room || (!p.trip ? p.last : null),
+          status: p.status,
+          routine: routineFor(i),
+          wallet: s.wallets[i],
+          links,
+          bonds,
+          memory,
+        };
+      }),
+    };
+  }
+  function applyRoutes(next) {
+    for (const k of Object.keys(routes.settings)) delete routes.settings[k];
+    Object.assign(routes.settings, next.settings);
+    routes.version = next.version;
+  }
+  let writing = Promise.resolve();
+  function save() {
+    activity();
+    const state = structuredClone(s),
+      minds = structuredClone(m),
+      batch = events.splice(0);
+    const view = { time: s.time, ids };
+    const commit = writing.then(() =>
+      db.transaction(async (tx) => {
+        await store.save(state, tx);
+        await checkpoint(tx, minds, view, batch);
+      }),
+    );
+    writing = commit;
+    return commit;
+  }
+  return {
+    overview,
+    convene,
+    generation,
+    editPrompt: book.edit,
+    inspect(i) {
+      const journal = m.people[i].journal;
+      return {
+        actor: i,
+        fields: book.fields(i),
+        ...promptParts,
+        safety: policyText,
+        life: state(i),
+        journal,
+        recentLimit,
+        budget,
+        preview: build(i, "visitor", {}),
+      };
+    },
+    async drain() {
+      await writing;
+    },
+    get busy() {
+      return jobs.size > 0;
+    },
+    changeCredential: (...args) => vault.change(...args),
+    step,
+    commitment,
+    localChoice,
+    routineChoice,
+    arrived,
+    encounter,
+    save,
+    applyRoutes,
+    enabled,
+    waitForPartner(i) {
+      const p = current(i);
+      if (p?.status !== "walking") return false;
+      const self = s.people[i],
+        other = s.people[p.pair.find((k) => k !== i)];
+      return (
+        !self.room &&
+        !other.room &&
+        distance(self.pos, other.pos) > 2.5 &&
+        distance(self.pos, spots[p.finish]) + 1 <
+          distance(other.pos, spots[p.finish])
+      );
+    },
+    schoolClosed: (info) =>
+      info.work === "school" && [0, 6].includes(weekday(s.time)),
+    stop: () => {
+      closing = true;
+    },
+    async touristChat(i, message, history, minor, generate) {
+      const turn = { message, recent: history.slice(-3), minor };
+      await screen(model, i, turn, "message");
+      const reply = await generate();
+      await screen(model, i, { ...turn, reply }, "reply");
+      return reply;
+    },
+    walkOffer(i) {
+      return invitation?.actor === i &&
+        invitation.expires >= now() &&
+        walkAvailable(i)
+        ? invitation.id
+        : null;
+    },
+    clearOffer() {
+      invitation = undefined;
+    },
+    async chat(i, message, history, offline) {
+      invitation = undefined;
+      const walk = {
+        available: everydayIntent(message) === "walk" && walkAvailable(i),
+      };
+      const turn = {
+        message,
+        recent: history
+          .slice(-3)
+          .map(({ message, reply }) => ({ message, reply })),
+        minor: !!profiles[i]?.minor,
+      };
+      if (!offline) await screen(model, i, turn, "message");
+      const recalled =
+        routeFor(routes.settings, i).provider !== "local" &&
+        m.people[i].journal.summaries.visitor
+          ? await recallVisitor(db, i, message)
+          : [];
+      const answer = await ask(
+        i,
+        "visitor",
+        { history: history.slice(-4), message, recalled, walk },
+        "visitor",
+      );
+      // The live valley never supplies an offline dialogue adapter.
+      if (!answer.text && !offline) return null;
+      const past = m.people[i].memory.find(
+        (e) =>
+          e.kind === "outcome" &&
+          e.text.includes(" met at ") &&
+          (!/yesterday/i.test(message) ||
+            Math.floor(e.minute / 1440) === Math.floor(s.time / 1440) - 1),
+      );
+      const recall = past && /walk|meet|met |yesterday|outing/i.test(message);
+      const raw = answer.text ?? (recall ? past.text : await offline());
+      const accepts = raw?.startsWith("[WALK] ");
+      const reply = accepts ? raw.slice(7).trim() : raw;
+      if (!reply) return null;
+      if (!offline) await screen(model, i, { ...turn, reply }, "reply");
+      if (!offline && accepts && walk.available && walkAvailable(i))
+        invitation = { actor: i, id: crypto.randomUUID(), expires: now() + 10 };
+      record(i, "visitor", reply, {
+        question: message,
+        via: answer.via,
+        reason: answer.reason,
+        model: answer.model,
+        call: answer.call,
+      });
+      return reply;
+    },
+  };
+}

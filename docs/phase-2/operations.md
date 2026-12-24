@@ -2,21 +2,14 @@
 
 [Implementation plan](../../PHASE_2_IMPLEMENTATION_PLAN.md) · [Architecture and benchmarks](architecture.md) · [Mission Control](mission-control.md) · [Enrollment register](residents.md)
 
-**Future operating procedure.** The current project still starts the embedded valley. The services, configuration fields, migration tools and owner controls below are implementation deliverables. These steps have not been run against the saved town.
-
-**Which parts apply when.** The first story and the pilot need far less than this whole checklist.
-
-| When | What you need |
-|---|---|
-| Stages 2.0 to 2.8 and waves A to C, on the embedded database | Stop the town and copy its save folder before every schema change. Apply numbered migrations that only add. Keep dated copies and practice one restore. Then use the parts below on configuration, inference, costs, Mission Control and health. |
-| The move to PostgreSQL, before wave D at the latest | Everything, including sections 3 and 4 in full, the world lease and the recovery objectives. |
+**Local operation is available.** Follow [the current runbook](local.md) to start a fresh Phase 2 world with Docker and Node.js. This checklist covers future deployment, importing a legacy world and readiness for remote operation.
 
 ## 1. What to ship
 
 | Deliverable | Ready when |
 |---|---|
 | Release bundle | Pinned Node 24 application, locked dependencies, compiled valley and Mission Control clients, local models and textures for rendering, audio, fonts, licenses, prompt seeds and checksums. An asset check catches missing files before opening a save. |
-| Database | Waves A to C: the embedded database already in the project, with numbered migrations. After the move: a supported, pinned native PostgreSQL server on persistent SSD storage, on a private socket or loopback endpoint, with separate roles for migrations, simulation, authorized reads and backups. No browser database access in either case. |
+| Database | Use PostgreSQL locally in Docker and a private RDS instance for a future AWS release. Separate migration, simulation, read and backup roles before remote use. |
 | Installer and launcher | Document a local native or containerized database setup, release install, migration dry run, import, start, status, drain, stop, backup and restore. Provide stable entry points, exit codes and an example non-secret configuration. The normal launcher never silently installs, resets, seeds over or upgrades a saved world. |
 | Application services | One Node process owns the world clock and runs the HTTP API, SSE feeds, MCP economy, job scheduler and provider adapters. A supervised restart, graceful stop and an exclusive world lease prevent two owners advancing one clock. |
 | Operator access | Separate Mission Control entry point, owner bootstrap, revocable authenticated session, read-only observer role, authorized writes, session expiry and audit log. Keep both clients local by default. Remote deployment requires a separate network and identity review. |
@@ -31,7 +24,7 @@
 |---|---|
 | Environment and world | Separate development, test and live database names, storage roots, world IDs, session secrets and backup destinations. Do not test on the active town. |
 | Client entry points | Keep the valley at its existing local address, because a changed address can strand the browser album. Give Mission Control its own address on a second local port, proposed 4174. Verify both session roles and deep links. |
-| Database | Embedded: save folder, schema version and storage thresholds. After the move, also a server-only connection reference, expected major, pool size, read timeouts and world lease timeout. Only the migration process owns schema changes. |
+| Database | Server-only connection, tested schema version, owner lock, query timeout and storage thresholds. |
 | Inference | Disabled initially. On enrollment enable only the five approved residents. Supply provider, model ID, capabilities and an approved secret reference for every network route. A missing key leaves local life running. |
 | Prompt and persona policy | Published release versions, optional personal overrides, refresh rules, action permissions, age policy, provider allowlists and rollback target. |
 | Time and costs | Default 1×, pause on last disconnect, no unattended run. Bound background work to 60 total attempts per simulated day for the pilot, plus a real-time rolling spend ceiling including visitor calls. Configure currency, price versions, quota accounting and explicit fallback destinations. |
@@ -41,7 +34,7 @@
 
 ## 3. Move to PostgreSQL without losing the current valley
 
-This section applies once, when a limit in [the architecture](architecture.md#start-embedded-move-when-needed) is reached.
+This procedure is for an optional import of a legacy PGlite world. Never overwrite an existing Phase 2 database.
 
 1. **Inventory.** Capture the current app revision, world label, simulated clock and schema. Identify the actual configured town directory. The default lakeside save is `.data-lakeside/`. The older coastal `.data/` belongs to a different town and must stay separate.
 2. **Create a safe source.** Stop the world gracefully and let the existing store close before copying the directory, or take a verified consistent logical export. Hash the backup and open only a disposable copy with a compatible PGlite version. Never point native PostgreSQL at the embedded files.

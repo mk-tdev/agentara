@@ -33,6 +33,7 @@ import {
   raceTime,
   paddlers as names,
 } from "../src/almanac.js";
+import { weekAt } from "./allowance.mjs";
 import { products } from "../src/town.js";
 import {
   high,
@@ -69,7 +70,7 @@ function citizen(pos, status, wait, angle) {
 }
 const minuteOf = (t) => t % 1440;
 // Anyone fond of the high trails keeps one day in four free for them.
-const dayOff = (info, i, time) =>
+export const dayOff = (info, i, time) =>
   !info.minor &&
   info.likes.some((k) => high.has(k)) &&
   (Math.floor(time / 1440) + i) % 4 === 3;
@@ -139,7 +140,7 @@ export function upgrade(old) {
     admit(old, citizen, { destination, settle });
   return old.people.length === folk.length ? old : fresh();
 }
-function asleep(info, minute) {
+export function asleep(info, minute) {
   const bed = info.child
       ? 1230
       : info.minor
@@ -335,9 +336,19 @@ function settle(s, i, key) {
         spots[key][2];
   } else p.status = key === info.work ? info.task : "At " + spots[key][2];
 }
-export function simulation(s, store) {
+export function simulation(s, store, social) {
   prepare(s);
 
+  function checkWeek(before) {
+    if (store.renew && weekAt(s.time) > weekAt(before))
+      store
+        .renew(s.time)
+        .then((x) => Object.assign(s, x))
+        .catch(() => {
+          s.speed = 0;
+          console.error("Wallet renewal failed. Restart the valley.");
+        });
+  }
   let follow = null;
   const visitor = s.people[visitorId];
   let moved = 0;
@@ -406,7 +417,9 @@ export function simulation(s, store) {
       pastimes.dropOff();
       pastimes.clear();
       Object.assign(visitor, { pos, room, at, pose, station, target, angle });
+      const before = s.time;
       leap(s, to);
+      checkWeek(before);
       if (bed)
         log(
           s,
@@ -485,7 +498,7 @@ export function simulation(s, store) {
       const [x, z] = spots[destination];
       stop();
       s.companion = i;
-      s.speed = 1;
+      if (!social) s.speed = 1;
       p.status = "Walking with you";
       p.target = destination;
       journey(p, null, [x, z]);
@@ -613,7 +626,7 @@ export function simulation(s, store) {
     const p = s.people[i],
       info = profiles[i];
     const here = location(p),
-      off = dayOff(info, i, s.time),
+      off = dayOff(info, i, s.time) || social?.schoolClosed(info),
       wet = wetOut(s.time, s.sky),
       // In the rain people keep to places with a roof.
       can = (k, until) =>
@@ -624,6 +637,18 @@ export function simulation(s, store) {
       minute + minutes(here, spots[info.home], info.pace) + 50 > dusk
     )
       return info.home;
+    // Leave in time for the shift even if an outing was suggested earlier.
+    if (
+      social &&
+      info.work &&
+      !off &&
+      minute < info.shift &&
+      minute >= info.shift - 70 &&
+      p.last !== info.work &&
+      info.shift - minute <=
+        Math.ceil(minutes(here, spots[info.work], info.pace)) + 8
+    )
+      return info.work;
     // Kwame brings his guitar down to the fire most nights, and stays.
     const gig = i === player && eventAt(s.time + 45, "concert");
     if (i === player && !gig && !wet && lit(minute) && p.last === "campfire")
@@ -659,6 +684,9 @@ export function simulation(s, store) {
         : null;
     }
 
+    const suggestion = social?.routineChoice?.(i);
+    if (suggestion && suggestion !== p.last && can(suggestion))
+      return suggestion;
     // Good ice is rare, and daylight is short.
     if (
       frozen(s.time, s.sky) &&
@@ -753,6 +781,71 @@ export function simulation(s, store) {
     p.fair = key;
     return !drawn.places.includes(p.last);
   }
+  // A shift spans several tasks. Use the same collision-aware routes between
+  // work stations without checking in, buying things or getting paid again.
+  function workRound(i) {
+    const p = s.people[i],
+      a = profiles[i],
+      key = a.work;
+    if (
+      !key ||
+      key !== p.last ||
+      !atWork(
+        a,
+        minuteOf(s.time),
+        dayOff(a, i, s.time) || social.schoolClosed?.(a),
+      )
+    )
+      return;
+    const place = rooms[key];
+    const vacant = (point) =>
+      !s.people.some(
+        (q) =>
+          q !== p &&
+          q.room === p.room &&
+          distance(q.trip?.pos ?? q.pos, point) < 0.95,
+      );
+    let target, station;
+    if (place) {
+      const stations = place.stations.flatMap((v, j) =>
+        !!v.staff === !a.minor && distance(p.pos, v.pos) > 1 && vacant(v.pos)
+          ? [j]
+          : [],
+      );
+      if (stations.length) {
+        station = stations[Math.floor(Math.random() * stations.length)];
+        target = place.stations[station].pos;
+      }
+    }
+    // A single counter, classroom or outdoor workplace still has space for rounds.
+    if (!target && !a.minor) {
+      const center = place ? p.pos : spots[key];
+      for (let j = 0; j < 12; j++) {
+        const theta = Math.random() * 2 * Math.PI,
+          r = place ? 1.6 : 2 + Math.random() * 2;
+        const point = [
+          center[0] + Math.cos(theta) * r,
+          center[1] + Math.sin(theta) * r,
+        ];
+        if (
+          distance(p.pos, point) > 1 &&
+          walkable(p.room, point) &&
+          line(p.room, p.pos, point) &&
+          vacant(point)
+        ) {
+          target = point;
+          break;
+        }
+      }
+    }
+    if (!target) return;
+    journey(p, p.room, target);
+    if (p.trip) {
+      p.trip.round = key;
+      p.station = station;
+      p.status = a.task || a.job;
+    }
+  }
   // Settle in, clock on or buy something, and greet whoever is there.
   function arrived(i) {
     const p = s.people[i],
@@ -779,13 +872,13 @@ export function simulation(s, store) {
           : Math.min((on.fair.until - m) * 2, 40 + Math.random() * 70);
     if (working) {
       p.worked = s.time;
-      p.wait = 110 + Math.random() * 60;
+      p.wait = social ? 26 + Math.random() * 36 : 110 + Math.random() * 60;
       log(
         s,
         i,
         (info.minor ? "Arrived at " : "Started work at ") + spots[spot][2],
       );
-      if (store.pay && !info.minor && p.payday !== day) {
+      if (!store.renew && store.pay && !info.minor && p.payday !== day) {
         p.payday = day;
         store
           .pay(i, day)
@@ -814,6 +907,7 @@ export function simulation(s, store) {
         order(i, crypto.randomUUID(), spot).catch(console.error);
       }
     }
+    social?.arrived?.(i, spot);
     const other = s.people.findIndex(
       (q, j) =>
         folk[j] &&
@@ -826,6 +920,7 @@ export function simulation(s, store) {
       p.links[other] = (p.links[other] || 0) + 1;
       s.people[other].links[i] = (s.people[other].links[i] || 0) + 1;
       log(s, i, "Caught up with " + first(other));
+      social?.encounter?.(i, other);
     }
   }
   const tourism = travelers(s, {
@@ -917,7 +1012,9 @@ export function simulation(s, store) {
     const speed =
       (s.chat != null ? Math.min(1, s.speed) : s.speed) * pastimes.ease;
     const day = Math.floor(s.time / 1440);
+    const before = s.time;
     s.time += dt * speed * 0.5;
+    checkWeek(before);
     freeze(s.time, s.sky);
 
     if (day !== Math.floor(s.time / 1440))
@@ -978,6 +1075,7 @@ export function simulation(s, store) {
             const there = spots[friend.target][2];
             log(s, s.companion, "Walked with you to " + there);
             s.companion = s.outing = null;
+            friend.last = friend.target;
             friend.status = "At " + there;
             friend.wait = 8;
           }
@@ -999,6 +1097,7 @@ export function simulation(s, store) {
     regatta();
     // The first drops send people indoors.
     const wet = wetOut(s.time, s.sky);
+    if (speed) social?.step();
     for (let i = 0; i < visitorId; i++) {
       const p = s.people[i];
       if (p.room === "race") continue;
@@ -1019,11 +1118,20 @@ export function simulation(s, store) {
         follow === i
       )
         continue;
+      const meeting = !p.trip && social?.commitment(i);
       if (p.trip) {
+        if (social?.waitForPartner(i)) continue;
         const info = profiles[i];
+        const round = p.trip.round;
         if (advance(s, p, dt * speed * pacing(p, info))) {
-          arrived(i);
+          if (round) {
+            settle(s, i, round);
+            p.wait = 26 + Math.random() * 36;
+          } else arrived(i);
         }
+      } else if (meeting) {
+        if (p.last !== meeting) destination(s, i, meeting);
+        else p.wait = Math.max(0, p.wait - dt * speed);
       } else if ((p.wait -= dt * speed) <= 0 || leaving(i)) {
         const info = profiles[i],
           minute = minuteOf(s.time),
@@ -1037,11 +1145,13 @@ export function simulation(s, store) {
         if (!next) {
           // Still on shift. Change stations now and then.
           p.wait = 60;
-          if (p.last === info.work && Math.random() < 0.3)
+          if (social) workRound(i);
+          else if (p.last === info.work && Math.random() < 0.3)
             destination(s, i, info.work);
           continue;
         }
         p.plan = null;
+        social?.localChoice?.(i, next);
         destination(s, i, next, night);
       }
     }

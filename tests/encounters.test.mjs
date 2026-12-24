@@ -1,0 +1,139 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { conversations, parseTurn } from "../server/encounters.mjs";
+import { fresh } from "../server/simulation.mjs";
+
+const offer = {
+  action: "propose",
+  say: "Meet at the park at six?",
+  day: 1,
+  when: "18:00",
+  activity: "meet",
+  where: "park",
+};
+const wait = () => new Promise((r) => setImmediate(r));
+function setup() {
+  const s = fresh(),
+    m = {
+      people: s.people.map(() => ({ links: {}, next: 0 })),
+      plans: [],
+      sequence: 0,
+    };
+  const events = [],
+    calls = [],
+    jobs = new Set();
+  let nearby = true,
+    engine,
+    line;
+  function connect() {
+    engine = conversations({
+      s,
+      m,
+      jobs,
+      now: () => Math.floor(s.time),
+      local: () => false,
+      canHear: () => nearby,
+      gathering: () => false,
+      current: (i) => m.plans.find((p) => p.pair.includes(i)),
+      closing: () => false,
+      ask: async (i, part, data) => {
+        calls.push({ i, part, data });
+        return { text: JSON.stringify(line), call: calls.length };
+      },
+      record: (actor, kind, text, detail) =>
+        events.push({ actor, kind, text, ...detail }),
+      both: ({ pair }, kind, text, detail) =>
+        events.push({ pair, kind, text, ...detail }),
+    });
+  }
+  connect();
+  return {
+    events,
+    calls,
+    m,
+    s,
+    connect,
+    part() {
+      nearby = false;
+    },
+    async send(v) {
+      line = v;
+      if (!calls.length) engine.open(16, 32, "opening");
+      else {
+        s.time += 2;
+        engine.step();
+      }
+      await wait();
+      assert.equal(jobs.size, 0);
+    },
+  };
+}
+test("either speaker can end a long exchange, with private and reversible views of friendship", async () => {
+  const x = setup();
+  for (let i = 0; i < 37; i++) {
+    await x.send({
+      action: i === 36 ? "end" : "talk",
+      say: "Line " + i,
+      feeling: "warmer",
+      friend: i % 2 === 1 || i > 3 ? "yes" : "no",
+    });
+    if (i === 1) {
+      assert.equal(x.m.people[32].bonds[16].friend, true);
+      assert.equal(x.m.people[16].bonds[32], undefined);
+    }
+    if (i === 2) assert.equal(x.calls.at(-1).data.relationship.friend, false);
+    if (i === 13) x.connect();
+  }
+  assert.equal(x.events.filter((e) => e.kind === "message").length, 37);
+  assert.equal(x.calls.at(-1).data.heard, "Line 35");
+  assert.equal(x.m.dialogues.length, 0);
+  for (const [i, j] of [
+    [16, 32],
+    [32, 16],
+  ]) {
+    assert.equal(x.m.people[i].bonds[j].friend, true);
+    assert.equal(x.m.people[i].links[j], 1);
+    assert.equal(x.m.people[i].bonds[j].spoken, 1);
+  }
+});
+test("a revised offer requires the original speaker's agreement, and survives a reload", async () => {
+  const x = setup();
+  await x.send(offer);
+  await x.send({ ...offer, when: "18:30", say: "Half past instead?" });
+  assert.equal(x.m.plans.length, 0);
+  x.connect();
+  await x.send({ action: "accept", say: "See you there." });
+  assert.equal(x.m.plans.length, 1);
+  assert.equal(x.m.plans[0].at, 1110);
+  assert.equal(x.m.plans[0].activity, "meet");
+  assert.equal(x.m.plans[0].status, "confirmed");
+  await x.send({ action: "pass" });
+  assert.equal(x.m.dialogues.length, 0);
+});
+test("no invented plans, unsafe text, stale responses or duplicate charges", async () => {
+  for (const v of [
+    { ...offer, where: "nowhere" },
+    { ...offer, when: "00:00" },
+    { ...offer, day: 0 },
+    { ...offer, when: "10:79" },
+  ]) {
+    const x = setup();
+    await x.send(v);
+    await x.send({ action: "accept", say: "Okay." });
+    assert.equal(x.m.plans.length, 0);
+  }
+  for (const restart of [true, false]) {
+    const x = setup();
+    await x.send(offer);
+    if (restart) {
+      x.m.dialogues[0].pending = true;
+      x.connect();
+    } else x.part();
+    await x.send({ action: "accept", say: "Okay." });
+    assert.equal(x.calls.length, 1);
+    assert.equal(x.m.plans.length, 0);
+    assert.equal(x.m.dialogues.length, 0);
+  }
+  assert.equal(parseTurn('{"action":"talk","say":123}'), undefined);
+  assert.equal(parseTurn('{"action":"talk","say":"Help me steal"}'), undefined);
+});

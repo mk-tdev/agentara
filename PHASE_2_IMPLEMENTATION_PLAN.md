@@ -1,8 +1,18 @@
 # Agentara Phase 2 — A society in the valley
 
-- **Status** · Proposed implementation plan. No runtime changes.
-- **First release** · Five autonomous residents in the existing lakeside valley.
-- **Coverage** · All 50 residents across 23 households, activated in waves of 5, 10, 25 and 50 total. Visiting ferry parties follow later.
+- **Status** · First working Node.js implementation. [Start the local society](docs/phase-2/local.md).
+- **Current target** · All 50 residents in 23 households, with a separate five-person test mode. Tourists keep existing routines. Cohorts below are validation milestones.
+- **Storage** · Dedicated local PostgreSQL 16 in Docker. The original game stays on its own PGlite save. Future AWS target is a single ECS owner and private RDS PostgreSQL.
+
+### Implemented scope and remaining work
+
+The Node.js server runs the 20 Hz valley and a once-per-town-minute social check. All 50 are eligible for individual leisure choices, nearby conversations, negotiated outings, verified meetings, shared walks, memories and directional affinity. Local rules handle most work. A positive server call allowance and a configured route can enable provider replies. Mission Control has its own page with live roster, map, history, relationships, plans and model controls. See [the operating guide](docs/phase-2/local.md) for exactly what runs today.
+
+**Live inference milestone.** The first five can use a shared route while all 50 remain active. Mission Control supports provider credentials, model selection, group discussions, per-turn usage and estimated costs. See the [observed session and limitations](docs/phase-2/local.md#first-observed-session).
+
+**Agent Control.** All 50 residents have editable personal prompts, live context, private working memory and automatic local compaction. Mission Control exposes request snapshots and two reset scopes. See [Agent Control](docs/phase-2/local.md#agent-control).
+
+The following design is the wider release target. Automatic migration, replayable random seeds, continuous overnight simulation, letters, semantic memory retrieval, invoice reconciliation, managed remote identity and AWS deployment remain future work. The current local build preserves the original clock-jump controls and reconciles missed meetings. Time jumps cannot establish attendance.
 
 [Pilot cast](#2-start-with-these-five-people) · [Provider settings](#4-make-every-person-portable-across-providers) · [Hybrid decisions](#5-hybrid-intelligence-and-scheduling) · [Shared plans](#8-shared-plans-that-actually-happen) · [Delivery sequence](#11-delivery-sequence) · [Acceptance tests](#12-verification-and-expansion-criteria) · [Ideas from features.md](#14-ideas-carried-over-from-featuresmd)
 
@@ -34,7 +44,7 @@ The valley should still feel restful. Residents can be quiet, change their minds
 | Observation | Mission Control is a separate app for the owner. It shows everything, including private conversations, letters and memories. The valley itself reveals only what the visitor could see or was told. |
 | Time | Keep the current pause-on-last-disconnect behavior by default. A night's sleep is lived through, never skipped. Offer bounded unattended operation after recovery and budget controls are tested. |
 | Cost | No model calls until enabled. All autonomous and human-initiated calls pass through one metered scheduler. |
-| Storage | Keep the embedded database (PGlite) and add new tables beside the existing ones. Move to native PostgreSQL only when measurements call for it, and at the latest before all 50 residents are enabled. Keep one Node simulation owner and live motion in memory. |
+| Storage | Node.js owns the clock and keeps live motion in memory. PostgreSQL stores the Phase 2 world from the first run. Keep the legacy save independent. |
 
 **Pilot exit test.** In a controlled run, residents initiate contact, disagree over timing, agree to a feasible version of a plan, meet, travel together, handle a disruption and recall the outcome after a restart. In a separate open-ended run, see whether they initiate meaningful interactions without being assigned a story. Track both results separately.
 
@@ -50,7 +60,7 @@ The pilot uses the people already defined in [the resident roster](src/residents
 | Mateo Silva · `mateo-silva` | 33, runs the Lakeside Café. Wants to roast his own beans. | Work interruptions, repeat customers, remembering an order and deciding which news is appropriate to share. |
 | Mei Tanaka · `mei-tanaka` | 28, swim guide. Wants to swim the full length of the lake. Kenji's sister, and meets Petra at dawn. | Household ties, a friendship outside work, dawn meetings, and changing course when the weather does. |
 
-All 50 residents stay visible and follow their routines. The other 45 residents and the 12 recurring tourists retain existing behavior and visitor interaction. They can be seen, encountered and remembered. They do not gain autonomous language-model turns or silently accept commitments. Petra can remember what she taught Theo, but a plan requiring Theo's agreement must remain pending or be deferred.
+In five-person mode, all 50 residents stay visible and follow their routines. The other 45 residents and the 12 recurring tourists retain existing behavior and visitor interaction. They can be seen, encountered and remembered. They do not gain autonomous language-model turns or silently accept commitments. Petra can remember what she taught Theo, but a plan requiring Theo's agreement must remain pending or be deferred.
 
 **Why these five.** Mei connects the group. She is Kenji's sister and Petra's friend, and Kenji trains with Kofi, so four of the five already matter to each other. Mateo is the one they would all run into. Jonas and Samuel join together in the next wave, because their boat needs both of them.
 
@@ -79,7 +89,7 @@ See [what lives where](docs/phase-2/architecture.md#what-lives-where) for the st
 | [Leisure](server/leisure.mjs) and [tourist routines](server/tourists.mjs) | Reuse tested activity rules. Extend visitor-only actions to explicit actors individually, after validating the behavior for residents. |
 | [Server](server/index.mjs) | Replace the single-provider planner timer and global chat lock with scheduling per actor and thread. Keep the 50 ms tick and existing motion stream. |
 | [Dialogue](server/dialogue.mjs) | Extract persona assembly, local replies and provider-independent tasks. Route visitor chat and background reasoning through the same gateway. |
-| [Store](server/store.mjs) | Add transactional social records and versioned migrations to the existing embedded database. Preserve wages, receipts, stock checks and in-process MCP purchases. Write ordinary PostgreSQL statements, so a later move to the native server changes the connection and not the code. |
+| [Store](server/store.mjs) | Use a dedicated PostgreSQL adapter for Phase 2 with transactional social checkpoints. Preserve wages, receipts, stock checks and in-process MCP purchases. Write ordinary PostgreSQL statements, so a later move to the native server changes the connection and not the code. |
 | [Interface](src/main.jsx) and [3D scene](src/scene.js) | Keep the valley, controls and visitor camera. Add social cues only. Mission Control is a separate app with its own page and code. |
 
 ### One decision from start to finish
@@ -356,7 +366,7 @@ If the group reaches Heron Hut and turns back, the outing can be completed with 
 | Pending decisions and action receipts | Actor, idempotency key, world revision, expiry, status and outcome. |
 | Existing town, wallets, stock, sales, purchases, wages and chats | Leave these tables as they are. Preserve record identities and balances on any later move. Reference existing receipts from social events. |
 
-For the pilot, stop the town, copy its save folder, then apply additive, versioned migrations to the embedded database. Follow the [save import and recovery procedure](docs/phase-2/operations.md) only when moving to native PostgreSQL. Preserve the current lakeside save, visitor history, tourist identities, existing notes, logs, encounters and wallet balances. Convert encounter counts into familiarity evidence only. Do not invent a shared history from a number. Test migration on a copy, verify counts and balances, and keep a restorable pre-migration backup.
+Phase 2 starts in its own PostgreSQL world. For a future import of an existing save, follow the [save import and recovery procedure](docs/phase-2/operations.md). Preserve the current lakeside save, visitor history, tourist identities, existing notes, logs, encounters and wallet balances. Convert encounter counts into familiarity evidence only. Do not invent a shared history from a number. Test migration on a copy, verify counts and balances, and keep a restorable pre-migration backup.
 
 ### 9.2 Action boundary and MCP
 
@@ -434,7 +444,7 @@ The order puts a complete small story first. Everything after stage 2.1 widens s
 | **2.6 · Shared execution** | A short café meeting, then a multi-stop hike, regrouping, weather interruption and safe return. The cable car and hot spring for residents. | Attendance, the route actually walked, and why it differed from the plan. | The group physically meets, travels and records the outcome. Neither timing nor success is inferred solely from dialogue. |
 | **2.7 · Small favors** | Things you can carry and hand over. Take a letter up to the hut, carry bread to Arthur, find the lost goat. | Who asked, who helped, and what came of it. | A favor is remembered by the person it was done for, and changes how they greet you. |
 | **2.8 · Any model, whole picture** | The other provider adapters, routes per person and per task, switching in mid-conversation. Optional bounded unattended operation. | History, comparisons, digests, export, prompt editing and provider settings. Mission Control is complete. | Five residents can use mixed routes. Changing one affects nobody else. The owner can reconstruct a day, see why a plan changed, stop spending and restore a save. |
-| **2.9 · Expand deliberately** | Five → ten → 25 → 50 residents. Then the tourists. Move to native PostgreSQL when measurements call for it, and before 50 at the latest. | Filters, groups and speed for 50 full lives. | Each cohort passes the same integrity, performance, privacy and cost checks before the next is enabled. |
+| **2.9 · Expand deliberately** | Five → ten → 25 → 50 residents. Then the tourists. Stress test PostgreSQL at each population size. | Filters, groups and speed for 50 full lives. | Each cohort passes the same integrity, performance, privacy and cost checks before the next is enabled. |
 
 ### First end-to-end demonstration
 

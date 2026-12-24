@@ -3,17 +3,17 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
+import { weekAt } from "./allowance.mjs";
 import { products } from "../src/town.js";
 import { counter } from "../src/rooms.js";
 import { folk, visitorId } from "../src/map.js";
 
-export async function openStore(path, locate) {
-  const db = new PGlite(path);
+export async function openStore(path, locate, database) {
+  const db = database ?? new PGlite(path);
   await db.exec(`
  CREATE TABLE IF NOT EXISTS town(id int PRIMARY KEY, data jsonb NOT NULL);
  CREATE TABLE IF NOT EXISTS wallets(id int PRIMARY KEY, cents int NOT NULL CHECK(cents>=0));
  CREATE TABLE IF NOT EXISTS cafe(id int PRIMARY KEY, milk int CHECK(milk>=0), beans int CHECK(beans>=0), revenue int);
- INSERT INTO cafe VALUES(1,16,20,0) ON CONFLICT DO NOTHING;
  CREATE TABLE IF NOT EXISTS sales(id text PRIMARY KEY,buyer int REFERENCES wallets, price int, at_minute int);
  CREATE TABLE IF NOT EXISTS vendors(place text PRIMARY KEY, remaining int CHECK(remaining>=0), revenue int DEFAULT 0);
  CREATE TABLE IF NOT EXISTS purchases(id text PRIMARY KEY,place text REFERENCES vendors,buyer int REFERENCES wallets,price int,at_minute int,expires int);
@@ -23,21 +23,54 @@ export async function openStore(path, locate) {
  `);
   // Wallet 0 is the visitor's, so it stays put if the population changes.
   const walletId = (i) => (i === visitorId ? 0 : i + 1);
-  await db.query("INSERT INTO wallets VALUES(0,3000) ON CONFLICT DO NOTHING");
-  for (const [i, who] of folk.entries()) {
-    if (!who) continue;
-    const { child, minor } = who;
-
-    await db.query("INSERT INTO wallets VALUES($1,$2) ON CONFLICT DO NOTHING", [
-      walletId(i),
-      child ? 300 + ((i * 97) % 500) : minor ? 1800 : 4200 + ((i * 739) % 8200),
-    ]);
-  }
-  for (const [place, { stock }] of Object.entries(products))
-    await db.query(
-      "INSERT INTO vendors(place,remaining) VALUES($1,$2) ON CONFLICT DO NOTHING",
-      [place, stock],
+  if (database)
+    await db.exec(
+      "CREATE TABLE IF NOT EXISTS allowance_cycle(id int PRIMARY KEY, week int NOT NULL)",
     );
+  async function settleWeek(tx, time) {
+    const { rows } = await tx.query(
+      `INSERT INTO allowance_cycle(id,week) VALUES(1,$1)
+      ON CONFLICT(id) DO UPDATE SET week=excluded.week WHERE allowance_cycle.week < excluded.week RETURNING week`,
+      [weekAt(time)],
+    );
+    if (rows.length) await tx.exec("UPDATE wallets SET cents=10000");
+  }
+  async function seed(tx) {
+    await tx.exec("INSERT INTO cafe VALUES(1,16,20,0) ON CONFLICT DO NOTHING");
+    await tx.query("INSERT INTO wallets VALUES(0,$1) ON CONFLICT DO NOTHING", [
+      database ? 10000 : 3000,
+    ]);
+    for (const [i, who] of folk.entries()) {
+      if (!who) continue;
+      const { child, minor } = who;
+
+      await tx.query(
+        "INSERT INTO wallets VALUES($1,$2) ON CONFLICT DO NOTHING",
+        [
+          walletId(i),
+          database
+            ? 10000
+            : child
+              ? 300 + ((i * 97) % 500)
+              : minor
+                ? 1800
+                : 4200 + ((i * 739) % 8200),
+        ],
+      );
+    }
+    for (const [place, { stock }] of Object.entries(products))
+      await tx.query(
+        "INSERT INTO vendors(place,remaining) VALUES($1,$2) ON CONFLICT DO NOTHING",
+        [place, stock],
+      );
+    if (database) {
+      const time =
+        (await tx.query("SELECT data->>'time' AS t FROM town WHERE id=1"))
+          .rows[0]?.t ?? 582;
+      await settleWeek(tx, Number(time));
+    }
+  }
+  await db.transaction(seed);
   async function balances(tx = db) {
     const {
       rows: [cafe],
@@ -182,7 +215,16 @@ export async function openStore(path, locate) {
   await client.connect(a);
   return {
     balances,
+    seed,
+    renew: database
+      ? (time) =>
+          db.transaction(async (tx) => {
+            await settleWeek(tx, time);
+            return balances(tx);
+          })
+      : undefined,
     async pay(i, day) {
+      if (database) return { ...(await balances()), paid: false };
       const id = walletId(i);
       return db.transaction(async (tx) => {
         const { rows } = await tx.query(
@@ -207,8 +249,8 @@ export async function openStore(path, locate) {
     async load() {
       return (await db.query("SELECT data FROM town WHERE id=1")).rows[0]?.data;
     },
-    async save(data) {
-      await db.query(
+    async save(data, tx = db) {
+      await tx.query(
         "INSERT INTO town VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
         [JSON.stringify(data)],
       );

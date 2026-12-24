@@ -231,6 +231,7 @@ function Week({ s, visit }) {
 function Chat({ i, close, ai, settings, adrift }) {
   const [messages, setMessages] = useState([]),
     [input, edit] = useState(""),
+    [offer, setOffer] = useState(null),
     [waiting, wait] = useState(false),
     [listening, listen] = useState(false),
     [voice, enable] = useState(false);
@@ -263,8 +264,10 @@ function Chat({ i, close, ai, settings, adrift }) {
     edit("");
     setMessages((old) => [...old, { message }]);
     try {
-      const { reply } = await post("chat", { i, message });
+      setOffer(null);
+      const { reply, offer } = await post("chat", { i, message });
       if (!alive.current) return;
+      setOffer(offer);
       setMessages((old) => [...old.slice(0, -1), { message, reply }]);
       // Lips move for about as long as the reply takes to say.
       world.speaking = true;
@@ -391,19 +394,40 @@ function Chat({ i, close, ai, settings, adrift }) {
         </button>
       </form>
       <footer>
-        <button
-          onClick={() => action("invite", { i })}
-          disabled={waiting || adrift}
-        >
-          Take a walk
-        </button>
-        {!folk[i].minor && (
-          <button
-            onClick={() => action("row", { i })}
-            disabled={waiting || adrift}
-          >
-            Go rowing
-          </button>
+        {world.state.phase2 ? (
+          offer ? (
+            <button
+              onClick={() => action("invite", { i, offer })}
+              disabled={waiting || adrift}
+            >
+              Start walk with {first(i)}
+            </button>
+          ) : (
+            <small>
+              Ask about life in the valley
+              {!folk[i].minor && !folk[i].tourist
+                ? " or invite " + first(i) + " for a walk"
+                : ""}
+              .
+            </small>
+          )
+        ) : (
+          <>
+            <button
+              onClick={() => action("invite", { i })}
+              disabled={waiting || adrift}
+            >
+              Take a walk
+            </button>
+            {!folk[i].minor && (
+              <button
+                onClick={() => action("row", { i })}
+                disabled={waiting || adrift}
+              >
+                Go rowing
+              </button>
+            )}
+          </>
         )}
         {!ai && (
           <button className="link" onClick={settings}>
@@ -826,6 +850,7 @@ function App() {
   useEffect(() => {
     album.load();
     const stream = new EventSource("/stream");
+    stream.addEventListener("rebirth", () => window.location.reload());
     stream.onmessage = (e) => {
       const chat = world.state?.chat,
         near = world.state?.walkingTo,
@@ -1700,7 +1725,17 @@ function App() {
           Agentara
         </button>
         <div className="clock">
-          <b>{clock(s.time)}</b>
+          {s.speed ? (
+            <b>{clock(s.time)}</b>
+          ) : (
+            <button
+              className="resume-valley"
+              onClick={() => action("speed", { speed: 1 })}
+              title="Resume the valley"
+            >
+              {clock(s.time)} · Paused
+            </button>
+          )}
           <span>
             {dayName(s.time).slice(0, 3)}, day {day(s.time)}
           </span>
@@ -1754,7 +1789,7 @@ function App() {
         <Chat
           key={chat}
           i={chat}
-          ai={s.ai}
+          ai={s.ai || s.phase2}
           close={end}
           adrift={adrift}
           settings={() => go(["Settings"])}
@@ -1992,64 +2027,83 @@ function App() {
                     ))}
                   </tbody>
                 </table>
-                <h3>Conversations</h3>
-                <p>
-                  {s.ai
-                    ? "Residents answer through OpenAI (" + s.model + ")."
-                    : "Residents answer with short scripted replies. Add an OpenAI API key for open conversation."}
-                </p>
-                <label className="field">
-                  OpenAI API key
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    placeholder="sk-…"
-                    value={token}
-                    onChange={(e) => tokenEdit(e.target.value)}
-                  />
-                </label>
-                <p className="quiet">
-                  Messages and character details are sent to OpenAI and billed
-                  to your account. The key is kept in memory until the server
-                  stops.
-                </p>
-                <button
-                  disabled={!token && !s.ai}
-                  onClick={async () => {
-                    try {
-                      await post("configure", { key: token });
-                      notify(
-                        token
-                          ? "OpenAI key saved for this session"
-                          : "Back to scripted replies",
-                      );
-                      tokenEdit("");
-                    } catch (e) {
-                      notify(e.message);
-                    }
-                  }}
-                >
-                  {s.ai && !token ? "Remove key" : "Use this key"}
-                </button>
-                {s.ai && (
-                  <label className="check">
-                    Let residents plan their own day
-                    <input
-                      type="checkbox"
-                      checked={s.planning}
-                      onChange={(e) =>
-                        post("planning", { enabled: e.target.checked }).catch(
-                          (e) => notify(e.message),
-                        )
-                      }
-                    />
-                  </label>
-                )}
-                {s.planningError && (
-                  <p>
-                    Planning stopped after an API error. Check the key, then
-                    switch it on again.
-                  </p>
+                {s.phase2 ? (
+                  <>
+                    <h3>Resident intelligence</h3>
+                    <a
+                      href="/mission"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open Mission Control ↗
+                    </a>
+                    <p className="quiet">
+                      Inspect life records and configure model routes in the
+                      owner console.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3>Conversations</h3>
+                    <p>
+                      {s.ai
+                        ? "Residents answer through OpenAI (" + s.model + ")."
+                        : "Residents answer with short scripted replies. Add an OpenAI API key for open conversation."}
+                    </p>
+                    <label className="field">
+                      OpenAI API key
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        placeholder="sk-…"
+                        value={token}
+                        onChange={(e) => tokenEdit(e.target.value)}
+                      />
+                    </label>
+                    <p className="quiet">
+                      Messages and character details are sent to OpenAI and
+                      billed to your account. The key is kept in memory until
+                      the server stops.
+                    </p>
+                    <button
+                      disabled={!token && !s.ai}
+                      onClick={async () => {
+                        try {
+                          await post("configure", { key: token });
+                          notify(
+                            token
+                              ? "OpenAI key saved for this session"
+                              : "Back to scripted replies",
+                          );
+                          tokenEdit("");
+                        } catch (e) {
+                          notify(e.message);
+                        }
+                      }}
+                    >
+                      {s.ai && !token ? "Remove key" : "Use this key"}
+                    </button>
+                    {s.ai && (
+                      <label className="check">
+                        Let residents plan their own day
+                        <input
+                          type="checkbox"
+                          checked={s.planning}
+                          onChange={(e) =>
+                            post("planning", {
+                              enabled: e.target.checked,
+                            }).catch((e) => notify(e.message))
+                          }
+                        />
+                      </label>
+                    )}
+                    {s.planningError && (
+                      <p>
+                        Planning stopped after an API error. Check the key, then
+                        switch it on again.
+                      </p>
+                    )}
+                  </>
                 )}
                 <h3>Credits</h3>
                 <p className="quiet">

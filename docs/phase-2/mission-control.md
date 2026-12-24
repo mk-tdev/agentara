@@ -2,6 +2,8 @@
 
 [Phase 2 plan](../../PHASE_2_IMPLEMENTATION_PLAN.md) · [50 residents](residents.md) · [Architecture](architecture.md) · [Launch](operations.md)
 
+The [current local console](local.md) runs at [/mission](http://127.0.0.1:4174/mission). The studies below describe the broader design target.
+
 **A separate app for the owner.** Mission Control has its own page, code and address, apart from the valley. It is built to watch the society and learn from it, and it hides nothing about the residents from the owner.
 
 **Design study** · The two screens below are static proposals. They use the real roster, projected valley geography and Petra's existing [Rocketbox character mesh](../../assets/LICENSES.md). The positions, life events, IDs, sample messages and provider assignments illustrate a future session. No live records or visitor chats appear here. The pictures were drawn before two decisions: the pilot now has Mei Tanaka instead of Jonas Keller, and there are no phones. Read each message in them as a note or as something said in person.

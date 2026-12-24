@@ -1,0 +1,35 @@
+import { fresh } from "./simulation.mjs";
+
+// One transaction, no schema drops or CASCADE. Never touch a different
+// project's tables, the embedded valley, or secrets outside the database.
+export async function resetWorld(db, store, live, command) {
+  if (
+    command.confirm !== "RESET VALLEY" ||
+    !["all", "lives"].includes(command.scope) ||
+    !live.generation ||
+    command.generation !== live.generation
+  ) {
+    throw Error("Reset confirmation does not match the current valley.");
+  }
+  if (live.busy) throw Error("Wait for the active conversation to finish.");
+  await live.drain();
+  const next = fresh();
+  await db.transaction(async (tx) => {
+    await tx.exec(
+      "TRUNCATE town,chats,wages,sales,purchases,wallets,vendors,cafe,allowance_cycle,pilot_state,pilot_events RESTART IDENTITY",
+    );
+    if (command.scope === "all") {
+      await tx.exec(
+        "TRUNCATE pilot_routes,pilot_prompts,pilot_credentials,pilot_calls,pilot_usage RESTART IDENTITY",
+      );
+      await tx.exec("INSERT INTO pilot_routes(id,settings) VALUES(1,'{}')");
+    } else {
+      // Raw request snapshots and call topics contain material from previous lives.
+      await tx.exec("UPDATE pilot_calls SET request=NULL,topic='past world'");
+    }
+    await store.seed(tx);
+    Object.assign(next, await store.balances(tx));
+    await store.save(next, tx);
+  });
+  return next;
+}

@@ -2,33 +2,23 @@
 
 [Phase 2 plan](../../PHASE_2_IMPLEMENTATION_PLAN.md) · [Roster](residents.md) · [Mission Control](mission-control.md) · [Launch checklist](operations.md)
 
-**Decision for implementation** · One authoritative Node simulation process and the embedded PGlite database the town already uses. Move to native PostgreSQL when measurements call for it. Serve the valley and Mission Control as two separate apps with different permissions. Run inference asynchronously. Keep a copy of the save before every schema change. No infrastructure has been installed or benchmarked.
+**Current decision** · Run the entire social simulation in Node.js and persist Phase 2 in Docker PostgreSQL 16. The original valley remains on its existing save. See the [implemented tables and AWS path](local.md#storage-and-recovery). The diagram and detailed domain schema describe the production target.
 
 ![Architecture showing the valley client and Mission Control, live simulation, agent decisions, model adapters, the town database and backup storage](architecture.png)
 
 [Scalable diagram](architecture.svg) · Blue paths carry application requests and updates. Green marks world operations. Purple marks selected inference tasks. Red marks privileged controls. Dashed links run only when needed. Adapters run on our server. Only a validated request crosses to a configured inference provider.
 
-## Start embedded, move when needed
+## Why PostgreSQL from the start
 
 The hard part is reconstructing a coherent life while new events are arriving. An operator may be searching 100 days of conversations at the instant two people agree to a hike, someone buys the last latte and a provider returns a late response. Population count alone is a poor capacity estimate.
 
 | Candidate | Where it fits | Decision |
 |---|---|---|
-| Current embedded PGlite | PostgreSQL inside the Node process, with nothing to install. Its [single connection](https://github.com/electric-sql/pglite#limitations) serializes database work. | **Start here.** Two to 25 residents, one owner and short, indexed reads. Add new tables beside the existing ones, so today's save needs no import. |
-| Native PostgreSQL | Concurrent reads and writes using [MVCC](https://www.postgresql.org/docs/current/mvcc-intro.html), transactions across plans and money, searchable text with [GIN indexes](https://www.postgresql.org/docs/current/textsearch-indexes.html), and [backup and recovery options](https://www.postgresql.org/docs/current/backup.html). | **Move when a limit below is reached**, and before wave D at the latest. One migration, one active writer for the world, a small pool for database access. |
+| Current embedded PGlite | PostgreSQL inside the Node process, with nothing to install. Its [single connection](https://github.com/electric-sql/pglite#limitations) serializes database work. | Keep for the original application and isolated tests. |
+| Native PostgreSQL | Concurrent reads and writes using [MVCC](https://www.postgresql.org/docs/current/mvcc-intro.html), transactions across plans and money, searchable text with [GIN indexes](https://www.postgresql.org/docs/current/textsearch-indexes.html), and [backup and recovery options](https://www.postgresql.org/docs/current/backup.html). | Use immediately with a single session owner. Add a bounded read pool only after profiling. |
 | Separate vector store, graph store, Redis or external message broker | Could accelerate measured bottlenecks later. Each adds another recovery and privacy boundary. | Defer. Start with indexed evidence, relationship rows, a transactional jobs table and reconstructible RAM caches. Consider semantic retrieval only after measuring failed recall. |
 
-**When to move.** Any one of these is enough:
-
-- Database work pushes the simulation tick over 25 ms at the 95th percentile, after slow queries have been indexed or moved to a worker thread.
-- The first page of a life record takes over 200 ms, or a history search over 500 ms, while the town is running.
-- A second process needs the database at the same time.
-- Unattended operation needs recovery to within minutes, not to the last nightly copy.
-- Wave D is next.
-
-**What makes the move cheap.** Write ordinary PostgreSQL statements, keep them behind one adapter and number every migration. Mission Control reads through the Node server and never opens the database itself. Run the database tests against both from wave C onward.
-
-**When that time comes,** deploy a supported PostgreSQL major, pin the exact tested image and client versions in the release manifest, and test upgrades on a restored copy. Keep the SQL adapter separate from domain logic. Use real PostgreSQL for migration, locking and recovery tests. There is no requirement to support two live stores.
+**Deployment.** For AWS, deploy a supported PostgreSQL major, pin the exact tested image and client versions in the release manifest, and test upgrades on a restored copy. Keep the SQL adapter separate from domain logic. Use real PostgreSQL for migration, locking and recovery tests. There is no requirement to support two live stores.
 
 ## What lives where
 
@@ -149,7 +139,7 @@ These numbers are test inputs and acceptance goals. No throughput result has bee
 
 ### Load test before enabling wave D
 
-Run on the intended host with an isolated database and synthetic data. Run it on the embedded database first, then on native PostgreSQL with four connections for world writes and jobs and two for operator reads. Use bounded queries and a local SSD. Record CPU, RAM, disk, PostgreSQL version, pool wait, cache state, build and random seed with results.
+Run on the intended host with an isolated database and synthetic data. Measure the current one-session adapter first, then compare a candidate pool with four connections for world writes and jobs and two for operator reads. Use bounded queries and a local SSD. Record CPU, RAM, disk, PostgreSQL version, pool wait, cache state, build and random seed with results.
 
 | Test | Proposed release gate |
 |---|---|

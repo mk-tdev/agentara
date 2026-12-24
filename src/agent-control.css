@@ -1,0 +1,206 @@
+header nav {
+  gap: clamp(5px, 1.1vw, 22px);
+}
+.agent-control .mind {
+  padding: clamp(18px, 2vw, 38px);
+  overflow-wrap: anywhere;
+}
+.mind nav {
+  margin: 8px 0 22px;
+  font-size: 15px;
+}
+.mind nav button {
+  white-space: nowrap;
+}
+.mind h2 {
+  margin: 24px 0 8px;
+}
+.mind select,
+.reset-valley select,
+.reset-valley input {
+  display: block;
+  background: white;
+  color: var(--ink);
+  border-color: #b3c5c5;
+  margin: 6px 0 18px;
+}
+.mind select {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prompt-controls,
+.mind .facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.prompt-controls label {
+  min-width: 0;
+  font-weight: 600;
+}
+.mind .prompt-body {
+  display: block;
+  width: 100%;
+  height: clamp(255px, 35vh, 480px);
+  resize: vertical;
+  border: 1px solid #adc2c1;
+  border-left: 3px solid #2b766c;
+  background: white;
+  color: #14262f;
+  font:
+    15px/1.6 "Overpass Variable",
+    sans-serif;
+  padding: 16px;
+  margin: 10px 0 14px;
+}
+.mind textarea:focus-visible {
+  outline: 2px solid #2b766c;
+}
+.mind .save-actions,
+.reset-valley .save-actions {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  justify-content: space-between;
+}
+.save-actions .primary {
+  width: auto;
+  padding-inline: 21px;
+}
+.save-actions button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.mind details {
+  margin: 12px 0;
+  border-block: 1px solid #c6d4d3;
+  padding: 12px 0;
+}
+.mind summary {
+  font-weight: 650;
+  cursor: pointer;
+  color: #245d59;
+}
+.mind details[open] summary {
+  margin-bottom: 16px;
+}
+.mind .verbatim,
+.mind pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 15px;
+  background: white;
+  font: 13px/1.55 var(--mono);
+}
+.mind p {
+  line-height: 1.5;
+}
+.mind p[role="status"] {
+  margin: 14px 0;
+  color: #47626c;
+  font-size: 13px;
+}
+.mind p[role="alert"],
+.reset-valley p[role="alert"] {
+  color: #ab1f22;
+}
+.mind .facts > div,
+.mind .contact {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.mind-status {
+  padding: clamp(14px, 1.6vw, 32px);
+  background: #172832;
+}
+.mind-status section {
+  padding: 17px 0;
+  border-top: 1px solid #39505b;
+}
+.mind-status h3 {
+  margin: 6px 0;
+}
+.mind-status small {
+  color: #99bdc6;
+}
+.mind-status p {
+  color: #c0d1d8;
+}
+.mind-status progress {
+  margin: 5px 0;
+  width: 100%;
+  height: 10px;
+  accent-color: #58c6ac;
+}
+.mind-status section button {
+  color: var(--sea);
+  margin: 5px 0;
+}
+.mind-status .danger {
+  display: block;
+  width: 100%;
+  border: 1px solid #c5706c;
+  color: #ffaca5;
+  padding: 12px;
+}
+.mind-status .danger:hover {
+  color: white;
+  background: #aa2f36;
+}
+.reset-valley {
+  width: min(500px, 95vw);
+  max-height: 92dvh;
+  overflow: auto;
+  background: var(--paper);
+  color: var(--ink);
+  border: none;
+  border-top: 5px solid var(--red);
+  padding: 25px;
+}
+.reset-valley::backdrop {
+  background: #05111ad9;
+}
+.reset-valley h1 {
+  margin: 12px 0;
+}
+.reset-valley small {
+  color: var(--red);
+}
+.reset-valley p {
+  color: #283b45;
+  line-height: 1.5;
+  margin: 13px 0;
+}
+.reset-valley label {
+  display: block;
+}
+@media (max-width: 1050px) {
+  header nav {
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+  header nav button {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 850px) {
+  .agent-control .mind {
+    max-height: none;
+  }
+  .mind nav {
+    height: 48px;
+  }
+  .prompt-controls {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .mind .line {
+    flex-wrap: wrap;
+  }
+  .mind .prompt-body {
+    font-size: 16px;
+  }
+  .mind-status .profile {
+    max-width: 340px;
+  }
+}

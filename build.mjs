@@ -3,7 +3,7 @@ import { copyFile, rm } from "node:fs/promises";
 // dist holds nothing but build output.
 await rm("dist", { recursive: true, force: true });
 await build({
-  entryPoints: ["src/main.jsx"],
+  entryPoints: ["src/main.jsx", "src/mission.jsx"],
   bundle: true,
   minify: true,
   format: "esm",
@@ -12,3 +12,5 @@ await build({
   define: { "process.env.NODE_ENV": '"production"' },
 });
 await copyFile("src/index.html", "dist/index.html");
+await copyFile("src/mission.html", "dist/mission.html");
+await copyFile("src/atlas.svg", "dist/atlas.svg");

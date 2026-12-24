@@ -2,7 +2,9 @@
 
 [Phase 2 plan](../../PHASE_2_IMPLEMENTATION_PLAN.md) · [Mission Control](mission-control.md) · [Data architecture](architecture.md)
 
-**Everyone is accounted for at launch.** Index all 50 in Mission Control from the first stage. Enable autonomous turns for the first five only. Each subsequent wave inherits the same tested memory, planner, permissions and provider controls. The remaining residents continue their normal routines and visitor interactions.
+**Run modes.** The full local society enables all 50. The enrollment waves below describe the five-person pilot and later evaluation cohorts.
+
+**Pilot procedure.** Index all 50 in Mission Control from the first stage. Enable autonomous turns for the first five only. Each subsequent wave inherits the same tested memory, planner, permissions and provider controls. The remaining residents continue their normal routines and visitor interactions.
 
 ## How to use the register
 

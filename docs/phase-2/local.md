@@ -1,0 +1,125 @@
+# Run the 50-resident society
+
+[Plan](../../PHASE_2_IMPLEMENTATION_PLAN.md) · [Architecture](architecture.md) · [Release checklist](operations.md)
+
+## Start on your machine
+
+Use Node.js 24 and Docker Compose. From the project root on a fresh checkout run the following.
+
+```sh
+npm ci
+npm run db:up
+npm run valley
+```
+
+Open [Mission Control](http://127.0.0.1:4174/mission) and [the 3D valley](http://127.0.0.1:4174/). The loop runs when the valley is connected or Mission Control has polled in the last eight seconds. One simulated minute lasts two seconds at 1×. Change speed in the 3D valley. The console refreshes about every 1.5 seconds. Life records read committed history, so new events may take another checkpoint to appear.
+
+| Command | Scope |
+|---|---|
+| `npm run dev` | Original valley on port 4173, original PGlite folder and .env.local. Docker is optional here. |
+| `npm run valley` | All 50 residents make local decisions and may talk. The visitor and ferry parties keep their own routines. |
+| `npm run pilot` | Same PostgreSQL world with Kenji, Kofi, Mei, Petra and Mateo enabled. Stop the other Phase 2 process first. Switching to five cancels pending plans involving excluded residents on the next social update. |
+| `npm test` | Existing tests plus social scenarios using temporary in-process databases. |
+| `npm run test:postgres` | Creates a random, disposable database on the local Compose instance. Exercises the Node adapter, owner lock, receipts, privacy, routing, restart and 50-person simulation. Removes the test database afterward. |
+| `npm run db:stop` | Stop the database after stopping the Node server with Ctrl+C. The volume remains. |
+
+**The first Phase 2 launch starts a new world.** These modes never import the old save automatically. Keep the legacy world intact. A future migration should follow [the reconciliation checklist](operations.md#3-move-to-postgresql-without-losing-the-current-valley) on an isolated copy.
+
+## Follow a day
+
+1. Press / in the Valley tab and type a name. Select a resident and open their life record. Inspect decisions, household, memories and the two directions of a relationship. Return with Escape.
+2. Check **Plans** after people have had time to meet. The first invitations depend on who is within speaking range. A counteroffer can move a walk past a shift. Invitations expire on separation. Rain or a time jump can prevent a meeting. A completed walk requires two verified arrivals at the final destination.
+3. Use **System** for the first five or town default, or a person's life record for an override. Select **Inherit default** to clear an override. Saving checks the configuration revision and preserves the person's identity. All 50 are eligible for local reasoning even with zero provider calls.
+4. To test a restart, note the day, selected life event, relationship and wallet. Stop Node, restart the same mode and check the record. Never run two clocks against one world. The database session lock rejects the second owner.
+
+## Living in the valley
+
+- In Phase 2 each wallet starts at $100, including the visitor and travelers. Every seven simulated days from the first 9:42 AM, balances return to exactly $100. Purchases debit the account. Work still controls the daily schedule, but no longer adds shift pay. No message about the funding source enters memory. The original embedded game has separate economics.
+- Everyone gets the valley’s public places, goods and prices. The personal record adds home, interests, duties and known relationships. Free time has no fixed afternoon slot. When a resident has time, the model can pick an available place, stay where they are, go home or leave time open. It can propose a duration of 20 to 180 minutes. Walking continues while a provider responds. A late answer is discarded if the resident has already left. A stay at the same spot can extend a visit by up to 25 minutes, followed by time for local activity. Visits use one countdown starting at arrival. Work rounds use normal collision checks without repeating purchases or work check-ins. Mission Control shows daily priorities based on shifts, weather, meals, interests and recent visits. A later choice depends on travel, current activities, commitments, work or school, sleep and weather. Younger children have a smaller set of destinations and an earlier curfew. Local rules handle short activities between choices. The rules handle travel and transactions, so a decision alone does not prove arrival.
+- An arrival near someone may add a contact to the life record. “Caught up with” records proximity. Only a message event records spoken words. Eligible model residents can choose to greet each other or pass, even without time for a walk. An exchange stops if they separate. Nobody needs a scheduled group event to talk.
+- Ask a neighbor where they live or invite them for a walk. Short, unambiguous questions about a home or a walk pass local input checks. Other requests go through contextual screening for harmful or sexual intent. The server checks every model reply before showing, speaking or saving it. Classifier payloads are redacted in the ledger. Allowed inputs still go to the provider and can appear in saved requests.
+- A free adult resident can accept a public walk. Choose **Start walk** after they agree. The invitation expires after ten simulated minutes, another turn or leaving the conversation. The server checks proximity, current duties and the resident’s decision. A spoken suggestion on its own never moves the visitor. The clock stays paused if you accepted while paused.
+- A visitor can address all 50 residents. When neither a personal nor a town route is set, direct visitor chat can use the pilot’s provider, including for a resident whose background routine is local. An explicit local route blocks that fallback. One complete visitor exchange typically requires two or three calls, all charged to the same allowance. Without an available safety check the server withholds the exchange.
+
+## Agent Control
+
+Open [Agent Control](http://127.0.0.1:4174/mission#agents) and select a resident. All 50 have separate lives, including those set to local rules. You can prepare prompts before enabling a provider.
+
+- **Prompts** starts with the resident’s actual profile, home, relationships, job, shift, interests and goals. Edit the personal identity or set shared and individual instructions for the valley, everyday voice, free time, chance encounters, visitor chat, opening a conversation, responding and group discussion. Each layer accepts up to 3,000 UTF-8 bytes. Saving creates a revision and applies on the next model turn. Restoring a personal layer resumes inheritance. The simulation still controls permissions, schedules, movement and transactions. Editing a biography cannot reassign a house or create a real friendship.
+- **Context** shows the current day, completed days, activity, location, destination, nearby residents, known people, commitments, weather, wallet and schedule. The preview shows the saved visitor context before an incoming question. For other audiences the server builds a separate view of memory.
+- **Memory** condenses older events into dated counts and selected excerpts when the recent buffer crosses 5,200 UTF-8 bytes. The server keeps daily life, visitor, pair and group memories separate. No provider call is needed. The assembled instructions and input have a 24,000-byte application budget, independent of any particular model’s token window. Old excerpts can fall out of working memory. Visitor questions can retrieve up to two older exchanges by keyword. Open the life record for the full timeline and use Message for conversations. Existing worlds rebuild missing journals from recorded events on startup.
+- In **Conversations**, click **View prompt** beside a spoken line to open the exact request for its speaker. You can also open individual calls directly from the call ledger.
+- **Requests** shows the instructions and input for each new provider attempt, including private messages. Historic calls from before this feature lack request snapshots. Provider credentials stay outside the prompt. Never put secrets in an instruction. Keep access to this console and its database private.
+
+### Master reset
+
+Use **Master reset** in Agent Control, choose a scope, then type **RESET VALLEY** and confirm. Back up first if you want to recover the world. Both options restart at Day 1, 9:42 AM with the original households, starting balances and inventory. They erase the current Phase 2 lives, history, plans, relationships learned during play, economy, visitor progress and model request contents. The server rejects a stale confirmation or an active conversation. It resets only the application tables in one transaction.
+
+- **Everything in Phase 2** also clears prompt edits, saved provider keys, routes, usage counters and cost records. All routes return to local rules. Environment keys remain available if you choose a provider again. The independent UTC spending total survives even a full reset, so restarting a world cannot reopen a spent budget.
+- **Lives and economy only** keeps prompts, routes, encrypted provider keys and usage and cost records. Paid activity can resume immediately.
+
+Neither option touches the separate embedded save, environment files, backups, browser photos, external provider records or existing charges.
+
+## How residents talk and make plans
+
+- In **Agent Control → Prompts**, the shared **Everyday voice** layer applies to spoken turns. A resident can have a personal override. The world and identity layers also inform free time. **Chance encounter**, **Start a conversation**, and **Reply or negotiate** give the speaker a choice of speaking, staying silent or leaving. There is no required topic, relationship outcome or number of turns.
+- Each nearby pair shares what was said. Each speaker sees their own memory and appraisal of the other. The latest 32 spoken turns fit in the working transcript subject to the context budget. Both journals keep the full conversation. Either resident can say goodbye or leave silently. Separation, sleep, imminent commitments, invalid or repeated output, or loss of model access can also end an exchange. The server does not retry a saved in-flight turn after a restart.
+- **Conversations** shows the transcript, calls and decisions. **Network** and **Life record → People** show each direction separately. A speaker may become warmer or cooler after listening, with at most one point of conversational change per direction per encounter. Friendship is a separate choice. Only two positive choices count as mutual. Existing biography ties and household membership remain intact.
+- A spoken proposal can name a public meeting place and time today or tomorrow. A counteroffer replaces it. The engine checks the location, time, travel and duties. Only the other resident can accept a valid open offer. Plans require physical arrival to count as a meeting. A walk also has to reach its destination. A casual suggestion in speech does not create a booking.
+- The optional operator-arranged five-person discussion is separate from spontaneous conversations. It does not run by default.
+
+## Live conversations and costs
+
+1. In [System](http://127.0.0.1:4174/mission#system), select **First five residents**. Set provider and model together. Save the route. The order is personal override, first five where applicable, then town default. Select Local rules to stop model use at that scope. Personal overrides still win.
+2. **Server credentials** shows each provider's source. The server loads provider keys from the process or .env.pilot, then falls back to .env. An owner-saved credential takes precedence for the entire provider. Removing that override restores the environment key if present. This is separate from revoking a key with the provider. A key never belongs in the model field.
+3. [Conversations](http://127.0.0.1:4174/mission#conversations) shows the current group discussion and recent exchanges. **Arrange discussion** needs ten calls remaining, a credential and an active model for each participant. The five finish previous plans and walk to Market Square. Each speaks twice in a fixed order, with new lines generated from their own profile, local timetable, approved locations and previous turns. The operator sets the topic. The dialogue can still contain mistakes. It never changes bookings or the map. Separation, weather, interrupted turns or a missing provider end the session.
+4. **Provider calls** shows the latest 100 attempts, including errors, latency and reported usage. The daily total includes all logged attempts for the UTC date. One call shared among five life records counts once. Failed requests can count toward the limit with unknown charges. A stale or malformed reply can incur a cost even if it is discarded.
+5. Prices are estimates in USD based on reported token counts. The defaults use standard prices for [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [GPT-5.4 nano](https://developers.openai.com/api/docs/models/gpt-5.4-nano) and [GPT-4.1 nano](https://developers.openai.com/api/docs/models/gpt-4.1-nano). For a different model or contract, **Set custom pricing** accepts four per-million rates. Stored call costs remain fixed when rates change. Unpriced usage is flagged. Compare with provider billing for discounts, tiers, fees and actual invoices.
+
+### First observed session (before autonomous choices)
+
+Day 1, Friday, Market Square. All five were physically present before speaking. Ten GPT-6 Luna turns used 3,904 input and 344 output tokens with a calculated standard-rate cost of $0.0005624. The group discussed an easy training walk, a trail check and a tentative 4:15 meeting. The dialogue assumed school on Saturday, misstated some duty times and invented a paved loop. The original record remains intact. Future prompts include actual weekday, personal duty hours and known places. A fixture verifies that Kofi sees school closed on Saturday. This revised prompt has not been replayed against a paid model.
+
+## Optional external reasoning
+
+Keep the default for free offline operation. To enable inference create the ignored file `.env.pilot` locally. Set `PHASE2_DAILY_USD=5` and only the keys you need. Restart the server and choose a provider and model ID in Mission Control. An optional `PHASE2_DAILY_CALLS` sets a second limit for bounded tests. Leaving both variables unset disables external calls.
+
+The server allows up to $5 per real UTC day across all residents and providers. Lower dollar limits are supported. The PostgreSQL table `pilot_spend` holds the shared amount across restarts and resets. The gateway reserves estimated cost using input bytes, a framing allowance, the highest input tier and output limits. It reconciles to reported usage when available and keeps the hold for unknown charges. Routes without rates cannot make calls. When the next reservation will not fit, the town uses local simulation until midnight UTC. The estimate depends on configured prices, provider metering and tokenization. Provider-side billing controls are a separate safeguard.
+
+| Route | Server variable | Request protocol |
+|---|---|---|
+| OpenAI | `OPENAI_API_KEY` | [Chat completions](https://platform.openai.com/docs/api-reference/chat) |
+| Anthropic Claude | `ANTHROPIC_API_KEY` | [Messages](https://platform.claude.com/docs/en/api/messages/create) |
+| Ollama Cloud | `OLLAMA_API_KEY` | [Cloud chat](https://docs.ollama.com/cloud) |
+| Google Gemini | `GEMINI_API_KEY` | [OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai) |
+
+Use a text model compatible with the route. Model calls cover free-time choices, chance encounters, nearby openings and replies, arranged group turns, visitor chat and safety checks. They use dialogue from the relevant participants only. No cloud transcripts are needed to resume. Local rules keep residents moving and arranging walks. A resident without an available model gives no scripted reply to a visitor. A failed model turn ends an arranged discussion. Never enter a key as a model ID. Model IDs are stored in the database and visible to the owner.
+
+## Owner access and key recovery
+
+On a trusted loopback machine the console is local by default. To require sign-in set PHASE2_OWNER_TOKEN to a high-entropy owner secret of at least 32 characters and restart. The control API then requires an HttpOnly, SameSite session expiring in one hour. Signing out invalidates it on the server. Production mode also requires PHASE2_VAULT_KEY, a base64-encoded 32-byte key held outside PostgreSQL. Public operation additionally needs HTTPS and the deployment work below.
+
+Locally the first key save generates .pilot/vault-key unless the server has a vault key. Back it up separately from the database. The pilot_credentials table contains AES-256-GCM ciphertext bound to the provider. Losing the vault key prevents decryption. The pilot_calls table holds per-request metadata and the instructions and context assembled for each new call. Transcripts, including visitor questions, remain sensitive owner data in pilot_events. Restrict and encrypt backups. Review visitor consent and retention before public launch.
+
+## Storage and recovery
+
+The local service uses PostgreSQL 16 in the named Docker volume `agentara_phase2` on loopback port 55432. The bootstrap tool creates a random password in `.pilot/db-password` once. Preserve it with the volume. Keep the file out of Git and out of screenshots. Destroying the volume deletes the new society. Never use a volume-removing Compose command as a restart.
+
+The `agentara` schema stores the ordinary town, wallets, chats and MCP economy. Each checkpoint atomically updates the town, bounded per-person working memory, relationship changes, plans and appended timeline rows. A person is identified by a frozen roster slot. Opening a previously saved world with a changed name/order fails closed. The registry needs a reviewed migration for any such changes. `pilot_routes` holds the active revision, `pilot_usage` the UTC reservations, `pilot_events` the life index and `pilot_state` the social checkpoint. Node.js supplies the base personas and prompt defaults. The pilot_prompts table stores shared and personal prompt revisions. The pilot_state checkpoint includes compacted journals. See the longer-term storage and auditing design in [architecture.md](architecture.md).
+
+Stop the Node server before a planned backup. Keep the database running. Save the dump in a private location outside the repository. These examples use the local Docker configuration.
+
+```sh
+umask 077
+docker compose exec -T db pg_dump -U agentara -Fc valley > "$HOME/agentara-$(date +%Y%m%d-%H%M%S).dump"
+```
+
+Test restoration into a new empty database with `pg_restore --exit-on-error`. Verify the clock, actor count, latest plan, usage, balances and receipts before considering cutover. A crash can leave a committed purchase ahead of its next motion checkpoint. Full command reconciliation remains a release gate.
+
+## Deployment decision
+
+[Supabase Free](https://supabase.com/pricing) includes PostgreSQL with 500 MB database storage and 5 GB egress. Fifty people alone do not determine whether it fits. At 10,000 entries of 1 KiB each per simulated day the example workload would use about 10 MB daily before extra tables, indexes or storage overhead. These are assumptions, not a measured capacity limit. [Vercel Hobby functions](https://vercel.com/docs/functions/configuring-functions/duration) have a 300-second limit with Fluid compute. This simulation needs one continuous clock while observed.
+
+Use Docker PostgreSQL locally. For a future AWS deployment, package Node.js, the static clients and assets as one service. Use [ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_services.html) with one active task, a private [RDS PostgreSQL instance in a VPC](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html) and [automated backups](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html). Drain the previous owner before a replacement takes the lock. Put credentials in Secrets Manager. Test certificate validation, a separate migration role, backup restoration, rolling restarts, server-sent event reconnection and cost alarms.
+
+**Keep this build local.** The current owner boundary is a trusted loopback machine. The optional owner gate protects the control endpoint only. Before exposing any endpoint, add TLS, managed owner identity with revocation, role checks, origin controls, filtered visitor access, rate limits and a public-host configuration. Rehearse against a separate copy. No AWS or Supabase resources are provisioned by these commands.
