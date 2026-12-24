@@ -55,6 +55,10 @@ if (process.env.VERIFY_OBSERVATION === "1") {
     assert.equal(check.status, 200);
     if (action === "export")
       assert.ok(Object.values(check.data.metrics).every(Number.isInteger));
+    if (action === "export" && process.env.VERIFY_COMMITMENTS === "1") {
+      for (const metric of ["attended", "finished", "missed", "cancelled"])
+        assert.ok(Number.isInteger(check.data.metrics[metric]));
+    }
     if (action === "routing") assert.equal(check.data.tasks.length, 5);
     if (action === "observe") assert.ok(Array.isArray(check.data.events));
   }

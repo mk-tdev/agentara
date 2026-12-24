@@ -280,7 +280,7 @@ export function leap(s, time) {
   s.time = time;
   prepare(s);
 }
-function destination(s, i, key, night = false) {
+function destination(s, i, key, night = false, rendezvous = false) {
   const p = s.people[i],
     info = folk[i],
     room = rooms[key];
@@ -310,7 +310,7 @@ function destination(s, i, key, night = false) {
   } else {
     const [x, z] = spots[key];
     let pos = [x, z];
-    const j = openStation(s, key, p);
+    const j = rendezvous ? -1 : openStation(s, key, p);
     if (j >= 0) {
       const station = gatherings[key].stations[j];
       journey(p, null, station.pos);
@@ -1296,8 +1296,13 @@ export function simulation(s, store, social) {
           } else arrived(i);
         }
       } else if (meeting) {
-        if (p.last !== meeting || (rooms[meeting] && p.room !== meeting))
-          destination(s, i, meeting);
+        const together = social.rendezvous?.(i, meeting);
+        if (
+          p.last !== meeting ||
+          (rooms[meeting] && p.room !== meeting) ||
+          (together && (p.room || distance(p.pos, spots[meeting]) >= 5))
+        )
+          destination(s, i, meeting, false, together);
         else p.wait = Math.max(0, p.wait - dt * speed);
       } else if ((p.wait -= dt * speed) <= 0 || leaving(i)) {
         const info = profiles[i],
@@ -1315,6 +1320,10 @@ export function simulation(s, store, social) {
           if (social) workRound(i);
           else if (p.last === info.work && draw(s) < 0.3)
             destination(s, i, info.work);
+          continue;
+        }
+        if (!night && social?.permits?.(i, next) === false) {
+          p.wait = 10;
           continue;
         }
         p.plan = null;

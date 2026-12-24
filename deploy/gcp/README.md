@@ -41,4 +41,6 @@ For Phase 2B, add `-e VERIFY_LIVING_MINDS=1` to docker exec on the new build to 
 
 For Phase 2C, keep VERIFY_LIVING_MINDS=1 on both images and add VERIFY_SOCIETY=1 on the candidate only. It checks the owner-only shared calendar, correspondence, custody and ferry records. Use the saved clock and history comparison on the same database before and after. Build from the checked out source and existing verified asset manifest. Keep the previous image and private backup through the rollback window.
 
+For Phase 2E, keep VERIFY_LIVING_MINDS=1, VERIFY_SOCIETY=1 and VERIFY_OBSERVATION=1 on the Phase 2D baseline and candidate. Add VERIFY_COMMITMENTS=1 on the candidate to check the four attendance and outcome counters. Run with zero streams. Rehearse a restored copy through baseline, upgrade, rollback and reopening before switching the service. Existing plans load without schema changes. Never infer old attendance from a scheduled time.
+
 An isolated paid trial uses its own ledger. Set PHASE2_TRIAL_DAY (UTC YYYY-MM-DD) and PHASE2_TRIAL_USD (the combined estimated cost for that date) on the main app container to reserve that amount against the same daily ceiling. The adjustment expires at UTC midnight and never affects guest worlds. Keep the trial transcripts out of the permanent save.

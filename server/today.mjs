@@ -2,7 +2,14 @@
 // asks a model, so it costs nothing to look.
 import { profiles, first } from "../src/map.js";
 
-const kinds = ["message", "visitor", "plan", "proposal", "outcome"];
+const kinds = [
+  "message",
+  "visitor",
+  "plan",
+  "proposal",
+  "outcome",
+  "attendance",
+];
 export async function today(db, day) {
   const from = day * 1440,
     { rows } = await db.query(
@@ -56,14 +63,20 @@ export async function today(db, day) {
       continue;
     }
     // Both people write down what they share. Tell it once.
-    const once = minute + d.text;
+    const once = [d.plan ?? "", minute, d.text].join("/");
     if (seen.has(once)) continue;
     seen.add(once);
     const entry = { minute, i: actor, j: d.other ?? null, text: d.text };
     if (d.kind === "plan" && /^Agreed to/.test(d.text)) plans.push(entry);
-    if (d.kind === "outcome") {
-      if (/ met at |[Cc]ompleted/.test(d.text)) kept.push(entry);
-      else if (/[Mm]issed|did not meet|never met/.test(d.text))
+    if (d.attendance) kept.push(entry);
+    else if (d.kind === "outcome") {
+      if (!d.result && / met at |[Cc]ompleted/.test(d.text)) kept.push(entry);
+      else if (
+        d.result === "missed" ||
+        /[Mm]issed|did not meet|never met|without a verified encounter/.test(
+          d.text,
+        )
+      )
         missed.push(entry);
     }
   }

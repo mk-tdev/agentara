@@ -55,7 +55,7 @@ const wave = [
   45,
   46,
 ];
-const dir = ".pilot/observations";
+const dir = paid ? ".pilot/observations" : ".pilot/observations-2e";
 await mkdir(dir, { recursive: true, mode: 0o700 });
 const tag = [mode, size, seed, days].join("-"),
   base = dir + "/" + tag;
@@ -169,6 +169,21 @@ try {
             "interrupted",
           ].includes(p.status);
         r.revised ||= p.at !== r.at || p.revision > 1;
+        if (
+          r.status !== p.status ||
+          r.metAt !== p.metAt ||
+          (p.ended != null && !r.ended)
+        ) {
+          r.id = p.id;
+          r.pair = p.pair;
+          r.where = p.where;
+          r.metAt = p.metAt;
+          r.ended = p.ended;
+          r.departed = p.departed;
+          r.progress = p.progress;
+          r.reason = p.reason;
+          r.type = p.route ? "outing" : "pair";
+        }
         r.status = p.status;
         plans.set(p.id, r);
       }
@@ -265,10 +280,20 @@ try {
     countered: count((x) => x.revised),
     declined: count((x) => x.status === "declined"),
     completed: count((x) => ["completed", "met"].includes(x.status)),
+    attended: count((x) => x.metAt != null),
+    interrupted: count((x) => x.status === "interrupted"),
+    partial: count((x) => x.status === "partial"),
+    statuses: Object.fromEntries(
+      [...new Set(p.map((x) => x.status))].map((status) => [
+        status,
+        count((x) => x.status === status),
+      ]),
+    ),
     missed: count((x) => x.status === "missed"),
     cancelled: count((x) => x.status === "cancelled"),
     attention: a.overview().attention,
   };
+  await writeFile(base + ".plans.json", JSON.stringify(p), { mode: 0o600 });
   await writeFile(base + ".json", JSON.stringify(summary), { mode: 0o600 });
   console.log(tag, summary.proposals, summary.completed, summary.committed);
   assert.equal(enrolled.filter((e) => e.decisions).length, size);

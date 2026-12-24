@@ -98,6 +98,16 @@ All six ferry parties use local choices and remember recommendations across visi
 
 For an independent local week run `node tools/society-trial.mjs 4096 7`. This uses a fresh in-memory world, no provider access, no guest commands and no arranged encounters. Counts refer to proposals, including those still open at the end. Group completions include verified returns home. The pair totals use the existing pair walk endpoint.
 
+### Commitment and social intelligence
+
+Open [Mission Control → Plans](http://127.0.0.1:4174/mission#plans) as the owner. **Open** shows unresolved invitations and trips. **Met** shows verified attendance. **Missed** shows expired meeting windows. **Disrupted** includes cancellations, interruptions and partial outings. A walk can appear under both Met and Disrupted. Expand any plan to compare the agreement with the observed departures, initial travel estimates, changes of course, arrivals and waiting times. Select a name to inspect that resident. Missing timings on older saves are left blank.
+
+Residents can redirect a journey as a meeting approaches. A pair meeting needs both people physically close together at the agreed spot from five minutes early through 24 minutes late. A group needs its confirmed members at the first stop and any participating visitor physically present within the existing group window. The simulator keeps ordinary obligations, weather, and visitor consent in force. Skipping time never inserts a meeting.
+
+**Observe → Compare** and numeric exports distinguish attended plans, completed routes, misses and cancellations by plan ID within the selected dates. Attendance and completion can fall on different days. New counters start with structured events recorded from Phase 2E onward. **Today** can still recognize older journal entries. A resident remembers their own wait. A private delay in the owner view does not tell a neighbor what happened.
+
+See [the repeat season](commitments.md) for validation, including how to reproduce the local run.
+
 ### Master reset
 
 Use **Master reset** in Agent Control, choose a scope, then type **RESET VALLEY** and confirm. Back up first if you want to recover the world. Both options restart at Day 1, 9:42 AM with the original households, starting balances and inventory. They erase the current Phase 2 lives, history, plans, relationships learned during play, economy, visitor progress and model request contents. The server rejects a stale confirmation or an active conversation. It resets only the application tables in one transaction.

@@ -244,6 +244,9 @@ function History({ api, data, pick }) {
             "favor",
             "correspondence",
             "advice",
+            "journey",
+            "attendance",
+            "reflection",
           ].map((k) => (
             <option key={k}>{k}</option>
           ))}
@@ -453,7 +456,11 @@ function Compare({ api, data }) {
                   <td>{k}</td>
                   <td>{a[k]}</td>
                   <td>{b?.[k]}</td>
-                  <td>{b && (b[k] > a[k] ? "+" : "") + (b[k] - a[k])}</td>
+                  <td>
+                    {b?.[k] != null
+                      ? (b[k] > a[k] ? "+" : "") + (b[k] - a[k])
+                      : "—"}
+                  </td>
                 </tr>
               ))}
           </tbody>

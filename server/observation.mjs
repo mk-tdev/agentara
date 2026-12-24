@@ -70,6 +70,10 @@ export async function observe(db, data, live) {
  count(*) FILTER(WHERE detail->>'kind'='message' AND actor::text=detail->>'speaker')::int lines,
  count(distinct detail->>'conversation') FILTER(WHERE detail->>'kind'='message')::int conversations,
  count(distinct detail->>'plan')::int plans,
+ count(distinct detail->>'plan') FILTER(WHERE detail->>'attendance'='true')::int attended,
+ count(distinct detail->>'plan') FILTER(WHERE detail->>'result'='completed')::int finished,
+ count(distinct detail->>'plan') FILTER(WHERE detail->>'result'='missed')::int missed,
+ count(distinct detail->>'plan') FILTER(WHERE detail->>'result'='cancelled')::int cancelled,
  count(distinct detail->>'favor')::int favors,
  count(distinct detail->>'message') FILTER(WHERE detail->>'kind'='correspondence')::int correspondence,
  count(*) FILTER(WHERE detail->>'progress'='interruption')::int interruptions

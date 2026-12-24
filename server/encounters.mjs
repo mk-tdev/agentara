@@ -3,8 +3,7 @@ import { profiles, spots, clock, first } from "../src/map.js";
 import { dayOff, asleep } from "./simulation.mjs";
 import { weekday } from "../src/almanac.js";
 import { permittedText } from "./boundaries.mjs";
-import { location } from "../src/rooms.js";
-import { minutes } from "../src/hikes.js";
+import { canAttend, preparing } from "./commitments.mjs";
 import {
   shift,
   standing,
@@ -17,6 +16,7 @@ export const turnFormat = [
   'Return one JSON object only: {"action":"talk","say":"your spoken words","feeling":"same","friend":"unsure","impression":""}.',
   "Choose action talk to continue, end for your last words, pass for silence, propose to suggest or change a meeting, accept or decline to answer the other person’s open offer. Only a spoken acceptance of that offer books it. Do not claim a booking in ordinary talk.",
   'To make a plan, use action propose with "slot" set to a letter from openings, and say that same day, time and place aloud in your own way. You may set your own terms instead with "where" (a key from places), "when" (24-hour HH:MM) and "day" (valley day number, today or tomorrow). Add "activity": "meet" or "walk". If openings is empty, do not propose.',
+  "When existingAgreement is present you can propose a replacement. The original remains until both agree. To withdraw in person choose action withdraw and include its exact id and revision. lastMeeting is your own experience. You do not know why someone was absent unless they told you. Decide for yourself whether to discuss it or make another plan.",
   "feeling is how hearing this person changed your opinion of them in this conversation: much warmer, warmer, same, cooler or much cooler. Kindness, a shared joke, being remembered or real help warms people. Being brushed off, nagged, contradicted or let down cools them. Plain small talk is same. friend is yes only if you personally count them as a friend, no if you do not, unsure to leave it as it is. impression is at most 12 words you would never say aloud about how you see them now, or empty. All three are private. Omit say only for pass. Plain speech, no stage directions or speaker prefix.",
 ].join(" ");
 
@@ -38,9 +38,16 @@ export function parseTurn(text) {
   if (!v || typeof v.action !== "string") return;
   const action = v.action.toLowerCase();
   if (
-    !["pass", "end", "talk", "propose", "accept", "decline", "invite"].includes(
-      action,
-    )
+    ![
+      "pass",
+      "end",
+      "talk",
+      "propose",
+      "accept",
+      "decline",
+      "invite",
+      "withdraw",
+    ].includes(action)
   )
     return;
   if (action !== "pass" && (!permittedText(v.say) || !normalized(v.say)))
@@ -91,19 +98,7 @@ export function meeting(pair, v, t, choices, s) {
     return;
   const [h, m] = v.when.split(":").map(Number);
   const at = (v.day - 1) * 1440 + h * 60 + m;
-  if (
-    at <= t ||
-    pair.some((i) => {
-      const p = profiles[i];
-      const lead = minutes(location(s.people[i]), spots[v.where], p.pace);
-      if (at - t < Math.ceil(lead) + 5) return true;
-      for (let u = at - Math.min(70, Math.ceil(lead)); u <= at + 30; u++)
-        if (asleep(p, u % 1440) || onDuty(i, u) || (p.child && u % 1440 > 1140))
-          return true;
-      return false;
-    })
-  )
-    return;
+  if (!canAttend(s, pair, v.where, at, t)) return;
   return { where: v.where, at, activity: v.activity };
 }
 
@@ -222,7 +217,7 @@ export function conversations({
         !gathering(i) &&
         p.pose !== "sleep" &&
         !asleep(profiles[i], t % 1440) &&
-        (!plan || plan.at - t > 70) &&
+        !preparing(plan, i, t) &&
         (!onDuty(i, t) || onDuty(i, c.start))
       );
     });
@@ -348,9 +343,22 @@ export function conversations({
     const venuesForPair = c.pair.some((k) => profiles[k].child)
       ? ["park", "playground", "linden"]
       : venues;
-    const choices = c.pair.some(current)
-      ? {}
-      : Object.fromEntries(venuesForPair.map((k) => [k, spots[k][2]]));
+    const shared = () => {
+      const p = current(i);
+      return p &&
+        p === current(j) &&
+        p.status === "confirmed" &&
+        !p.route &&
+        p.pair.length === 2
+        ? p
+        : null;
+    };
+    const prior = shared(),
+      revision = prior?.revision ?? 1;
+    const choices =
+      !prior && c.pair.some(current)
+        ? {}
+        : Object.fromEntries(venuesForPair.map((k) => [k, spots[k][2]]));
     const slots =
       Object.keys(choices).length && c.count
         ? openings(c.pair, now(), choices, s)
@@ -358,6 +366,15 @@ export function conversations({
     const last = c.said.at(-1);
     const offer = c.offer;
     const turnData = {
+      existingAgreement: prior
+        ? {
+            id: prior.id,
+            revision,
+            day: dayOf(prior.at),
+            time: clock(prior.at),
+            where: spots[prior.where][2],
+          }
+        : undefined,
       with: profiles[j].name,
       heard: last?.text,
       said: c.said.map((e) => ({
@@ -366,6 +383,7 @@ export function conversations({
       })),
       relationship: {
         ...disposition(m.people[i].bonds[j], now()),
+        lastMeeting: m.people[i].bonds[j]?.lastMeeting,
         affinity: m.people[i].links[j] ?? 0,
         standing: standing(m.people[i].links[j] ?? 0),
         friend: m.people[i].bonds[j]?.friend ?? false,
@@ -454,7 +472,9 @@ export function conversations({
             choices,
             s,
           );
-          c.offer = proposal ? { ...proposal, by: i } : null;
+          c.offer = proposal
+            ? { ...proposal, by: i, replaces: prior?.id, revision }
+            : null;
           if (proposal)
             both(
               { pair: c.pair },
@@ -469,12 +489,16 @@ export function conversations({
                 " at " +
                 clock(proposal.at) +
                 ".",
-              { conversation: c.id },
+              {
+                conversation: c.id,
+                plan: prior?.id,
+                revision: prior ? revision + 1 : undefined,
+              },
             );
           else {
             c.feedback = {
-              [i]: "That proposal was not schedulable. No commitment exists.",
-              [j]: "That time or place does not work for the two of you, so there is nothing to accept. Say so, or propose one of your own openings.",
+              [i]: "That proposal was not schedulable. Existing agreements are unchanged.",
+              [j]: "That proposal did not fit both schedules. Any previous agreement still stands.",
             };
             both(
               { pair: c.pair },
@@ -484,15 +508,52 @@ export function conversations({
               { conversation: c.id },
             );
           }
+        } else if (
+          v.action === "withdraw" &&
+          prior &&
+          prior === shared() &&
+          v.id === prior.id &&
+          v.revision === revision &&
+          (prior.revision ?? 1) === revision
+        ) {
+          c.offer = null;
+          prior.status = "cancelled";
+          prior.ended = now();
+          prior.reason = first(i) + " withdrew in person.";
+          both(prior, "outcome", prior.reason, {
+            conversation: c.id,
+            by: i,
+            result: "cancelled",
+          });
         } else if (v.action === "accept" || v.action === "decline") {
           if (offer?.by === j) {
             const ok =
               v.action === "accept" &&
               offer.at > now() &&
-              !c.pair.some(current);
+              (offer.replaces != null
+                ? prior &&
+                  prior === shared() &&
+                  prior.id === offer.replaces &&
+                  (prior.revision ?? 1) === offer.revision
+                : !c.pair.some(current)) &&
+              meeting(
+                c.pair,
+                {
+                  where: offer.where,
+                  when: [Math.floor(offer.at / 60) % 24, offer.at % 60]
+                    .map((x) => String(x).padStart(2, "0"))
+                    .join(":"),
+                  day: dayOf(offer.at),
+                  activity: offer.activity,
+                },
+                now(),
+                choices,
+                s,
+              );
             if (ok) {
               const p = {
-                id: ++m.sequence,
+                id: prior?.id ?? ++m.sequence,
+                revision: prior ? revision + 1 : 1,
                 pair: [j, i],
                 sent: c.start,
                 status: "confirmed",
@@ -501,7 +562,19 @@ export function conversations({
                 activity: offer.activity,
                 conversation: c.id,
               };
-              m.plans.unshift(p);
+              if (prior) {
+                p.revisions = [
+                  ...(prior.revisions ?? []),
+                  {
+                    at: prior.at,
+                    where: prior.where,
+                    activity: prior.activity,
+                    revision,
+                    changed: now(),
+                  },
+                ].slice(-12);
+                m.plans[m.plans.indexOf(prior)] = p;
+              } else m.plans.unshift(p);
               both(
                 p,
                 "plan",

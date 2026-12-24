@@ -1097,3 +1097,92 @@ header nav button {
     padding: 8px;
   }
 }
+
+.bookings {
+  margin-bottom: 26px;
+}
+.bookings nav {
+  height: auto;
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 2px solid var(--ink);
+  gap: 4px;
+}
+.bookings nav button {
+  padding: 9px 10px;
+  border: 0;
+}
+.bookings nav button[aria-pressed="true"] {
+  color: white;
+  background: var(--ink);
+}
+.bookings nav b {
+  margin-left: 4px;
+  font: 12px var(--mono);
+}
+.bookings > p {
+  color: #405866;
+  font-size: 13px;
+  margin: 12px 0;
+}
+.bookings details {
+  border-top: 1px solid var(--line);
+}
+.bookings summary {
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 102px;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 4px;
+}
+.bookings summary:hover,
+.bookings details[open] summary {
+  background: #e0ebe9;
+}
+.bookings summary strong {
+  display: block;
+  font-size: 17px;
+  margin-top: 3px;
+}
+.bookings summary b {
+  text-align: right;
+  font: 12px var(--mono);
+  text-transform: uppercase;
+}
+.bookings [data-state="missed"],
+.bookings [data-state="interrupted"] {
+  color: #ab2429;
+}
+.bookings [data-state="completed"],
+.bookings [data-state="met"],
+.bookings .arrival {
+  color: #006b57;
+}
+.logbook {
+  padding: 10px 16px;
+  background: white;
+  border-left: 3px solid #277967;
+  overflow-wrap: anywhere;
+}
+.journey {
+  padding: 10px 0;
+  border-block-start: 1px solid var(--line);
+}
+.journey button {
+  color: #14655e;
+  font-weight: bold;
+  margin-right: 12px;
+}
+.journey span:not(:empty) {
+  display: block;
+  margin-top: 3px;
+}
+@media (max-width: 1120px) {
+  .bookings summary {
+    grid-template-columns: minmax(0, 1fr) 96px;
+  }
+  .bookings .heads {
+    display: none;
+  }
+}

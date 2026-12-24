@@ -1,3 +1,14 @@
+import {
+  canAttend,
+  working,
+  here,
+  fits,
+  travel,
+  departure,
+  preparing,
+  prepareTravel,
+  finishTravel,
+} from "./commitments.mjs";
 import { community } from "./community.mjs";
 import { seatNear } from "../src/seats.js";
 import { archivedSpeech } from "./recall.mjs";
@@ -159,6 +170,19 @@ export async function society(
   function build(i, task, turn, other, archive) {
     const life = state(i);
     const trip = commons?.calendar.active(i);
+    const booking = current(i);
+    if (
+      booking &&
+      task === "leisure" &&
+      ["confirmed", "travelling"].includes(booking.status)
+    ) {
+      life.commitment = {
+        meeting: spots[booking.where][2],
+        minute: booking.at,
+        now: now(),
+        leaveBy: departure(s, booking, i),
+      };
+    }
     if (trip && task === "leisure")
       life.calendar = {
         route: trip.route,
@@ -259,6 +283,7 @@ export async function society(
       const other = p.pair.find((j) => j !== actor);
       const event = {
         plan: p.id,
+        revision: p.revision,
         conversation: p.conversation,
         other,
         ...detail,
@@ -316,10 +341,16 @@ export async function society(
     if (a.work && earliest + 100 < midnight + a.shift) return earliest;
     return Math.max(earliest, midnight + freeAfter(i, t) + 75);
   }
-  function mark(p, status, reason) {
+  function mark(p, status, reason, witnessed = true) {
     p.status = status;
     p.ended = now();
+    p.reason = reason;
+    if (status === "met" || status === "cancelled" || status === "missed") {
+      if (witnessed && !skipping && !closing)
+        finishTravel(s, p, now(), occupied);
+    }
     if (status === "met") {
+      p.metAt = now();
       for (const i of p.pair) {
         const j = p.pair.find((v) => v !== i);
         m.people[i].links[j] = Math.min(
@@ -330,20 +361,90 @@ export async function society(
         experience(m.people[i], j, now(), "meeting", p.id, 2);
       }
     }
-    both(p, "outcome", reason);
+    both(p, "outcome", reason, {
+      result: status,
+      ...(status === "met" ? { attendance: true } : {}),
+    });
+    if (
+      witnessed &&
+      ["met", "missed"].includes(status) &&
+      !skipping &&
+      !closing &&
+      p.progress
+    ) {
+      for (const i of p.pair) {
+        const j = p.pair.find((k) => k !== i),
+          row = p.progress[i];
+        if (!row) continue;
+        const mind = m.people[i];
+        const bond = (mind.bonds[j] ??= { spoken: 0, friend: false });
+        // Only what I witnessed is available in my next conversation with this person.
+        const outcome =
+          status === "met"
+            ? "met"
+            : row.waited > 0
+              ? "waited without meeting"
+              : "did not meet";
+        bond.lastMeeting = {
+          at: p.at,
+          place: spots[p.where][2],
+          outcome,
+          waited: row.waited ?? 0,
+        };
+        if (status === "missed" && row.waited > 0) {
+          record(
+            i,
+            "reflection",
+            "Waited " +
+              row.waited +
+              " min at " +
+              spots[p.where][2] +
+              " without meeting " +
+              first(j) +
+              ".",
+            { private: true, plan: p.id, other: j },
+          );
+        }
+        // A late journey changes my own planning buffer. No inference about the other person's motives.
+        if (
+          (status === "missed" &&
+            row.arrived == null &&
+            p.departed?.[i] != null &&
+            !row.delay) ||
+          row.arrived > p.at + 5
+        ) {
+          mind.margin = Math.min(30, (mind.margin ?? 0) + 8);
+          record(
+            i,
+            "reflection",
+            "Allow more travel time for the next appointment.",
+            { private: true, plan: p.id, margin: mind.margin },
+          );
+        } else if (status === "met" && mind.margin && row.arrived <= p.at)
+          mind.margin = Math.max(0, mind.margin - 2);
+      }
+    }
   }
   // Only the offline simulator uses a calculated invitation. Live residents choose their own terms.
   function localInvite(i, j) {
     const a = now(),
       day = Math.floor(a / 1440),
       where = venue(i, j, day);
-    const at = Math.ceil(Math.max(slot(i, a), slot(j, a)) / 10) * 10;
+    const at =
+      Math.ceil(
+        Math.max(
+          ...[i, j].map((k) =>
+            Math.max(slot(k, a), a + travel(k, location(s.people[k]), where)),
+          ),
+        ) / 10,
+      ) * 10;
     if (at - day * 1440 > 1190) return;
     const p = {
       id: ++m.sequence,
       pair: [i, j],
       where,
       at,
+      revision: 1,
       status: "invited",
       sent: a,
     };
@@ -371,25 +472,18 @@ export async function society(
     );
   }
   function localResponse(p) {
-    if (p.chatOnly || p.spoken || !p.pair.every(local))
+    if (p.chatOnly || p.spoken || !p.pair.every((i) => local(i)))
       return mark(p, "expired", "The previous invitation is no longer active.");
-    const [, j] = p.pair;
-    const available = slot(j, p.at - 100);
-    const proposed = Math.max(available, p.at);
-    if (proposed % 1440 > 1160 || p.at - now() < 60)
+    if (
+      p.at % 1440 > 1160 ||
+      p.at - now() < 60 ||
+      !canAttend(s, p.pair, p.where, p.at, now())
+    )
       return mark(
         p,
         "declined",
         "The invitation conflicted with the day's schedule.",
       );
-    if (proposed !== p.at) {
-      p.at = proposed;
-      both(
-        p,
-        "plan",
-        names[j] + " requested a later time at " + clock(p.at) + ".",
-      );
-    }
     p.status = "confirmed";
     both(
       p,
@@ -445,19 +539,32 @@ export async function society(
       }
       return;
     }
-    if (t < p.at - 70) return;
-    if (wetOut(t, s.sky))
+    p.margin ??= Object.fromEntries(
+      p.pair.map((i) => [i, m.people[i].margin ?? 0]),
+    );
+    const due = p.pair.some(
+      (i) =>
+        p.departed?.[i] != null || (p.at - t <= 360 && t >= departure(s, p, i)),
+    );
+    if (t < p.at - 70 && !due) return;
+    if (wetOut(t, s.sky)) {
+      if (!due) return;
       return mark(
         p,
         "cancelled",
         "Called off the outdoor plan because of the weather.",
       );
+    }
     p.status = "travelling";
+    for (const i of p.pair) {
+      if (prepareTravel(s, p, i, t, occupied, record)) {
+        const mind = m.people[i];
+        if (mind.leisure?.place !== p.where) mind.leisure = null;
+      }
+    }
     const arrived = p.pair.every((i) => {
       const person = s.people[i];
-      return (
-        !occupied(i) && !person.trip && !person.room && person.last === p.where
-      );
+      return !occupied(i) && here(person, p.where) && person.last === p.where;
     });
     if (arrived && t >= p.at - 5 && nearPerson(s.people[a], s.people[b], 5)) {
       mark(
@@ -467,6 +574,7 @@ export async function society(
       );
       if (p.activity === "meet") return;
       p.status = "walking";
+      delete p.reason;
       delete p.ended;
       p.finish = p.where === "plaza" ? "park" : "plaza";
       p.until = t + 88;
@@ -672,6 +780,7 @@ export async function society(
         p,
         p.status === "walking" ? "interrupted" : "missed",
         "Window closed before restart.",
+        false,
       );
   }
   function encounter(i, j) {
@@ -801,7 +910,7 @@ export async function society(
       asleep(p, minute) ||
       occupied(i) ||
       gathering(i) ||
-      (current(i) && current(i).at - t <= 70) ||
+      preparing(current(i), i, t) ||
       s.people[i].trip ||
       s.people[i].pose === "sleep"
     )
@@ -888,6 +997,7 @@ export async function society(
         .filter(
           (k) =>
             k !== who.work &&
+            fits(s, current(i), i, k) &&
             affordable(s, i, k) &&
             k !== lastPlace &&
             (!who.child || forChildren.has(k)) &&
@@ -954,6 +1064,27 @@ export async function society(
         ) {
           mind.nextChoice = now() + 1;
           return queue.stale(i);
+        }
+        if (
+          place &&
+          spots[place] &&
+          !fits(
+            s,
+            current(i),
+            i,
+            place,
+            visitMinutes(place, requested, place === lastPlace),
+          )
+        ) {
+          record(
+            i,
+            "decision",
+            "Set aside a visit to " +
+              spots[place][2] +
+              " to keep a commitment.",
+            { ...source, private: true, plan: current(i).id },
+          );
+          return;
         }
         if (place || key === "free") {
           deliberate(i, mind, now(), place, project, record);
@@ -1050,9 +1181,7 @@ export async function society(
           ? "With a visitor"
           : ["commute", "duty", "sleep", "home"].includes(need.kind)
             ? need.reason
-            : dialogue.active(i) ||
-                gathering(i) ||
-                (current(i) && current(i).at - t <= 70)
+            : dialogue.active(i) || gathering(i) || preparing(current(i), i, t)
               ? "Social commitment"
               : wetOut(t, s.sky) && !rooms[mind.project.place]
                 ? "Weather changed"
@@ -1092,7 +1221,7 @@ export async function society(
         !dialogue.active(i) &&
         !occupied(i) &&
         !gathering(i) &&
-        (!current(i) || (!local(i) && current(i).at - t > 70)) &&
+        (!current(i) || (!local(i) && !preparing(current(i), i, t))) &&
         !asleep(profiles[i], minute) &&
         m.people[i].next <= t &&
         !s.people[i].trip &&
@@ -1130,18 +1259,30 @@ export async function society(
     if (!enabled.has(i)) return;
     const target = commons?.calendar.target(i);
     if (target) return target;
+    const p = current(i);
+    if (
+      p?.status === "travelling" &&
+      p.departed?.[i] != null &&
+      !working(i, now()) &&
+      !occupied(i)
+    )
+      return p.where;
     if (commons?.pending(i) && available(i, now())) return s.people[i].last;
     if (dialogue.active(i)?.count) return s.people[i].last;
-    const p = current(i);
     if (p?.status === "invited") return s.people[i].last;
     const wet = wetOut(s.time, s.sky);
     if (!p && gathering(i) && now() >= m.circle.start && !wet) return "plaza";
-    if (!p || (p.status === "confirmed" && p.at - now() > 70)) {
+    if (
+      !p ||
+      (["confirmed", "travelling"].includes(p.status) &&
+        !preparing(p, i, now()))
+    ) {
       const mind = m.people[i],
         l = mind.leisure;
       if (!available(i, now())) return;
       if (l && now() >= l.start && now() < l.end) {
-        if (!wet || rooms[l.place]) return l.place;
+        if ((!wet || rooms[l.place]) && fits(s, p, i, l.place, l.duration))
+          return l.place;
         mind.leisure = null;
         mind.nextChoice = now();
       }
@@ -1149,16 +1290,6 @@ export async function society(
     }
     if (wet) return;
     if (p.status === "walking") return p.finish;
-    if (p.status !== "travelling") return;
-    if (now() > p.at + 24) return;
-    if (s.people[i].last === p.where) return p.where;
-    const eta = minutes(
-      location(s.people[i]),
-      spots[p.where],
-      profiles[i].pace,
-    );
-    if (s.time >= p.at - Math.min(70, Math.ceil(eta * 1.2 + 12)))
-      return p.where;
   }
   function overview() {
     return {
@@ -1314,6 +1445,36 @@ export async function society(
       }
     },
     commitment,
+    permits(i, k) {
+      const p = current(i);
+      if (!p || k === profiles[i].work || k === profiles[i].home) return true;
+      if (fits(s, p, i, k)) return true;
+      if ((p.deferred ??= {})[i] == null) {
+        p.deferred[i] = k;
+        record(
+          i,
+          "decision",
+          "Deferred " +
+            spots[k][2] +
+            " to leave time for " +
+            spots[p.where][2] +
+            ".",
+          { private: true, plan: p.id, alternatives: [spots[k][2]] },
+        );
+      }
+      return false;
+    },
+    rendezvous(i, k) {
+      const p = current(i);
+      return (
+        !!p &&
+        !rooms[k] &&
+        (p.where === k || p.finish === k || p.route?.includes(k)) &&
+        (p.departed?.[i] != null ||
+          p.status === "walking" ||
+          p.status === "meeting")
+      );
+    },
     localChoice,
     routineChoice,
     purchased,

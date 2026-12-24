@@ -61,7 +61,7 @@ export const defaults = {
   greeting:
     "You just crossed paths with someone. Speak if you have a reason to, or pass by. If you speak, start from something in onYourMind or from what you know of this person. Leave out the weather, the light, the quiet and how busy you are unless it truly matters today. Do not open like any line in openersToAvoid.",
   leisure:
-    "Choose your next activity around your responsibilities, energy, weather, money, relationships and personal goal. The routine is a suggestion. Think about what you already did today. A meal, an errand, a change of scene or time for a hobby may suit you. Rest when it makes sense. Pick a place and a realistic duration or leave the time open. You cannot assume anyone else will be there.",
+    "Choose your next activity around your responsibilities, energy, weather, money, relationships and personal goal. The routine is a suggestion. When a commitment is present, allow time to reach it from your next destination. Think about what you already did today. A meal, an errand, a change of scene or time for a hobby may suit you. Rest when it makes sense. Pick a place and a realistic duration or leave the time open. You cannot assume anyone else will be there.",
   visitor:
     "The visitor's name and how often you have met are in visitor. Use the name now and then, not every time, and remember what this visitor told you before. Several visitors come and go; never tell one what another said. Answer naturally in the visitor’s language. You can tell them the name of your valley home, talk about your day and enjoy a walk with a neighbor. Use your own preferences and current responsibilities when accepting or declining invitations. Keep other people's confidences.",
   opening:

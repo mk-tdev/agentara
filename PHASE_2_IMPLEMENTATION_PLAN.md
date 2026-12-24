@@ -1,6 +1,6 @@
 # Agentara Phase 2 — A society in the valley
 
-- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Phase 2B](#phase-2b--living-minds) has passed release checks for all 50 residents. [Phase 2C](#phase-2c--living-society) adds shared plans, communication, handoffs and ferry-party memory. [Phase 2D](#phase-2d--observation-and-validation) adds owner observation, task routing and bounded validation. [Start the local society](docs/phase-2/local.md).
+- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) has passed the stabilization checks. [Phase 2B](#phase-2b--living-minds) has passed release checks for all 50 residents. [Phase 2C](#phase-2c--living-society) adds shared plans, communication, handoffs and ferry-party memory. [Phase 2D](#phase-2d--observation-and-validation) adds owner observation, task routing and bounded validation. [Phase 2E](#phase-2e--commitment-and-social-intelligence) connects agreements to actual journeys and first-hand memories. [Start the local society](docs/phase-2/local.md).
 - **Current target** · All 50 residents in 23 households, with a separate five-person test mode. Ferry parties retain their schedules and can remember local advice. Cohorts below are validation milestones.
 - **Storage** · Docker PostgreSQL 16 locally and on the [GCP host](deploy/gcp/README.md). The original game stays on its own PGlite save. The Cloud Run gateway wakes the host on demand. AWS is an alternative only.
 
@@ -100,6 +100,30 @@ See [operator instructions](docs/phase-2/local.md#observation-and-validation) an
 **Observed on 24 December 2026.** All nine independent runs passed the cohort and midpoint reload checks. The three hybrid pilot weeks used 360 OpenAI calls for an estimated $0.13056215. They produced 10 conversations, 54 lines and 13 relationship updates. All three accepted plans ended without a verified meeting. The local 50-person season produced 197 verified meetings or completed outings. No encounters or outcomes were assigned. The short eleven-world test registered 10 callbacks above 50 ms in 3,300 samples. Longer load monitoring, direct invoice integration and more evidence of spontaneous plan revisions remain follow-ups.
 
 **Baseline.** The archived Day 3 run recorded 50 residents with successful calls, 35 speakers, 33 conversations, 188 lines, two mutual friendships and zero new confirmed plans from those conversations. The estimated run cost was $0.16217. Reassess on fresh runs after each behavioral change.
+
+### Phase 2E — Commitment and social intelligence
+
+**Scope.** All 50 residents and the smaller cohorts. Preserve existing saves, routes, prompts, visitor privacy, the owner clock and spending limits. Use existing decisions and clocks. No assigned partners, fixed dialogue, guaranteed arrivals, extra inference jobs or invisible travel.
+
+**P0 · Reliable execution**
+
+- [x] Use the same travel estimate, commitment lookup, departure checks and detour policy for pair and group commitments. Preserve group revisions, optional members and explicit visitor consent.
+- [x] Recheck actual position and buffer before departure. Protect school, shifts, sleep and occupied visitors. Filter optional destinations and allow rerouting from an interrupted walk without teleporting. Verify physical attendance separately from finishing a route.
+- [x] Persist per-person departure, redirection, arrival, waiting and outcome evidence with the calendar. Explain misses and disruption in Mission Control without showing private causes to another resident.
+
+**P1 · Social consequences**
+
+- [x] Remember first-hand attendance and waiting. Use prior experiences in later choices. Allow a resident to explain, decline or suggest different terms when they actually meet again. No automatic blame, friendship, apology or rebooking.
+- [x] Preserve the previous agreement until both accept the same revision. Discard stale decisions. Keep an audit trail through reload and skip.
+
+**P2 · Evidence and remaining work**
+
+- [x] Compare unattended local runs against the Phase 2D season using the same start, seed and observer. Report attendance, final completion, cancellations, disruptions and misses independently. Recheck the first-day missed appointments without forcing them to recur.
+- [x] Test delayed decisions, route conflicts, consent, privacy, recovery, the existing valley and maximum guest count. Rehearse deployment and rollback against an isolated copy.
+- [ ] Follow-up validation includes the remaining travel delays, the unverified Market Square encounter, spontaneous revisions, the 100-day capacity gates, independent long hybrid trials with separate spend authorization, and live non-OpenAI adapters when available. Keep synthetic tests distinct from spontaneous behavior.
+- [ ] Follow-up console work includes provider probes, revision comparison and rollback, memory correction tools, granular inference budgets, operational alerts and accessibility checks. Broader visitor itineraries, indoor activities, group dialogue, additional errands and deeper tourist agency are separate extensions.
+
+**24 December 2026** · In the [repeat 28-day season and two independent weeks](docs/phase-2/commitments.md), all 50 residents made decisions. The season recorded 389 verified meetings across 476 accepted commitments. Of those meetings, 362 outings finished and 27 ended early. Seven appointments were missed, 72 were cancelled due to weather and eight remained open. Provider spending was $0. The live-provider follow-up remains open.
 
 **Beyond Phase 2.** Track expanded inventory and independent business services via MCP, multi-day favors and larger economic or household changes separately from these gates. See [scope](#13-scope-and-decisions-to-revisit) and the [feature roadmap](features.md).
 

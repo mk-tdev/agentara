@@ -3,10 +3,17 @@
 import { profiles, spots, distance, visitorId, clock } from "../src/map.js";
 import { location, nearPerson, rooms } from "../src/rooms.js";
 import { minutes, feasible, dusk } from "../src/hikes.js";
-import { wetOut, weekday } from "../src/almanac.js";
+import { wetOut } from "../src/almanac.js";
 import { cabinAt, cabinHere } from "../src/wonders.js";
 import { resetMotion, opening } from "./movement.mjs";
-import { asleep, dayOff } from "./simulation.mjs";
+import {
+  here,
+  working,
+  prepareTravel,
+  finishTravel,
+  departure,
+  travel,
+} from "./commitments.mjs";
 import { experience, preference } from "./bonds.mjs";
 
 export const stops = [
@@ -31,19 +38,6 @@ const cable = (a, b) =>
   (a === "cabletop" && b === "cablecar");
 const overlaps = (a, b) => a.start < b.until && b.start < a.until;
 const day = (t) => Math.floor(t / 1440);
-function working(i, t) {
-  const p = profiles[i],
-    minute = t % 1440;
-  return (
-    asleep(p, minute) ||
-    (p.child && minute > 1140) ||
-    (p.work &&
-      !dayOff(p, i, t) &&
-      !(p.work === "school" && [0, 6].includes(weekday(t))) &&
-      minute >= p.shift - 20 &&
-      minute < p.shift + p.hours)
-  );
-}
 export function schedule(s, members, route, at) {
   if (
     !Number.isInteger(at) ||
@@ -56,14 +50,9 @@ export function schedule(s, members, route, at) {
   )
     return;
   const pace = Math.min(...members.map((i) => profiles[i].pace));
-  const lead =
-    Math.ceil(
-      Math.max(
-        ...members.map((i) =>
-          minutes(location(s.people[i]), spots[route[0]], profiles[i].pace),
-        ),
-      ) * 1.2,
-    ) + 10;
+  const lead = Math.max(
+    ...members.map((i) => travel(i, location(s.people[i]), route[0])),
+  );
   const start = at - lead;
   if (start < s.time) return;
   let until = at + 15;
@@ -130,6 +119,10 @@ export function outings({
         record(i, kind, text, {
           plan: p.id,
           revision: p.revision,
+          ...(kind === "outcome" ? { result: p.status } : {}),
+          ...(kind === "attendance" && p.index === 0 && !p.shelter
+            ? { attendance: true }
+            : {}),
           by,
           private: true,
           thread: "outing-" + p.id,
@@ -137,6 +130,7 @@ export function outings({
   }
   function end(p, status, why) {
     if (!open(p)) return;
+    if (status === "missed" && p.members) finishTravel(s, p, now(), occupied);
     p.status = status;
     p.ended = now();
     log(p, "outcome", why);
@@ -218,6 +212,9 @@ export function outings({
       return end(p, "cancelled", "A reservation conflicted.");
     for (const i of p.optional) if (!accepted(p, i)) p.answers[i] = "no";
     p.members = attending;
+    p.margin = Object.fromEntries(
+      attending.map((i) => [i, m.people[i].margin ?? 0]),
+    );
     p.status = "confirmed";
     log(p, "plan", "Reserved the agreed route and return window.");
   }
@@ -307,13 +304,6 @@ export function outings({
     else confirm(p);
     return true;
   }
-  function here(q, k) {
-    return (
-      q &&
-      !q.trip &&
-      (rooms[k] ? q.room === k : !q.room && distance(q.pos, spots[k]) < 5)
-    );
-  }
   function returnHome(p, reason) {
     if (p.status === "returning") return;
     p.status = "returning";
@@ -369,36 +359,22 @@ export function outings({
         );
       return;
     }
-    // A free morning may take somebody far from the point at which
-    // they accepted. Recheck each person's actual walk before departure.
-    if (t < p.start) {
-      if (p.at - t > 360 || t % 5 || wetOut(t, s.sky)) return;
+    if (p.status === "confirmed" && !wetOut(t, s.sky)) {
       for (const i of p.members) {
-        if (p.departed?.[i] != null || working(i, t) || occupied(i)) continue;
-        const q = s.people[i],
-          eta = minutes(location(q), spots[p.where], profiles[i].pace);
-        if (t + eta * 1.25 + 15 < p.at) continue;
-        let clear = true;
-        for (let u = t; u < p.start; u += 5)
-          if (working(i, u)) {
-            clear = false;
-            break;
-          }
-        if (!clear) continue;
-        (p.departed ??= {})[i] = t;
-        if (q.trip && q.target !== p.where) {
-          resetMotion(q);
-          q.last = "";
+        if (t < p.start) {
+          if (p.at - t > 360 || t % 5 || t < departure(s, p, i)) continue;
+          let clear = true;
+          for (let u = t; u < p.start; u += 5)
+            if (working(i, u)) {
+              clear = false;
+              break;
+            }
+          if (!clear) continue;
         }
-        record(
-          i,
-          "plan",
-          "Left early from the current location to reach the meeting.",
-          { private: true, plan: p.id },
-        );
+        prepareTravel(s, p, i, t, occupied, record);
       }
-      return;
     }
+    if (t < p.start) return;
     if (t > p.until || p.members.some((i) => occupied(i) || working(i, t)))
       return returnHome(
         p,
@@ -407,15 +383,10 @@ export function outings({
     if (p.status === "confirmed") {
       p.status = "meeting";
       p.index = 0;
-      for (const i of p.members) {
-        const q = s.people[i];
-        if (q.trip && q.target !== p.where && q.room !== "cable") {
-          resetMotion(q);
-          q.last = "";
-        }
-      }
       log(p, "plan", "Setting out for the meeting point.");
     }
+    if (p.status === "meeting" && !p.shelter)
+      for (const i of p.members) prepareTravel(s, p, i, t, occupied, record);
     const goal = p.route[p.index];
     if (wetOut(t, s.sky) && !rooms[goal] && !p.shelter) {
       if (p.visitor != null)
@@ -447,6 +418,10 @@ export function outings({
         return;
     }
     if (t < p.at || t < (p.resume ?? 0)) return;
+    if (p.index === 0 && !p.shelter) {
+      p.metAt = t;
+      finishTravel(s, p, t, occupied);
+    }
     p.actual.push({ place: stop, at: t, members: [...p.members] });
     log(p, "attendance", "Regrouped at " + spots[stop][2] + ".");
     if (p.shelter) return returnHome(p, "Sheltered from the weather.");

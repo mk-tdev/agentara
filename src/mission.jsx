@@ -41,42 +41,149 @@ async function api(action, data = {}) {
   if (!r.ok) throw Error(value.error || "Control unavailable");
   return value;
 }
+function Calendar({ data, pick }) {
+  const [filter, set] = useState("All");
+  const plans = [...data.plans, ...(data.community?.trips ?? [])].sort(
+    (a, b) =>
+      a.ended == null
+        ? b.ended == null
+          ? a.at - b.at
+          : -1
+        : b.ended == null
+          ? 1
+          : b.ended - a.ended,
+  );
+  const match = (p, k) =>
+    k === "All" ||
+    (k === "Open"
+      ? p.ended == null
+      : k === "Met"
+        ? p.metAt != null || p.status === "met"
+        : k === "Disrupted"
+          ? ["partial", "interrupted", "cancelled"].includes(p.status)
+          : p.status === "missed");
+  const stamp = (t) => "D" + day(t) + " / " + time(t);
+  return (
+    <section className="bookings">
+      <nav aria-label="Calendar filter">
+        {["All", "Open", "Met", "Missed", "Disrupted"].map((k) => (
+          <button key={k} onClick={() => set(k)} aria-pressed={k === filter}>
+            {k} <b>{plans.filter((p) => match(p, k)).length}</b>
+          </button>
+        ))}
+      </nav>
+      <p>
+        Recent commitments · Met counts verified arrivals together, even when a
+        walk ends early.
+      </p>
+      {!plans.some((p) => match(p, filter)) && <p>No matching plans yet.</p>}
+      {plans
+        .filter((p) => match(p, filter))
+        .map((p) => (
+          <details key={p.id}>
+            <summary>
+              <span>
+                <small>
+                  #{pad(p.id, 3)} · {stamp(p.at)} · {place(p.where)}
+                </small>
+                <strong>
+                  {(p.members ?? p.pair).map(name).join(" + ")}
+                  {p.visitor != null ? " + visitor" : ""}
+                </strong>
+              </span>
+              <span className="heads">
+                {p.pair.map((k) => (
+                  <Head key={k} i={k} size={36} />
+                ))}
+              </span>
+              <b data-state={p.status}>{p.status}</b>
+            </summary>
+            <div className="logbook">
+              <p>
+                <strong>
+                  {p.route
+                    ? p.route.map(place).join(" → ")
+                    : p.finish
+                      ? place(p.where) + " → " + place(p.finish)
+                      : p.activity === "meet"
+                        ? "Meeting"
+                        : "Shared walk"}
+                </strong>
+                {p.until != null &&
+                  " · " +
+                    (p.route ? "home by " : "until ") +
+                    time(p.until)}{" "}
+                · Revision {p.revision ?? 1}
+              </p>
+              {p.metAt != null && (
+                <p className="arrival">Together at {time(p.metAt)}</p>
+              )}
+              {p.reason && <p>{p.reason}</p>}
+              {p.revisions?.map((x) => (
+                <p key={x.revision}>
+                  R{x.revision} · {place(x.where)} · {stamp(x.at)} · revised{" "}
+                  {stamp(x.changed)}
+                </p>
+              ))}
+              {p.pair.map((i) => {
+                const r = p.progress?.[i],
+                  left = p.departed?.[i];
+                return (
+                  <div className="journey" key={i}>
+                    <button onClick={() => pick(i, true)}>{name(i)} ›</button>
+                    {p.answers && (
+                      <small>
+                        {p.optional.includes(i) ? "Optional" : "Required"} ·{" "}
+                        {p.answers[i] ?? "pending"}
+                      </small>
+                    )}
+                    <span>
+                      {left == null
+                        ? ""
+                        : r?.arrived === left
+                          ? "Already there"
+                          : "Set out " + time(left)}
+                      {r?.redirect &&
+                        " · Changed course from " + place(r.redirect)}
+                    </span>
+                    <span>
+                      {r?.arrived != null
+                        ? "Arrived " + time(r.arrived)
+                        : r?.eta != null
+                          ? "Initial ETA " + time(r.eta)
+                          : ""}
+                      {r?.waited > 0 && " · Waited " + r.waited + " min"}
+                    </span>
+                    <span>
+                      {r?.outcome ??
+                        r?.delay ??
+                        (p.ended == null
+                          ? data.people[i].status
+                          : "No arrival record")}
+                    </span>
+                  </div>
+                );
+              })}
+              {p.history?.map((e, k) => (
+                <p key={k}>
+                  <small>
+                    {stamp(e.minute)} · R{e.revision}
+                  </small>{" "}
+                  {e.by != null && name(e.by) + " · "}
+                  {e.text}
+                </p>
+              ))}
+            </div>
+          </details>
+        ))}
+    </section>
+  );
+}
 function SocietyLog({ community: c, pick }) {
   if (!c) return null;
-  const active = c.trips.filter((p) => p.ended == null).length;
   return (
     <section className="society-log">
-      <h2>Shared calendar · {active} open</h2>
-      {c.trips.length === 0 && <p>No group or visitor invitations yet.</p>}
-      {c.trips.map((p) => (
-        <details key={p.id}>
-          <summary>
-            <b>
-              {p.status} · R{p.revision}
-            </b>{" "}
-            Day {day(p.at)} / {time(p.at)} · {p.pair.map(first).join(" + ")}
-            {p.visitor != null ? " + visitor" : ""}
-          </summary>
-          <p>
-            {p.route.map(place).join(" → ")} · home by {time(p.until)}
-          </p>
-          {p.pair.map((i) => (
-            <button key={i} onClick={() => pick(i, true)}>
-              {first(i)} · {p.optional.includes(i) ? "optional" : "required"} ·{" "}
-              {p.answers[i] ?? "pending"}
-            </button>
-          ))}
-          {p.history.map((e, k) => (
-            <p key={k}>
-              <b>
-                {time(e.minute)} · R{e.revision}
-              </b>{" "}
-              {e.by != null && name(e.by) + " · "}
-              {e.text}
-            </p>
-          ))}
-        </details>
-      ))}
+      <h2>Community</h2>
       <details>
         <summary>Letters, messages and notices · {c.messages.length}</summary>
         {c.messages.map((x) => (
@@ -130,7 +237,6 @@ function SocietyLog({ community: c, pick }) {
           </p>
         ))}
       </details>
-      <h2>Pair invitations</h2>
     </section>
   );
 }
@@ -1038,6 +1144,7 @@ function Record({ data, i, pick, update, show }) {
   );
 }
 function screenFromHash() {
+  if (location.hash === "#plans") return "Plans";
   if (location.hash === "#observe") return "Observe";
   return location.hash === "#agents"
     ? "Agent control"
@@ -1249,31 +1356,8 @@ function App() {
               <h1>{screen}</h1>
               {screen === "Plans" && (
                 <>
+                  <Calendar data={data} pick={pick} />
                   <SocietyLog community={data.community} pick={pick} />
-                  {!data.plans.length && (
-                    <p>
-                      No invitations yet. Residents must meet in person first.
-                    </p>
-                  )}
-                  {data.plans.map((p) => (
-                    <button
-                      className="row"
-                      key={p.id}
-                      onClick={() => pick(p.pair[0], true)}
-                    >
-                      <small>
-                        {pad(p.id, 3)} / {p.status}
-                      </small>
-                      <span className="heads">
-                        {p.pair.map((k) => (
-                          <Head key={k} i={k} size={46} />
-                        ))}
-                      </span>
-                      <h3>{p.pair.map(name).join(" + ")}</h3>Day {day(p.at)} ·{" "}
-                      {time(p.at)} / {place(p.where)} ·{" "}
-                      {p.activity === "meet" ? "Meet" : "Walk"}
-                    </button>
-                  ))}
                 </>
               )}
               {screen === "Network" && (

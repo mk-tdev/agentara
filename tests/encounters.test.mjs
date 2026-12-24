@@ -153,3 +153,54 @@ test("a private opener remains between its speakers without a request to propose
   await x.send({ action: "pass" }, [16, 32]);
   assert.deepEqual(x.calls[2].data.openersToAvoid, ["private first line"]);
 });
+
+test("changing a confirmed booking requires a fresh agreement and preserves the previous terms", async () => {
+  const x = setup();
+  await x.send(offer);
+  await x.send({ action: "accept", say: "Agreed." });
+  const old = x.m.plans[0];
+  assert.equal(old.revision, 1);
+  await x.send({ ...offer, when: "18:30", say: "Could we go later?" });
+  assert.equal(x.m.plans[0], old);
+  await x.send({ action: "decline", say: "That doesn't work." });
+  assert.equal(x.m.plans[0], old);
+  await x.send({
+    ...offer,
+    when: "18:45",
+    say: "What about later in the evening?",
+  });
+  x.connect();
+  await x.send({ action: "accept", say: "That time works." });
+  const changed = x.m.plans[0];
+  assert.equal(x.m.plans.length, 1);
+  assert.equal(changed.id, old.id);
+  assert.equal(changed.revision, 2);
+  assert.equal(changed.at, 1125);
+  assert.equal(changed.revisions[0].at, old.at);
+  await x.send({
+    action: "withdraw",
+    id: old.id,
+    revision: 1,
+    say: "I have to skip this.",
+  });
+  assert.equal(changed.status, "confirmed");
+  await x.send({
+    action: "withdraw",
+    id: old.id,
+    revision: 2,
+    say: "I have to cancel our walk.",
+  });
+  assert.equal(changed.status, "cancelled");
+});
+test("a stale acceptance cannot overwrite a later revision", async () => {
+  const x = setup();
+  await x.send(offer);
+  await x.send({ action: "accept", say: "That works." });
+  await x.send({ ...offer, when: "18:30", say: "Could we reschedule?" });
+  const plan = x.m.plans[0];
+  plan.revision++;
+  await x.send({ action: "accept", say: "Sure." });
+  assert.equal(x.m.plans.length, 1);
+  assert.equal(x.m.plans[0], plan);
+  assert.equal(plan.at, 1080);
+});
