@@ -12,7 +12,7 @@ npm run db:up
 npm run valley
 ```
 
-Open [Mission Control](http://127.0.0.1:4174/mission) and [the 3D valley](http://127.0.0.1:4174/). The town runs, and spends, only while somebody is looking. A valley page that is hidden, or untouched for 15 minutes, stops counting. Mission Control stops polling when hidden or untouched for 20 minutes. The valley picks up where it left off when anyone comes back. One simulated minute lasts two seconds at 1×. Change speed under **System**, or in the 3D valley while you are its only visitor. The console refreshes about every 1.5 seconds. Life records read committed history, so new events may take another checkpoint to appear.
+Open [Mission Control](http://127.0.0.1:4174/mission) and sign in with the value in `.pilot/owner-token` or your configured `PHASE2_OWNER_TOKEN`. Keep that secret private. Click **Resume 1×** to run the main clock. **System** also offers 2× and 4×. One simulated minute lasts two seconds at 1×. Open [the 3D valley](http://127.0.0.1:4174/) to join as a visitor. The console refreshes about every 1.5 seconds. Life records read committed history, so new events may take another checkpoint to appear.
 
 | Command | Scope |
 |---|---|
@@ -20,10 +20,26 @@ Open [Mission Control](http://127.0.0.1:4174/mission) and [the 3D valley](http:/
 | `npm run valley` | All 50 residents make local decisions and may talk. The visitor and ferry parties keep their own routines. |
 | `npm run pilot` | Same PostgreSQL world with Kenji, Kofi, Mei, Petra and Mateo enabled. Stop the other Phase 2 process first. Switching to five cancels pending plans involving excluded residents on the next social update. |
 | `npm test` | Existing tests plus social scenarios using temporary in-process databases. |
+| `npm run test:sessions` | Builds the clients and runs the HTTP and worker tests on a disposable local database. Exercises all ten slots with fake keys, scripted chat and an accelerated idle clock. |
 | `npm run test:postgres` | Creates a random, disposable database on the local Compose instance. Exercises the Node adapter, owner lock, receipts, privacy, routing, restart and 50-person simulation. Removes the test database afterward. |
+| `npm run test:recovery` | Uses two disposable Compose databases to upgrade an older test save, interrupt a purchase checkpoint, run a logical backup and restore, compare all tables and verify recovery. Uses synthetic data and no provider. |
 | `npm run db:stop` | Stop the database after stopping the Node server with Ctrl+C. The volume remains. |
 
 **The first Phase 2 launch starts a new world.** These modes never import the old save automatically. Keep the legacy world intact. A future migration should follow [the reconciliation checklist](operations.md#3-move-to-postgresql-without-losing-the-current-valley) on an isolated copy.
+
+## Sharing and guest valleys
+
+**Public activity.** In shared worlds a visitor sees a resident's position, current activity and public news such as arrivals. The People card shows public news only when there is something to display. Private diaries, changing relationship scores, balances and till revenue stay off the shared feed. The viewer still sees their own wallet, passes, history and familiarity. Older activity entries without a publication flag stay private. The original standalone mode keeps its local diary view.
+
+**Main valley.** This is the permanent PostgreSQL save. Copy its visitor URL from **Valleys**. Visitors can observe, walk, chat with residents and meet other visitors. When AI is running, their resident chats can spend the main owner's allowance. The clock and new model calls stop after ten minutes without activity, on manual pause and on server startup. Only the signed-in owner can resume in Mission Control. While paused, visitors can still walk and get scripted replies. Any requests already sent to providers may still incur charges.
+
+**Create a valley.** Choose **Valleys → Create a valley**. Up to ten guest valleys can exist alongside the main one. Each starts on day one with all 50 residents, a fresh economy, default prompts and local routines. Hosts get a separate Mission Control and may share the **Invite visitors** URL. That link grants visitor access only. The creator's browser holds a separate HttpOnly session cookie. Keep that browser profile and the link. Clearing cookies or losing the session means losing host access. A local loopback link works only on the same machine.
+
+**Optional AI.** In the guest valley, open **Valleys → Open Mission Control → System**. Save a key for OpenAI, Anthropic Claude or Google Gemini, select the provider and model in the route form and save. Choose the town, first five, or one person. Individual routes win. In a guest valley a first-five route applies only to those five. Edit identities and instructions in **Agent Control**. The host can read resident conversations and pays for model use by all visitors in that valley. Each temporary valley has its own $5 estimated UTC daily allowance. Starting another valley starts a new allowance. Set provider-side limits too. No main keys or saved prompts are imported. Remove a key to return residents using it to simulation, or explicitly choose **Local rules**. Replacing a key affects existing routes immediately.
+
+**Lifetime.** The simulation runs while a visible visitor or console is active. Keyboard, pointer, scrolling and deliberate game interactions count. Polling and an open stream alone do not renew a valley. A returning visitor can keep a guest valley alive. After 20 idle minutes, **End valley**, or a server restart, the guest invitation expires and the worker, temporary data and keys disappear. A new valley gets a new link. Downloaded files, browser photos and external provider records can outlive a session.
+
+**Hosting.** Use one long-running Node process, a dedicated PostgreSQL session for each world (allow at least 11 plus operational headroom), and a role with temporary table privileges. Each guest worker uses its own PostgreSQL temporary schema and encryption key. Closing the database session removes its temporary tables. Keep the database on a direct connection or session pool with session cleanup. Transaction pooling cannot support these worlds. Set `PUBLIC_URL` to the exact HTTPS origin, preserve the public Host header at the proxy and disable buffering for event streams. Forward `/v/*`, `/sessions` and the root routes to the same instance. Keep provider secrets and owner tokens out of logs. Limit session creation, connections and chat traffic at the edge. The in-process creation limit uses the direct peer address, which can be the proxy.
 
 ## Follow a day
 
@@ -39,7 +55,7 @@ Open [Mission Control](http://127.0.0.1:4174/mission) and [the 3D valley](http:/
 - An arrival near someone may add a contact to the life record. “Caught up with” records proximity. Only a message event records spoken words. Speakers get a few real things to talk about: their own recent doings, town news, the coming event, their goal and the other person. They also see the latest openers, to avoid repeating them. Eligible model residents can choose to greet each other or pass, even without time for a walk. An exchange stops if they separate. Nobody needs a scheduled group event to talk.
 - Ask a neighbor where they live or invite them for a walk. Short, unambiguous questions about a home or a walk pass local input checks. Other requests go through contextual screening for harmful or sexual intent. The server checks every model reply before showing, speaking or saving it. The same check covers every line residents say to each other. A refused line is withheld and ends the conversation. This adds one small call for each spoken line. Classifier payloads are redacted in the ledger. Allowed inputs still go to the provider and can appear in saved requests.
 - A free adult resident can accept a public walk. Choose **Start walk** after they agree. The invitation expires after ten simulated minutes, another turn or leaving the conversation. The server checks proximity, current duties and the resident’s decision. A spoken suggestion on its own never moves the visitor. The clock stays paused if you accepted while paused.
-- A visitor can address all 50 residents. When neither a personal nor a town route is set, direct visitor chat can use the pilot’s provider, including for a resident whose background routine is local. An explicit local route blocks that fallback. One complete visitor exchange typically requires two or three calls, all charged to the same allowance. Without an available safety check the server withholds the exchange.
+- A visitor can address all 50 residents. In the permanent valley, when neither a personal nor a town route is set, direct visitor chat can use the pilot’s provider, including for a resident whose background routine is local. An explicit local route blocks that fallback. One complete visitor exchange typically requires two or three calls, all charged to the same allowance. Without an available safety check the server withholds the exchange.
 
 ## Agent Control
 
@@ -66,8 +82,8 @@ Every browser is its own visitor, with a name, look, wallet, album, stamps and p
 
 - Residents, shops, weather, the clock, boats, the ferry and town events are shared. A resident talks to one visitor at a time. A boat in use cannot be taken by someone else. Biscuit the dog follows each visitor separately, and only they see him do it.
 - Residents remember each visitor separately. What one visitor says is never put in another visitor's prompt.
-- Time, season and weather can be changed only while one visitor is present. Sleeping until morning works once every visitor is in bed.
-- The first browser on this computer keeps the original visitor and everything it has collected. Other browsers start fresh with $100. A visitor who closes the page gives up their place after a minute and can return later as the same person.
+- The host controls time in Mission Control. Visitor actions cannot change the clock, skip ahead or alter the weather.
+- New visitor identities start with $100. A visitor who closes the page gives up their place after a minute and can return later as the same person.
 
 Visitors can write to each other from **People**, by selecting someone, or with E when standing close. A line goes to one person or to everyone. It appears above the speaker's head and in the open conversation. These lines are kept in server memory only: the last 60 of each conversation, until either person has been gone for a minute. They are never written to the database, sent to a model or shown in Mission Control. A visitor can send 8 lines in 15 seconds, up to 300 letters each, and can mute anyone. Muting lasts between visits, and the muted person is not told.
 
@@ -80,7 +96,7 @@ Each visitor has a horse, a bicycle and a balloon of their own. Others see them 
 | `PUBLIC_URL` | The address visitors use, for example `https://valley.example.com`. Turns on published mode: `PHASE2_OWNER_TOKEN` and `PHASE2_VAULT_KEY` become required, cookies are secure with https, and visitors cannot change time or weather. |
 | `HOST` | Network address to listen on. The default is `127.0.0.1`. Use `0.0.0.0` behind a proxy that provides HTTPS. |
 | `MAX_VISITORS` | Visitors at one time, 24 by default. Others see a message and are let in when there is room. |
-| `VISITOR_CHATS` | Messages per visitor per hour in published mode, 40 by default. The $5 daily limit still covers everyone. |
+| `VISITOR_CHATS` | Resident chats per visitor per hour in Phase 2, 40 by default. The daily allowance is shared within each valley. |
 
 ## How residents talk and make plans
 
@@ -96,7 +112,7 @@ Each visitor has a horse, a bicycle and a balloon of their own. Others see them 
 2. **Server credentials** shows each provider's source. The server loads provider keys from the process or .env.pilot, then falls back to .env. An owner-saved credential takes precedence for the entire provider. Removing that override restores the environment key if present. This is separate from revoking a key with the provider. A key never belongs in the model field.
 3. [Conversations](http://127.0.0.1:4174/mission#conversations) shows the current group discussion and recent exchanges. **Arrange discussion** needs ten calls remaining, a credential and an active model for each participant. The five finish previous plans and walk to Market Square. Each speaks twice in a fixed order, with new lines generated from their own profile, local timetable, approved locations and previous turns. The operator sets the topic. The dialogue can still contain mistakes. It never changes bookings or the map. Separation, weather, interrupted turns or a missing provider end the session.
 4. **Provider calls** shows the latest 100 attempts, including errors, latency and reported usage. The daily total includes all logged attempts for the UTC date. One call shared among five life records counts once. Failed requests can count toward the limit with unknown charges. A stale or malformed reply can incur a cost even if it is discarded.
-5. Prices are estimates in USD based on reported token counts. The defaults use standard prices for [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [GPT-5.4 nano](https://developers.openai.com/api/docs/models/gpt-5.4-nano) and [GPT-4.1 nano](https://developers.openai.com/api/docs/models/gpt-4.1-nano). For a different model or contract, **Set custom pricing** accepts four per-million rates. Stored call costs remain fixed when rates change. Unpriced usage is flagged. Compare with provider billing for discounts, tiers, fees and actual invoices.
+5. Prices are estimates in USD based on reported token counts. The defaults use standard prices for [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [GPT-5.4 nano](https://developers.openai.com/api/docs/models/gpt-5.4-nano) and [GPT-4.1 nano](https://developers.openai.com/api/docs/models/gpt-4.1-nano). Built-in estimates also cover [Claude Haiku 4.5](https://platform.claude.com/docs/en/about-claude/pricing) and [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite). For a different model or contract, **Set custom pricing** accepts four per-million rates. Stored call costs remain fixed when rates change. Unpriced usage is flagged. Compare with provider billing for discounts, tiers, fees and actual invoices.
 
 ### First observed session (before autonomous choices)
 
@@ -115,11 +131,11 @@ The server allows up to $5 per real UTC day across all residents and providers. 
 | Ollama Cloud | `OLLAMA_API_KEY` | [Cloud chat](https://docs.ollama.com/cloud) |
 | Google Gemini | `GEMINI_API_KEY` | [OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai) |
 
-Use a text model compatible with the route. Model calls cover free-time choices, chance encounters, nearby openings and replies, arranged group turns, visitor chat and safety checks. They use dialogue from the relevant participants only. No cloud transcripts are needed to resume. Local rules keep residents moving and arranging walks. A resident without an available model gives no scripted reply to a visitor. A failed model turn ends an arranged discussion. Never enter a key as a model ID. Model IDs are stored in the database and visible to the owner.
+Use a text model compatible with the route. Model calls cover free-time choices, chance encounters, nearby openings and replies, arranged group turns, visitor chat and safety checks. They use dialogue from the relevant participants only. No cloud transcripts are needed to resume. Local rules keep residents moving and arranging walks. When no key is configured, a route uses local rules, the budget is exhausted or the clock is paused, visitors get short scripted replies with local input filtering. A provider error during a live exchange can still interrupt that turn. A failed model turn ends an arranged discussion. Never enter a key as a model ID. Model IDs are stored in the database and visible to the owner.
 
 ## Owner access and key recovery
 
-On a trusted loopback machine the console is local by default. To require sign-in set PHASE2_OWNER_TOKEN to a high-entropy owner secret of at least 32 characters and restart. The control API then requires an HttpOnly, SameSite session expiring in one hour. Signing out invalidates it on the server. Production mode also requires PHASE2_VAULT_KEY, a base64-encoded 32-byte key held outside PostgreSQL. Public operation additionally needs HTTPS and the deployment work below.
+Mission Control always requires owner sign-in. On loopback, the first launch creates a private `.pilot/owner-token` file if you have not provided `PHASE2_OWNER_TOKEN`. The HttpOnly, SameSite sign-in cookie expires after one hour. Signing out invalidates it on the server. For publication set `PHASE2_OWNER_TOKEN` to a high-entropy secret of at least 32 characters. Set `PHASE2_VAULT_KEY` to a base64-encoded 32-byte key held outside PostgreSQL. Keep the same vault key when moving a save with encrypted credentials. Public operation additionally needs HTTPS and the deployment work below.
 
 Locally the first key save generates .pilot/vault-key unless the server has a vault key. Back it up separately from the database. The pilot_credentials table contains AES-256-GCM ciphertext bound to the provider. Losing the vault key prevents decryption. The pilot_calls table holds per-request metadata and the instructions and context assembled for each new call. Transcripts, including visitor questions, remain sensitive owner data in pilot_events. Restrict and encrypt backups. Review visitor consent and retention before public launch.
 
@@ -136,12 +152,16 @@ umask 077
 docker compose exec -T db pg_dump -U agentara -Fc valley > "$HOME/agentara-$(date +%Y%m%d-%H%M%S).dump"
 ```
 
-Test restoration into a new empty database with `pg_restore --exit-on-error`. Verify the clock, actor count, latest plan, usage, balances and receipts before considering cutover. A crash can leave a committed purchase ahead of its next motion checkpoint. Full command reconciliation remains a release gate.
+Test restoration into a new empty database with `pg_restore --exit-on-error`. Verify the clock, actor count, latest plan, usage, balances and receipts before considering cutover. Follow the [recovery drill](operations.md#phase-2a-recovery-drill) before promoting a build.
 
-## Deployment decision
+**Resident orders.** Phase 2 creates `pending_resident_orders` alongside the existing ledgers. A new paid resident order writes a pending receipt in the same transaction as the debit, inventory and sale. The next successful world and social checkpoint clears only the receipts it includes. After a crash, startup restores the private activity at the recorded purchase minute and the daily spending guard. It leaves position, clock and ledger unchanged. Existing historical receipts are never replayed. Both reset scopes clear pending receipts. Visitor orders still use the existing receipt ledger for retries. Recovery of a visitor's unsaved activity and other interrupted commands remains open.
+
+## Deployment
+
+The active hosted environment uses [Google Cloud in Singapore](../../deploy/gcp/README.md). The following AWS notes are an alternative deployment plan.
 
 [Supabase Free](https://supabase.com/pricing) includes PostgreSQL with 500 MB database storage and 5 GB egress. Fifty people alone do not determine whether it fits. At 10,000 entries of 1 KiB each per simulated day the example workload would use about 10 MB daily before extra tables, indexes or storage overhead. These are assumptions, not a measured capacity limit. [Vercel Hobby functions](https://vercel.com/docs/functions/configuring-functions/duration) have a 300-second limit with Fluid compute. This simulation needs one continuous clock while observed.
 
 Use Docker PostgreSQL locally. For a future AWS deployment, package Node.js, the static clients and assets as one service. Use [ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_services.html) with one active task, a private [RDS PostgreSQL instance in a VPC](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html) and [automated backups](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html). Drain the previous owner before a replacement takes the lock. Put credentials in Secrets Manager. Test certificate validation, a separate migration role, backup restoration, rolling restarts, server-sent event reconnection and cost alarms.
 
-**Before you publish.** The server now has published mode: visitor separation, host and origin checks, a required owner sign-in, a visitor limit and a chat limit. Nothing has been deployed yet. It still needs HTTPS in front, database backups, limits on abusive traffic at the proxy, and a decision on how long visitor conversations are kept. Rehearse against a separate copy. No AWS or Supabase resources are provisioned by these commands.
+**Before you publish.** The server now has published mode: visitor separation, host and origin checks, a required owner sign-in, a visitor limit and a chat limit. For any additional deployment, configure HTTPS, database backups and gateway traffic limits. Decide how long to keep visitor conversations. Rehearse against a separate copy. No AWS or Supabase resources are provisioned by these commands.

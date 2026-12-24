@@ -1,3 +1,4 @@
+import { draw } from "./entropy.mjs";
 // The comings and goings of ferry passengers: aboard, around town, up the
 // mountain, to bed, and back to the pier before the boat leaves.
 import {
@@ -238,7 +239,7 @@ export function travelers(
     const unseen = list.filter((k) => !p.seen.includes(k));
     if (unseen.length) list = unseen;
     return (
-      list[Math.floor(Math.random() * list.length)] ||
+      list[Math.floor(draw(s) * list.length)] ||
       (p.last === "hut" ? "hut" : "sea")
     );
   }

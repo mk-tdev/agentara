@@ -1,3 +1,4 @@
+import { draw } from "./entropy.mjs";
 // What a town already knows on its first morning, and what there is to say.
 import { profiles, spots, clock } from "../src/map.js";
 import { upcoming, dayName } from "../src/almanac.js";
@@ -50,9 +51,9 @@ export const standing = (n) =>
             ? "wary"
             : "at odds";
 
-const shuffle = (list) =>
+const shuffle = (s, list) =>
   list
-    .map((v) => [Math.random(), v])
+    .map((v) => [draw(s), v])
     .sort((a, b) => a[0] - b[0])
     .map((v) => v[1]);
 // A few real things that could come up. Private exchanges stay private: only
@@ -91,14 +92,14 @@ export function onTheirMind(i, j, s, m) {
     "Your goal: " + a.goal,
     a.likes[0] &&
       "A place you like: " +
-        spots[a.likes[Math.floor(Math.random() * a.likes.length)]][2],
+        spots[a.likes[Math.floor(draw(s) * a.likes.length)]][2],
     tie && "Between you two: " + tie,
     a.family.includes(j) && "Something at home, since you live together",
     b.job && "Their work as " + b.job.toLowerCase(),
   ].filter(Boolean);
   return [
-    ...shuffle(lived).slice(0, 1),
-    ...shuffle([...news, ...next]).slice(0, 1),
-    ...shuffle(own).slice(0, 2),
+    ...shuffle(s, lived).slice(0, 1),
+    ...shuffle(s, [...news, ...next]).slice(0, 1),
+    ...shuffle(s, own).slice(0, 2),
   ];
 }

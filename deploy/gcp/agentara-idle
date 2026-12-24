@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+# Fail closed on errors. Only the host decides to power off.
+quiet() {
+  test "$(curl --max-time 4 --silent --fail http://127.0.0.1:4174/_power)" = '{"ready":true,"sleep":true}'
+}
+quiet || exit 0
+sleep 3
+quiet || exit 0
+logger -t agentara "Main valley idle, no guest sessions. Powering down."
+systemctl --no-block poweroff

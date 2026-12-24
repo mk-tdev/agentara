@@ -4,6 +4,7 @@
 import { visitorId, folk } from "../src/map.js";
 
 export const sharedKeys = new Set([
+  "randomState",
   "world",
   "time",
   "people",
@@ -82,9 +83,21 @@ export const guestName = (s) =>
 // How a resident's own diary refers to whoever they were with.
 export const you = (s) => (s.guest ? guestName(s) : s.called || "you");
 const lower = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+export const publicEvent = ({ published, guest, i }) =>
+  published === true && guest == null && i !== visitorId;
 // Town news as one visitor reads it: "You" for themselves, a name for others.
-export const newsFor = (s, viewer) =>
-  s.events.map(({ said, ...e }) =>
+export function newsFor(s, viewer, shared = false) {
+  // Old saves mix personal diaries, guest purchases and town announcements.
+  // Only explicitly public news or this visitor's own activity can cross.
+  if (shared)
+    return s.events.flatMap((event) => {
+      const { i, t, text, guest, said } = event;
+      if (viewer.guest && guest === viewer.guest.id)
+        return [{ i: visitorId, text: said, t }];
+      if (!viewer.guest && i === visitorId) return [{ i, text, t }];
+      return publicEvent(event) ? [{ i, text, t }] : [];
+    });
+  return s.events.map(({ said, ...e }) =>
     viewer.guest
       ? e.guest === viewer.guest.id
         ? { ...e, i: visitorId, text: said }
@@ -93,6 +106,7 @@ export const newsFor = (s, viewer) =>
           : e
       : e,
   );
+}
 export function tell(s, entry) {
   const town = s.base ?? s;
   const item =

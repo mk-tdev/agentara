@@ -196,6 +196,30 @@ export function persona(i) {
     relationships: ties.map((t) => `${profiles[t.i].name}: ${t.note}`),
   };
 }
+// Never quote untrusted messages or read another visitor's history in local mode.
+export function welcome(i, message) {
+  const p = folk[i],
+    hello = "Hello, I’m " + first(i) + ". ";
+  if (/\b(?:home|house|live)\b/i.test(message))
+    return p.tourist
+      ? hello + "I’m visiting from " + p.from + "."
+      : hello + "I live at " + spots[p.home][2] + ".";
+  if (/\b(?:job|work|do you do)\b/i.test(message))
+    return hello + "My work here? " + p.job + ".";
+  if (/\b(?:walk|stroll|hike)\b/i.test(message))
+    return "The lakeside is a lovely walk. I’ll wave if I see you by the water!";
+  if (/\b(?:coffee|café|cafe)\b/i.test(message))
+    return (
+      "Try " +
+      spots.coffee[2] +
+      ". It’s a nice spot to sit and watch the town go by."
+    );
+  return pick(i, message, [
+    hello + "Welcome to the valley! Have you seen the lake yet?",
+    hello + "It’s good to meet you. I hope you enjoy your stay.",
+    "Welcome to Agentara! I’m " + first(i) + ". Enjoy the mountain air.",
+  ]);
+}
 export async function speak(i, state, message, history, key) {
   const p = state.people[i],
     info = folk[i];

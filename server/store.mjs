@@ -29,8 +29,50 @@ export async function openStore(path, locate, database) {
     i === visitorId ? (guest ? 1000 + guest : 0) : i + 1;
   if (database)
     await db.exec(
-      "CREATE TABLE IF NOT EXISTS allowance_cycle(id int PRIMARY KEY, week int NOT NULL)",
+      `CREATE TABLE IF NOT EXISTS allowance_cycle(id int PRIMARY KEY, week int NOT NULL);
+       ALTER TABLE allowance_cycle ADD COLUMN IF NOT EXISTS stock_day int;
+       CREATE TABLE IF NOT EXISTS pending_guest_orders(
+         id text PRIMARY KEY, guest int NOT NULL, place text NOT NULL, minute int NOT NULL
+       );
+       CREATE INDEX IF NOT EXISTS pending_guest_index ON pending_guest_orders(guest);
+       CREATE TABLE IF NOT EXISTS pending_resident_orders(
+         id text PRIMARY KEY, actor int NOT NULL, place text NOT NULL, minute int NOT NULL
+       )`,
     );
+  // Commit the reminder alongside the money and stock. Acknowledgement belongs
+  // to the later world + social checkpoint, never to the MCP response.
+  async function purchased(tx, id, actor, place, minute, guest) {
+    const state = await balances(tx);
+    if (database && guest && actor === visitorId) {
+      await tx.query("INSERT INTO pending_guest_orders VALUES($1,$2,$3,$4)", [
+        id,
+        guest,
+        place,
+        minute,
+      ]);
+      state.guestReceipt = { id, place, minute };
+    }
+    if (database && actor !== visitorId) {
+      await tx.query(
+        "INSERT INTO pending_resident_orders VALUES($1,$2,$3,$4)",
+        [id, actor, place, minute],
+      );
+      state.receipt = { id, actor, place, minute };
+    }
+    return state;
+  }
+  // A receipt belongs to one counter and one wallet across both ledgers.
+  async function priorOrder(tx, id, account, place) {
+    const { rows } = await tx.query(
+      `SELECT buyer, 'coffee' AS place FROM sales WHERE id=$1
+       UNION ALL SELECT buyer, place FROM purchases WHERE id=$1`,
+      [id],
+    );
+    if (!rows.length) return null;
+    return rows.some((r) => r.buyer === account && r.place === place)
+      ? { ...(await balances(tx)), repeat: true }
+      : { error: "Order already used" };
+  }
   async function settleWeek(tx, time) {
     const { rows } = await tx.query(
       `INSERT INTO allowance_cycle(id,week) VALUES(1,$1)
@@ -38,6 +80,22 @@ export async function openStore(path, locate, database) {
       [weekAt(time)],
     );
     if (rows.length) await tx.exec("UPDATE wallets SET cents=10000");
+  }
+  async function replenish(tx, time) {
+    if (database && Number.isFinite(time)) {
+      const day = Math.floor(time / 1440);
+      const { rows } = await tx.query(
+        "UPDATE allowance_cycle SET stock_day=$1 WHERE id=1 AND stock_day<$1 RETURNING stock_day",
+        [day],
+      );
+      if (!rows.length) return;
+    }
+    await tx.exec("UPDATE cafe SET milk=16,beans=20");
+    for (const [place, { stock }] of Object.entries(products))
+      await tx.query("UPDATE vendors SET remaining=$1 WHERE place=$2", [
+        stock,
+        place,
+      ]);
   }
   async function seed(tx) {
     await tx.exec("INSERT INTO cafe VALUES(1,16,20,0) ON CONFLICT DO NOTHING");
@@ -73,6 +131,11 @@ export async function openStore(path, locate, database) {
         (await tx.query("SELECT data->>'time' AS t FROM town WHERE id=1"))
           .rows[0]?.t ?? 582;
       await settleWeek(tx, Number(time));
+      await tx.query(
+        "UPDATE allowance_cycle SET stock_day=$1 WHERE id=1 AND stock_day IS NULL",
+        [Math.floor(Number(time) / 1440)],
+      );
+      await replenish(tx, Number(time));
     }
   }
   await db.transaction(seed);
@@ -125,13 +188,13 @@ export async function openStore(path, locate, database) {
     async ({ buyer, order, guest }) => {
       return result(
         await db.transaction(async (tx) => {
-          const { rows } = await tx.query("SELECT * FROM sales WHERE id=$1", [
+          const prior = await priorOrder(
+            tx,
             order,
-          ]);
-          if (rows.length)
-            return rows[0].buyer === walletId(buyer, guest)
-              ? { ...(await balances(tx)), repeat: true }
-              : { error: "Order already taken" };
+            walletId(buyer, guest),
+            "coffee",
+          );
+          if (prior) return prior;
           const { pos, time, room } = locate(buyer, guest);
           if (!counter({ pos, room }, "coffee"))
             return { error: "Walk closer to the Lakeside Café" };
@@ -151,7 +214,7 @@ export async function openStore(path, locate, database) {
             walletId(buyer, guest),
             Math.floor(time),
           ]);
-          return balances(tx);
+          return purchased(tx, order, buyer, "coffee", Math.floor(time), guest);
         }),
       );
     },
@@ -177,15 +240,8 @@ export async function openStore(path, locate, database) {
         await db.transaction(async (tx) => {
           const account = walletId(buyer, guest),
             { price, days } = products[place];
-          const prior = (
-            await tx.query("SELECT buyer,place FROM purchases WHERE id=$1", [
-              order,
-            ])
-          ).rows[0];
-          if (prior)
-            return prior.buyer === account && prior.place === place
-              ? { ...(await balances(tx)), repeat: true }
-              : { error: "Order already used" };
+          const prior = await priorOrder(tx, order, account, place);
+          if (prior) return prior;
           const { pos, time, room } = locate(buyer, guest),
             minute = Math.floor(time);
           if (!counter({ pos, room }, place))
@@ -220,7 +276,7 @@ export async function openStore(path, locate, database) {
             minute,
             days ? (Math.floor(minute / 1440) + days) * 1440 : null,
           ]);
-          return balances(tx);
+          return purchased(tx, order, buyer, place, minute, guest);
         }),
       ),
   );
@@ -231,6 +287,14 @@ export async function openStore(path, locate, database) {
   return {
     balances,
     seed,
+    async pendingOrders() {
+      if (!database) return [];
+      return (
+        await db.query(
+          "SELECT id,actor,place,minute FROM pending_resident_orders ORDER BY minute,id",
+        )
+      ).rows;
+    },
     renew: database
       ? (time) =>
           db.transaction(async (tx) => {
@@ -269,11 +333,16 @@ export async function openStore(path, locate, database) {
     async load() {
       return (await db.query("SELECT data FROM town WHERE id=1")).rows[0]?.data;
     },
-    async save(data, tx = db) {
+    async save(data, tx = db, applied = []) {
       await tx.query(
         "INSERT INTO town VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
         [JSON.stringify(data)],
       );
+      if (applied.length)
+        await tx.query(
+          "DELETE FROM pending_resident_orders WHERE id = ANY($1::text[])",
+          [applied],
+        );
     },
     // Visitors are known by a random token in their own browser. Only its hash
     // is kept. Number 0 is the visitor held in the town's own record.
@@ -305,14 +374,33 @@ export async function openStore(path, locate, database) {
         return row;
       });
     },
-    async saveGuest(id, name, data) {
-      await db.query(
-        "UPDATE guests SET name=$2,data=$3,seen=now() WHERE id=$1",
-        [id, name ?? null, data ? JSON.stringify(data) : null],
-      );
+    async pendingGuest(id) {
+      return database
+        ? (
+            await db.query(
+              "SELECT id, place, minute FROM pending_guest_orders WHERE guest=$1 ORDER BY minute,id",
+              [id],
+            )
+          ).rows
+        : [];
     },
-    async record(i, message, reply, time, guest = 0) {
-      await db.query(
+    async saveGuest(id, name, data, applied = []) {
+      const values = [id, name ?? null, data ? JSON.stringify(data) : null];
+      const write = async (tx) => {
+        await tx.query(
+          "UPDATE guests SET name=$2,data=$3,seen=now() WHERE id=$1",
+          values,
+        );
+        if (applied.length)
+          await tx.query(
+            "DELETE FROM pending_guest_orders WHERE guest=$1 AND id=ANY($2::text[])",
+            [id, applied],
+          );
+      };
+      return applied.length ? db.transaction(write) : write(db);
+    },
+    async record(i, message, reply, time, guest = 0, tx = db) {
+      await tx.query(
         "INSERT INTO chats(resident,message,reply,at_minute,guest) VALUES($1,$2,$3,$4,$5)",
         [i, message, reply, Math.floor(time), guest],
       );
@@ -325,15 +413,8 @@ export async function openStore(path, locate, database) {
         )
       ).rows.reverse();
     },
-    async restock() {
-      await db.transaction(async (tx) => {
-        await tx.exec("UPDATE cafe SET milk=16,beans=20");
-        for (const [place, { stock }] of Object.entries(products))
-          await tx.query("UPDATE vendors SET remaining=$1 WHERE place=$2", [
-            stock,
-            place,
-          ]);
-      });
+    async restock(time) {
+      await db.transaction((tx) => replenish(tx, time));
       return balances();
     },
     async close() {

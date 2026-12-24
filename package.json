@@ -8,7 +8,10 @@
     "pilot": "node build.mjs && node --env-file-if-exists=.env.pilot server/index.mjs --pilot",
     "db:up": "node tools/db.mjs",
     "db:stop": "docker compose stop db",
+    "test:sessions": "node build.mjs && node tools/test-postgres.mjs --sessions",
     "test:postgres": "node tools/test-postgres.mjs",
+    "test:recovery": "node tools/test-postgres.mjs --recovery",
+    "test:legacy": "node tools/test-postgres.mjs --legacy",
     "valley": "node build.mjs && node --env-file-if-exists=.env.pilot server/index.mjs --society",
     "build": "node build.mjs",
     "test": "node --test tests/*.test.mjs"

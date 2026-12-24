@@ -1,0 +1,7 @@
+[Unit]
+Description=Stop a quiet Agentara VM
+After=agentara.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/agentara-idle

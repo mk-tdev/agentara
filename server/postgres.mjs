@@ -26,26 +26,44 @@ export function connection(url) {
   };
 }
 
-export async function postgres(url) {
+export async function postgres(url, { temporary = false } = {}) {
   if (new URL(url).port === "6543")
     throw Error("Use the session pooler on port 5432 for the valley");
   const client = new pg.Client(connection(url));
   await client.connect();
-  let disconnected = false;
-  client.on("error", () => {
+  let disconnected = false,
+    closing = false,
+    lost;
+  const disconnect = () => {
+    if (closing || disconnected) return;
     disconnected = true;
-  });
+    lost?.();
+  };
+  client.on("error", disconnect);
+  client.on("end", disconnect);
   try {
-    const { rows } = await client.query(
-      "SELECT pg_try_advisory_lock(11213, 2) AS owner",
-    );
-    if (!rows[0].owner) throw Error("Another pilot already owns this database");
-    await client.query(`
+    // The temp namespace exists only on this backend. Never fall back to
+    // public or the permanent valley, including during seed or reset.
+    if (temporary) {
+      await client.query(
+        "SET search_path TO pg_temp; SET statement_timeout TO '15s'; CREATE TEMP TABLE valley_session_guard(id int)",
+      );
+      const { rows } = await client.query("SELECT current_schema() AS name");
+      if (!rows[0].name.startsWith("pg_temp_"))
+        throw Error("No private session schema");
+    } else {
+      const { rows } = await client.query(
+        "SELECT pg_try_advisory_lock(11213, 2) AS owner",
+      );
+      if (!rows[0].owner)
+        throw Error("Another pilot already owns this database");
+      await client.query(`
       CREATE SCHEMA IF NOT EXISTS agentara;
       REVOKE ALL ON SCHEMA agentara FROM PUBLIC;
       SET search_path TO agentara;
       SET statement_timeout TO '15s';
     `);
+    }
   } catch (error) {
     await client.end();
     throw error;
@@ -67,6 +85,10 @@ export async function postgres(url) {
     exec: (sql) => client.query(sql),
   };
   return {
+    onLost(fn) {
+      lost = fn;
+      if (disconnected) fn();
+    },
     query: (...args) => serial(() => tx.query(...args)),
     exec: (sql) => serial(() => tx.exec(sql)),
     transaction: (fn) =>
@@ -82,6 +104,7 @@ export async function postgres(url) {
         }
       }),
     close: async () => {
+      closing = true;
       await tail;
       await client.end();
     },

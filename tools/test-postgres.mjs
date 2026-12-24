@@ -12,10 +12,27 @@ const database = "check_" + randomBytes(10).toString("hex");
 try {
   await client.query("CREATE DATABASE " + database);
   try {
-    execFileSync(process.execPath, ["--test", "tests/society.test.mjs"], {
-      stdio: "inherit",
-      env: { ...process.env, PHASE2_TEST_DATABASE_URL: url + database },
-    });
+    execFileSync(
+      process.execPath,
+      process.argv[2] === "--legacy"
+        ? ["tools/import-check.mjs", ...process.argv.slice(3)]
+        : [
+            "--test",
+            process.argv.includes("--sessions")
+              ? "tools/session-check.mjs"
+              : process.argv.includes("--recovery")
+                ? "tests/recovery.test.mjs"
+                : "tests/society.test.mjs",
+          ],
+      {
+        stdio: "inherit",
+        env: { ...process.env, PHASE2_TEST_DATABASE_URL: url + database },
+      },
+    );
+    if (process.argv.includes("--recovery")) {
+      const { rehearse } = await import("./restore-check.mjs");
+      await rehearse(client, url, database);
+    }
   } finally {
     await client.query("DROP DATABASE " + database);
   }

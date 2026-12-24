@@ -1,13 +1,13 @@
 import { products } from "../src/town.js";
 import http from "node:http";
-import { readFile, mkdir } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { openStore } from "./store.mjs";
 import { upgrade, simulation, log, nearby } from "./simulation.mjs";
-import { visits, issue, tokenOf } from "./visits.mjs";
+import { visits, issue, tokenOf, purchaseReply } from "./visits.mjs";
 import { befriend, properName, you } from "./guests.mjs";
-import { BoundaryError } from "./boundaries.mjs";
-import { speak, plan } from "./dialogue.mjs";
+import { BoundaryError, permittedText } from "./boundaries.mjs";
+import { speak, plan, welcome } from "./dialogue.mjs";
 import { profiles, folk, visitorId } from "../src/map.js";
 import { postgres } from "./postgres.mjs";
 import { society } from "./society.mjs";
@@ -15,9 +15,20 @@ import { control } from "./control.mjs";
 import { resetWorld } from "./rebirth.mjs";
 import { phaseEnvironment } from "./credentials.mjs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { parentPort, workerData } from "node:worker_threads";
+import { directory, mainIdle, guestIdle, inactivity } from "./sessions.mjs";
+import { tariff } from "./models.mjs";
+import { seedWorld } from "./entropy.mjs";
+import { fresh } from "./simulation.mjs";
+import { setTimeout as wait } from "node:timers/promises";
+const guestWorld = !!workerData?.bridge;
 const phase2 =
-  process.argv.includes("--society") || process.argv.includes("--pilot");
-const port = Number(process.env.PORT || (phase2 ? 4174 : 4173));
+  guestWorld ||
+  process.argv.includes("--society") ||
+  process.argv.includes("--pilot");
+const port = guestWorld
+  ? 0
+  : Number(process.env.PORT || (phase2 ? 4174 : 4173));
 // Set PUBLIC_URL to the address visitors use once the valley is published.
 const site = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL) : null;
 const secure =
@@ -26,16 +37,16 @@ const hosts = ["localhost:" + port, "127.0.0.1:" + port];
 if (site) hosts.push(site.host);
 const dir = process.env.TOWN_DIR || ".data-lakeside";
 if (!phase2) await mkdir(dir, { recursive: true });
-const db = phase2
-  ? await postgres(
-      process.env.PHASE2_DATABASE_URL ||
-        "postgresql://agentara:" +
-          encodeURIComponent(
-            (await readFile(".pilot/db-password", "utf8")).trim(),
-          ) +
-          "@127.0.0.1:55432/valley",
-    )
+const database = phase2
+  ? (workerData?.database ??
+    (process.env.PHASE2_DATABASE_URL ||
+      "postgresql://agentara:" +
+        encodeURIComponent(
+          (await readFile(".pilot/db-password", "utf8")).trim(),
+        ) +
+        "@127.0.0.1:55432/valley"))
   : null;
+const db = phase2 ? await postgres(database, { temporary: guestWorld }) : null;
 const store = await openStore(
   dir,
   (i, guest) => {
@@ -48,7 +59,11 @@ const store = await openStore(
   db,
 );
 const previous = await store.load();
-let s = upgrade(previous);
+let s =
+  phase2 && !previous
+    ? fresh(582, randomBytes(4).readUInt32LE())
+    : upgrade(previous);
+if (phase2) seedWorld(s);
 if (phase2 && previous && s !== previous)
   throw Error("Migrate this PostgreSQL world before starting");
 Object.assign(s, await store.balances(), {
@@ -56,7 +71,22 @@ Object.assign(s, await store.balances(), {
   walkingTo: null,
   inside: false,
 });
-const owner = process.env.PHASE2_OWNER_TOKEN;
+// Never turn a process restart into authorization to spend.
+if (phase2 && !guestWorld) s.speed = 0;
+let owner = process.env.PHASE2_OWNER_TOKEN;
+if (phase2 && !guestWorld && !site && !secure && owner === undefined) {
+  await mkdir(".pilot", { recursive: true, mode: 0o700 });
+  try {
+    await writeFile(".pilot/owner-token", randomBytes(32).toString("hex"), {
+      flag: "wx",
+      mode: 0o600,
+    });
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
+  owner = (await readFile(".pilot/owner-token", "utf8")).trim();
+  console.log("Local Mission Control sign-in uses .pilot/owner-token");
+}
 if (
   phase2 &&
   (process.env.NODE_ENV === "production" || site || owner !== undefined) &&
@@ -71,7 +101,30 @@ if (
   throw Error("Set PHASE2_VAULT_KEY before launch.");
 const sessions = new Map();
 const digest = (s) => createHash("sha256").update(s).digest();
-const env = phase2 ? await phaseEnvironment() : null;
+const env = guestWorld
+  ? {
+      guestWorld,
+      PHASE2_DAILY_USD: "5",
+      PHASE2_VAULT_KEY: process.env.PHASE2_VAULT_KEY,
+    }
+  : phase2
+    ? await phaseEnvironment()
+    : null;
+if (env) env.canSpend = () => s.speed > 0 && watching() && !failed;
+const shared = !!site || phase2;
+let idle = false;
+const activity = inactivity(guestWorld ? guestIdle : mainIdle, () => {
+  if (!worlds || !s.speed || failed || resetting || closing) return;
+  s.speed = 0;
+  idle = true;
+  save();
+  broadcast();
+});
+function touch() {
+  activity.touch();
+  parentPort?.postMessage("activity");
+}
+
 const startSociety = () =>
   society(s, db, store, process.argv.includes("--pilot"), env);
 let social = phase2 ? await startSociety() : null;
@@ -94,7 +147,11 @@ if (phase2)
 let sim = simulation(s, store, social);
 sim.command({ action: "leave" });
 const capacity = Math.min(200, Number(process.env.MAX_VISITORS) || 24),
-  gather = () => visits({ s, sim, store, open: !!site, capacity });
+  gather = () => visits({ s, sim, store, open: shared, capacity });
+const worlds =
+  phase2 && !guestWorld
+    ? directory({ database, secure, visitors: capacity, published: !!site })
+    : null;
 let guests = gather();
 let key = phase2 ? "" : process.env.OPENAI_API_KEY || "";
 // One entry per open page: who it belongs to, and whether anyone is looking.
@@ -125,14 +182,20 @@ let failed = false,
 const watching = () =>
   !resetting &&
   !closing &&
+  (!phase2 || !activity.check()) &&
   ([...clients].some((c) => c.active) || Date.now() < watchUntil);
-const save = () =>
-  (social ? social.save() : store.save(s)).catch(() => {
-    failed = true;
-    console.error(
-      "Checkpoint failed. Simulation stopped. Check the database and restart.",
-    );
-  });
+function failClosed() {
+  if (failed) return;
+  failed = true;
+  s.speed = 0;
+  console.error(
+    "Checkpoint failed. Simulation stopped. Check the database and restart.",
+  );
+  if (phase2) setTimeout(close, 1000).unref();
+}
+const save = (extra) =>
+  (social ? social.save(extra) : store.save(s)).catch(failClosed);
+db?.onLost(failClosed);
 const push = (frame) => {
   const written = new Map();
   for (const { res, g } of clients) {
@@ -147,11 +210,13 @@ function broadcast() {
     push(
       guests.frames({
         phase2,
-        published: !!site,
+        published: shared,
+        guestWorld,
+        idle,
         ai: !!key,
         planning,
         planningError,
-        model: process.env.OPENAI_MODEL || "gpt-6-luna",
+        model: phase2 ? undefined : process.env.OPENAI_MODEL || "gpt-6-luna",
       }),
     );
 }
@@ -168,6 +233,7 @@ async function reset(data) {
   const next = await resetWorld(db, store, social, data);
   social.stop();
   try {
+    next.speed = s.speed;
     s = next;
     social = await startSociety();
     sim = simulation(s, store, social);
@@ -196,7 +262,36 @@ const server = http.createServer(async (req, res) => {
   }
   try {
     const path = req.url.split("?")[0];
-    if (!hosts.includes(req.headers.host)) return send({}, 403);
+    res.setHeader("Referrer-Policy", "no-referrer");
+    if (
+      guestWorld
+        ? req.headers["x-valley-bridge"] !== workerData.bridge
+        : !hosts.includes(req.headers.host)
+    )
+      return send({}, 403);
+    // Kept off the public gateway. The host timer can power down only when
+    // no session, model call or database operation is still in progress.
+    if (worlds && path === "/_power" && req.method === "GET") {
+      const idleEnough =
+        activity.check() &&
+        !s.speed &&
+        !worlds.count &&
+        !resetting &&
+        !closing &&
+        !failed &&
+        !requests &&
+        !operations &&
+        !talking.size &&
+        !social.busy;
+      return send({ ready: !failed && !closing, sleep: !!idleEnough });
+    }
+    if (!["GET", "POST", "HEAD"].includes(req.method)) return send({}, 405);
+    if (
+      worlds &&
+      req.method !== "POST" &&
+      (path.startsWith("/v/") || path === "/sessions")
+    )
+      return await worlds.route(req, res, path, send);
     if (req.method === "POST") {
       if (
         req.headers["content-type"] !== "application/json" ||
@@ -207,6 +302,8 @@ const server = http.createServer(async (req, res) => {
               : "http://" + req.headers.host))
       )
         return send({}, 403);
+      if (worlds && (path.startsWith("/v/") || path === "/sessions"))
+        return await worlds.route(req, res, path, send);
       let raw = "";
       req.setEncoding("utf8");
       for await (const buf of req) {
@@ -226,6 +323,8 @@ const server = http.createServer(async (req, res) => {
       const { i, message, action } = data;
       if (closing || resetting || startedIn !== social)
         return send({ error: "Valley restarting. Refresh the page." }, 409);
+      if (requests >= 128)
+        return send({ error: "Valley busy. Please retry." }, 503);
       requests++;
       counted = true;
       if (failed)
@@ -244,6 +343,8 @@ const server = http.createServer(async (req, res) => {
             )
               return send({ error: "Owner access required" }, 401);
             const value = randomBytes(32).toString("hex");
+            if (sessions.size >= 16)
+              sessions.delete(sessions.keys().next().value);
             sessions.set(value, Date.now() + 3600000);
             res.setHeader(
               "Set-Cookie",
@@ -256,11 +357,59 @@ const server = http.createServer(async (req, res) => {
           }
           if (!sessions.has(session))
             return send({ error: "Owner access required" }, 401);
-          if (action === "logout") {
-            sessions.delete(session);
+          if (action === "logout" || action === "logoutAll") {
+            if (action === "logoutAll") sessions.clear();
+            else sessions.delete(session);
+            res.setHeader(
+              "Set-Cookie",
+              "mission=; Path=/control; Max-Age=0; HttpOnly; SameSite=Strict" +
+                (secure ? "; Secure" : ""),
+            );
             return send({});
           }
         }
+        if (guestWorld && (action === "login" || action === "logout"))
+          return send({}, 403);
+        if (guestWorld && ["configure", "credential"].includes(action)) {
+          const provider = data.provider;
+          if (
+            ![
+              "openai",
+              "anthropic",
+              "gemini",
+              ...(action === "configure" ? ["inherit", "local"] : []),
+            ].includes(provider)
+          )
+            return send({ error: "Unknown provider." }, 400);
+          if (
+            action === "configure" &&
+            !["inherit", "local"].includes(provider)
+          ) {
+            if (social.overview().credentials[provider] !== "vault")
+              return send(
+                { error: "Save your key for this provider first." },
+                400,
+              );
+            if (!data.prices && !tariff(provider, data.model))
+              return send(
+                { error: "Set custom pricing for this model before starting." },
+                400,
+              );
+          }
+        }
+        if (
+          ![
+            "overview",
+            "history",
+            "requests",
+            "conversations",
+            "mind",
+            "today",
+            "network",
+          ].includes(action)
+        )
+          touch();
+        if (action === "activity") return send({});
         if (action === "reset") {
           if (requests > 1 || talking.size || operations || social.busy)
             return send(
@@ -291,6 +440,8 @@ const server = http.createServer(async (req, res) => {
         if (action === "speed") {
           if (![0, 1, 2, 4].includes(data.speed)) return send({}, 400);
           s.speed = data.speed;
+          idle = false;
+          await save();
           broadcast();
           return send({ speed: s.speed });
         }
@@ -299,8 +450,12 @@ const server = http.createServer(async (req, res) => {
           Object.assign(result, {
             guests: guests.roster(),
             capacity,
-            published: !!site,
+            published: guestWorld ? workerData.published : !!site,
+            guestWorld,
+            idle,
+            guestCount: worlds?.count,
           });
+        if (guestWorld && result.credentials) delete result.credentials.ollama;
         if (data.action === "overview") result.authenticated = !!owner;
         if (data.action === "convene" && !result.error) await save();
         if (data.action === "overview") watchUntil = Date.now() + 8000;
@@ -313,6 +468,11 @@ const server = http.createServer(async (req, res) => {
       if (!g)
         return send({ error: "Reconnecting to the valley. Try again." }, 409);
       const v = g.v;
+      if (
+        ["/activity", "/chat", "/name", "/mute", "/say", "/buy"].includes(path)
+      )
+        touch();
+      if (path === "/activity") return send({});
       if (path === "/presence") {
         for (const c of clients)
           if (c.token === token && c.tab === data.tab)
@@ -350,8 +510,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (path === "/action") {
         if (
-          site &&
-          ["speed", "season", "weather", "skip", "morning"].includes(action)
+          shared &&
+          ["speed", "season", "weather", "skip", "morning", "sleep"].includes(
+            action,
+          )
         )
           return send({ error: "The valley keeps its own time." }, 403);
         if (social && action === "row")
@@ -373,6 +535,11 @@ const server = http.createServer(async (req, res) => {
         )
           social.clearOffer(v);
         const refused = g.player.command(data);
+        if (
+          !refused &&
+          ["enter", "visit", "walk", "talk", "door", "invite"].includes(action)
+        )
+          touch();
         if (action !== "move" && action !== "paddle") broadcast();
         return send(typeof refused === "string" ? { error: refused } : {});
       }
@@ -401,12 +568,31 @@ const server = http.createServer(async (req, res) => {
         if (data.place !== undefined && !Object.hasOwn(products, data.place))
           return send({ error: "Unknown business" }, 400);
         const result = await sim.order(visitorId, data.id, data.place, v);
+        if (!result.error && g.guest) await guests.keep(g).catch(failClosed);
         await save();
+        if (failed)
+          return send(
+            { error: "Check your purchase history after reconnecting." },
+            503,
+          );
         broadcast();
-        return send(result);
+        return send(purchaseReply(result));
       }
       if (!Number.isInteger(i) || !folk[i]) return send({}, 400);
       if (path === "/history") return send(await store.history(i, g.id));
+      if (path === "/forget" && social && data.confirm === true) {
+        if (talking.has(i))
+          return send({ error: "Finish the conversation first." }, 409);
+        talking.add(i);
+        try {
+          await social.forget(i, g.id).catch(failClosed);
+          if (failed)
+            return send({ error: "Could not confirm deletion." }, 503);
+          return send({});
+        } finally {
+          talking.delete(i);
+        }
+      }
       if (path === "/chat") {
         if (
           talking.has(i) ||
@@ -420,7 +606,7 @@ const server = http.createServer(async (req, res) => {
         )
           return send({ error: "Start a nearby conversation first." }, 400);
         // On a published valley each visitor has a fair share of the budget.
-        if (site && !allowance(g.id))
+        if (shared && !allowance(g.id))
           return send(
             { error: "Everyone needs a rest from talking. Try again later." },
             429,
@@ -429,17 +615,24 @@ const server = http.createServer(async (req, res) => {
         try {
           const history = await store.history(i, g.id);
           const ordinary = () => speak(i, v, message, history, key);
+          const scripted =
+            social && (!env.canSpend() || social.useSimulation(i));
+          if (scripted && !permittedText(message)) throw new BoundaryError();
           const reply = !social
             ? await ordinary()
-            : profiles[i]
-              ? await social.chat(i, message, history, undefined, v)
-              : await social.touristChat(
-                  i,
-                  message,
-                  history,
-                  !!folk[i].minor,
-                  ordinary,
-                );
+            : scripted
+              ? profiles[i]
+                ? social.localChat(i, message, welcome(i, message), v)
+                : welcome(i, message)
+              : profiles[i]
+                ? await social.chat(i, message, history, undefined, v)
+                : await social.touristChat(
+                    i,
+                    message,
+                    history,
+                    !!folk[i].minor,
+                    ordinary,
+                  );
           if (!reply)
             return send(
               {
@@ -448,13 +641,22 @@ const server = http.createServer(async (req, res) => {
               },
               503,
             );
-          await store.record(i, message, reply, s.time, g.id);
+          const spokenAt = s.time;
+          if (!social) await store.record(i, message, reply, spokenAt, g.id);
           befriend(v, i);
           const line = "Talked with " + you(v);
           if (s.people[i].log[0]?.text !== line) log(s, i, line);
-          await save();
+          await save((tx) =>
+            store.record(i, message, reply, spokenAt, g.id, tx),
+          );
+          if (failed)
+            return send({ error: "Conversation could not be saved." }, 503);
           broadcast();
-          return send({ reply, offer: social?.walkOffer(i, v) });
+          return send({
+            reply,
+            scripted: !!scripted,
+            offer: social?.walkOffer(i, v),
+          });
         } catch (e) {
           if (e instanceof BoundaryError)
             return send({ error: e.message }, e.status);
@@ -473,9 +675,12 @@ const server = http.createServer(async (req, res) => {
       return send({}, 404);
     }
     if (path === "/stream") {
+      if (closing || resetting || failed) return send({}, 503);
       const token = tokenOf(req);
       if (!token) return send({ error: "Open the valley first." }, 401);
       const g = await guests.find(token);
+      if (startedIn !== social || resetting || closing || failed)
+        return send({}, 503);
       if (res.destroyed) return;
       res.writeHead(200, {
         "Content-Type": "text/event-stream",
@@ -502,6 +707,7 @@ const server = http.createServer(async (req, res) => {
           return;
         g.left = Date.now();
         g.player.command({ action: "leave" });
+        from.keep(g).catch(failClosed);
         save();
         broadcast();
       });
@@ -541,7 +747,7 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     if (req.url.split("?")[0] === "/control")
       console.error("Mission Control request failed");
-    else console.error(e.message);
+    else console.error("Valley request failed");
     send({ error: "Request failed" }, 500);
   } finally {
     if (counted) requests--;
@@ -560,7 +766,7 @@ function allowance(id) {
 // Quiet connections are kept open, and empty places are given up.
 const caretaker = setInterval(() => {
   for (const { res } of clients) res.write(": \n\n");
-  if (!resetting && !closing) guests.sweep().catch(() => {});
+  if (!resetting && !closing) guests.sweep().catch(failClosed);
 }, 20000);
 let frame = 0;
 const tick = setInterval(() => {
@@ -574,13 +780,15 @@ const tick = setInterval(() => {
 const checkpoint = setInterval(() => {
   if (watching() && !failed) {
     save();
-    guests.save().catch(() => {});
+    guests.save().catch(failClosed);
   }
 }, 5000);
 server.listen(port, process.env.HOST || "127.0.0.1", () =>
-  console.log("Agentara running at http://127.0.0.1:" + port),
+  guestWorld
+    ? parentPort.postMessage({ port: server.address().port })
+    : console.log("Agentara running at http://127.0.0.1:" + port),
 );
-if (social)
+if (social && !guestWorld)
   console.log(
     "Mission Control · " +
       social.enabled.size +
@@ -595,11 +803,21 @@ async function close() {
   clearInterval(tick);
   clearInterval(checkpoint);
   clearInterval(caretaker);
+  await worlds?.close();
   if (resetting) await resetting.catch(() => {});
   social?.stop();
+  const deadline = Date.now() + 30000;
+  while (
+    (operations || requests || social?.busy || talking.size) &&
+    Date.now() < deadline
+  )
+    await wait(25);
+  if (operations || requests || social?.busy)
+    console.error("Shutdown timeout. Pending work will reconcile at restart.");
+  if (social && !guestWorld) s.speed = 0;
   if (!failed) {
     await save();
-    await guests.save().catch(() => {});
+    await guests.save().catch(failClosed);
   }
   await store.close();
   process.exit(failed ? 1 : 0);

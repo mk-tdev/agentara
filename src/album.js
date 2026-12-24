@@ -1,6 +1,7 @@
 // Photographs you have taken. They stay in this browser and go nowhere else;
 // the town only hears which sights were in them.
-const name = "agentara-album",
+import { scope } from "./session.js";
+const name = "agentara-album" + scope,
   most = 120;
 let list = [],
   db = null,

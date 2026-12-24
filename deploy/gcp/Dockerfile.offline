@@ -1,0 +1,19 @@
+# Air-gapped rollout on the existing Agentara VM. The manifest is generated
+# from the clean release checkout. Abort if dependencies or any asset differs.
+FROM agentara:current AS previous
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY --from=previous /app/package-lock.json ./
+COPY --from=previous /app/assets ./assets
+COPY --from=previous /app/node_modules ./node_modules
+COPY SHA256SUMS ./
+RUN sha256sum --quiet -c SHA256SUMS
+COPY package.json ./
+COPY server ./server
+COPY src ./src
+COPY dist ./dist
+RUN chmod -R a+rX server src dist && chmod a+r package.json
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=4174
+USER 28999:28999
+RUN node --check server/index.mjs && test -r dist/index.html && test -r dist/mission.html && test -r src/map.js
+CMD ["node", "--env-file=/run/valley.env", "server/index.mjs", "--society"]

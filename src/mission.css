@@ -129,6 +129,20 @@ form small,
 .count {
   color: var(--sea);
 }
+.bar .clock-toggle {
+  margin: 0 14px 0 auto;
+  border: 1px solid var(--sea);
+  color: var(--sea);
+  padding: 3px 9px;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+.bar small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 6px;
+}
 .bar {
   background: #263844;
   color: #c4d3db;

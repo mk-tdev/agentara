@@ -4,6 +4,8 @@ A small alpine town of fifty people, between a mountain and a lake. Residents ra
 
 **Phase 2 is available separately.** Run `npm run db:up` and `npm run valley` after installing dependencies to start the new Node.js society with 50 residents on Docker PostgreSQL. Open [Mission Control](http://127.0.0.1:4174/mission) or [the valley](http://127.0.0.1:4174). See [setup and controls](docs/phase-2/local.md) for the five-person option, optional models, tests and recovery. Several people can visit at the same time. The instructions below describe the original game. Its save remains separate.
 
+**Sharing Phase 2** — The main clock starts paused. Sign in to Mission Control with the private value in `.pilot/owner-token` or your configured owner token, then click **Resume 1×**. In the 3D town, **Valleys** lets anyone copy a visitor link or start a temporary valley. Each host gets their own controls and can play without a key. See [guest valleys and idle rules](docs/phase-2/local.md#sharing-and-guest-valleys) for hosting and costs.
+
 ## Run it
 
 Use Node 24. Run `npm ci` on a fresh checkout, then `npm run dev`, and open http://127.0.0.1:4173 in a browser with WebGL 2. After editing browser code, run `npm run build` and reload.

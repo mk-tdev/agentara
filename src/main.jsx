@@ -1,4 +1,13 @@
 import {
+  scope,
+  valley,
+  idleAfter,
+  signalActivity,
+  sessionExpired,
+} from "./session.js";
+import { Valleys } from "./Valleys.jsx";
+import { Layers } from "lucide-react";
+import {
   rooms,
   nearPerson,
   doorNear,
@@ -142,12 +151,13 @@ function notify(text) {
   toastId = setTimeout(() => world.notice?.(""), 4200);
 }
 async function post(path, body) {
-  const res = await fetch("/" + path, {
+  const res = await fetch(valley + path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const data = await res.json();
+  if (scope && res.status === 410) sessionExpired();
   if (data.error) throw Error(data.error);
   return data;
 }
@@ -169,7 +179,7 @@ world.send = async (name, data) => {
 };
 // Which page this is. The valley rests while nobody is looking at any of them.
 const tab = crypto.randomUUID();
-const idleAfter = 15 * 60000;
+
 const Face = ({ i, size = "" }) => (
   <img className={"face " + size} src={world.avatars[i]} alt="" />
 );
@@ -278,10 +288,10 @@ function Chat({ i, close, ai, settings, adrift }) {
     setMessages((old) => [...old, { message }]);
     try {
       setOffer(null);
-      const { reply, offer } = await post("chat", { i, message });
+      const { reply, offer, scripted } = await post("chat", { i, message });
       if (!alive.current) return;
       setOffer(offer);
-      setMessages((old) => [...old.slice(0, -1), { message, reply }]);
+      setMessages((old) => [...old.slice(0, -1), { message, reply, scripted }]);
       // Lips move for about as long as the reply takes to say.
       world.speaking = true;
       const done = () => alive.current && (world.speaking = false);
@@ -367,12 +377,21 @@ function Chat({ i, close, ai, settings, adrift }) {
         {!messages.length && (
           <p className="quiet">
             {first(i)} has stopped to talk. Say hello, or ask about their day.
+            {world.state.phase2 &&
+              " The valley host can read this conversation."}
           </p>
         )}
-        {messages.map(({ message, reply }, j) => (
+        {messages.map(({ message, reply, scripted }, j) => (
           <React.Fragment key={j}>
             <p className="mine">{message}</p>
-            {reply && <p className="theirs">{reply}</p>}
+            {reply && (
+              <p className="theirs">
+                {reply}
+                {scripted && (
+                  <small style={{ display: "block" }}>Simulation reply</small>
+                )}
+              </p>
+            )}
           </React.Fragment>
         ))}
         {waiting && <p className="quiet">{first(i)} is thinking…</p>}
@@ -407,6 +426,34 @@ function Chat({ i, close, ai, settings, adrift }) {
         </button>
       </form>
       <footer>
+        {world.state.phase2 && messages.length > 0 && (
+          <button
+            className="link"
+            disabled={waiting}
+            onClick={async () => {
+              if (
+                !confirm(
+                  "Clear your saved conversation and its memories with " +
+                    first(i) +
+                    "? This cannot be undone. Your acquaintance and purchases stay.",
+                )
+              )
+                return;
+              wait(true);
+              try {
+                await post("forget", { i, confirm: true });
+                setMessages([]);
+                setOffer(null);
+              } catch (e) {
+                notify(e.message);
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            Clear chat
+          </button>
+        )}
         {world.state.phase2 ? (
           offer ? (
             <button
@@ -470,7 +517,7 @@ function NameField({ s, first, done }) {
     }
   }
   function skip() {
-    localStorage.setItem("agentara-unnamed", "1");
+    localStorage.setItem(scope + "agentara-unnamed", "1");
     done();
   }
   return (
@@ -645,8 +692,12 @@ function Resident({ s, i, following, follow, talk, back }) {
               </>
             )
           )}
-          <dt>Carries</dt>
-          <dd>{money(s.wallets[i])}</dd>
+          {s.wallets[i] != null && (
+            <>
+              <dt>Carries</dt>
+              <dd>{money(s.wallets[i])}</dd>
+            </>
+          )}
           {known > 0 && (
             <>
               <dt>You two</dt>
@@ -678,8 +729,12 @@ function Resident({ s, i, following, follow, talk, back }) {
             ))}
           </>
         )}
-        <h3>Lately</h3>
-        <News s={s} i={i} count={all ? 40 : 5} />
+        {p.log.length > 0 && (
+          <>
+            <h3>{s.published ? "In the news" : "Lately"}</h3>
+            <News s={s} i={i} count={all ? 40 : 5} />
+          </>
+        )}
         {p.log.length > 5 && (
           <button className="link" onClick={() => more(!all)}>
             {all ? "Show less" : "Show more"}
@@ -903,7 +958,9 @@ const moves = new Set([
 ]);
 function App() {
   const [, render] = useState(0),
-    [trail, go] = useState([]),
+    [trail, go] = useState(() =>
+      scope && window.location.hash === "#host" ? ["Valleys"] : [],
+    ),
     [notice, setNotice] = useState(""),
     [connected, online] = useState(true),
     [pack, setPack] = useState(false),
@@ -924,7 +981,17 @@ function App() {
   world.changed = refresh;
   useEffect(() => {
     album.load();
-    const stream = new EventSource("/stream?tab=" + tab);
+    if (scope && window.location.hash === "#host")
+      window.history.replaceState(null, "", valley);
+    const stream = new EventSource(valley + "stream?tab=" + tab);
+    stream.addEventListener("sleep", () => {
+      stream.close();
+      window.location.replace("/?rest");
+    });
+    stream.addEventListener("expired", () => {
+      stream.close();
+      sessionExpired();
+    });
     stream.addEventListener("full", () => {
       setNotice(
         "The valley is full just now. You will be let in as soon as there is room.",
@@ -989,7 +1056,9 @@ function App() {
       refresh();
       post("presence", { tab, active: on }).catch(() => (active = !on));
     };
+    const pulse = signalActivity(() => post("activity", { tab }));
     const seen = () => {
+      pulse();
       touched = performance.now();
       report(!document.hidden);
     };
@@ -1001,7 +1070,9 @@ function App() {
     // A new connection counts as looking until told otherwise.
     stream.onopen = () => {
       active = true;
-      if (document.hidden) report(false);
+      if (document.hidden || performance.now() - touched > idleAfter)
+        report(false);
+      else if (world.state == null) pulse();
     };
     document.addEventListener("visibilitychange", turned);
     for (const n of ["pointermove", "pointerdown", "keydown", "wheel"])
@@ -1698,7 +1769,7 @@ function App() {
   };
   async function enter() {
     close();
-    if (!s.you?.name && !localStorage.getItem("agentara-unnamed"))
+    if (!s.you?.name && !localStorage.getItem(scope + "agentara-unnamed"))
       return world.ask(true);
     begin();
   }
@@ -1846,6 +1917,7 @@ function App() {
     [Mountain, "Trails"],
     [Newspaper, "News"],
     [Images, "Album"],
+    ...(s.phase2 ? [[Layers, "Valleys"]] : []),
     [Settings, "Settings"],
   ];
   const q = query.trim().toLowerCase(),
@@ -1967,7 +2039,7 @@ function App() {
       )}
       {world.resting && (
         <div className="resting" role="status">
-          The valley is resting while you are away. Move to wake it.
+          Move to reconnect to the valley.
         </div>
       )}
       {chat != null && panel !== "Settings" && (
@@ -2049,6 +2121,7 @@ function App() {
             />
           )}
           <div className="scroll">
+            {panel === "Valleys" && <Valleys />}
             {panel === "People" &&
               (() => {
                 const list = folk
@@ -2256,7 +2329,7 @@ function App() {
                   <>
                     <h3>Resident intelligence</h3>
                     <a
-                      href="/mission"
+                      href={scope + "/mission"}
                       target="_blank"
                       rel="noopener noreferrer"
                     >

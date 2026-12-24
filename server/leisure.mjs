@@ -1,3 +1,4 @@
+import { draw } from "./entropy.mjs";
 // Things the visitor does just for the pleasure of it: sitting down, taking a
 // boat out, and riding the ferry.
 import {
@@ -706,7 +707,7 @@ export function leisure(s, stop, log, shared = true) {
       const f = s.fishing;
       if (!f) return;
       if (f.state !== "bite") return putAway();
-      f.fish = bite();
+      f.fish = bite(() => draw(s));
       f.state = "landed";
       f.left = 14;
       const { kind, cm } = f.fish,
@@ -734,7 +735,7 @@ export function leisure(s, stop, log, shared = true) {
   function patience() {
     const m = s.time % 1440,
       good = (m > 300 && m < 480) || (m > 1080 && m < 1260);
-    return (6 + Math.random() * 15) * (good ? 0.6 : 1);
+    return (6 + draw(s) * 15) * (good ? 0.6 : 1);
   }
   function putAway() {
     s.fishing = null;

@@ -1,3 +1,4 @@
+import { draw, seedWorld } from "./entropy.mjs";
 import {
   rooms,
   nearPerson,
@@ -84,7 +85,7 @@ function atWork(info, minute, off = false) {
     minute < info.shift + info.hours
   );
 }
-export function fresh(time = 582) {
+export function fresh(time = 582, seed) {
   const people = profiles.map((info, i) =>
     citizen(spots[info.home], "At home", (i % 9) * 1.3, 0),
   );
@@ -98,6 +99,7 @@ export function fresh(time = 582) {
     inside: false,
     chat: null,
   };
+  if (seed !== undefined) seedWorld(s, seed);
   // Open on an ordinary morning, with everyone already where they would be.
   profiles.forEach((info, i) => {
     const p = people[i],
@@ -153,18 +155,30 @@ export function asleep(info, minute) {
     rise = info.shift ? Math.min(info.shift - 45, 430) : 400;
   return minute >= bed || minute < rise;
 }
-export function log(state, i, text) {
-  const entry = { i, text, t: Math.floor(state.time) };
-  tell(state, entry);
+export function log(
+  state,
+  i,
+  text,
+  { published = false, minute = state.time } = {},
+) {
+  const entry = { i, text, t: Math.floor(minute) };
+  tell(state, published ? { ...entry, published: true } : entry);
   const p = state.people[i];
   p.log = [entry, ...p.log].slice(0, 80);
 }
+export function purchaseText(place, admitted = false) {
+  if (place === "coffee") return "Bought a latte";
+  const item = admitted
+    ? "Used a pass"
+    : "Bought " + products[place].item.toLowerCase();
+  return item + " at " + spots[place][2];
+}
 // News that belongs to the town rather than to one person.
 function announce(s, text) {
-  s.events = [{ i: null, text, t: Math.floor(s.time) }, ...s.events].slice(
-    0,
-    45,
-  );
+  s.events = [
+    { i: null, text, t: Math.floor(s.time), published: true },
+    ...s.events,
+  ].slice(0, 45);
 }
 const pacing = (p, info) =>
   info.pace * (p.room === null && p.pos[1] < -70 ? stride : 1);
@@ -183,7 +197,7 @@ function openStation(s, key, me) {
     open = g.stations.flatMap((a, j) => (used.includes(j) || a.who ? [] : [j]));
   if (own >= 0) return own;
   return used.length < g.room && open.length
-    ? open[Math.floor(Math.random() * open.length)]
+    ? open[Math.floor(draw(s) * open.length)]
     : -1;
 }
 // The four who race every Sunday.
@@ -241,7 +255,7 @@ function packed(s, i, drawn) {
 // Move the clock to another hour or another day. Everyone is found where they
 // would be by then; what they remember, and what you have done, stays.
 export function leap(s, time) {
-  const next = fresh(time),
+  const next = fresh(time, s.randomState?.value),
     me = s.people[visitorId];
   s.people.forEach((p, i) => {
     if (i === visitorId) return;
@@ -257,6 +271,10 @@ export function leap(s, time) {
     me.room = null;
     me.pos = spots.pier.slice(0, 2);
     me.at = me.pose = null;
+  }
+  if (s.randomState) {
+    s.randomState.value = next.randomState.value;
+    s.randomState.draws += next.randomState.draws;
   }
   s.time = time;
   prepare(s);
@@ -283,7 +301,7 @@ function destination(s, i, key, night = false) {
       const preferred = stations.filter((a) => a.staff === staff);
       if (preferred.length) stations = preferred;
     }
-    const seat = stations[Math.floor(Math.random() * stations.length)];
+    const seat = stations[Math.floor(draw(s) * stations.length)];
     if (seat) {
       journey(p, key, seat.pos);
       p.station = seat.j;
@@ -460,7 +478,7 @@ export function simulation(s, store, social) {
           );
         if (dayOf(to) !== day)
           store
-            .restock?.()
+            .restock?.(s.time)
             .then((x) => Object.assign(s, x))
             .catch(console.error);
         return;
@@ -755,20 +773,13 @@ export function simulation(s, store, social) {
     s.wallets = result.wallets;
     s.cafe = result.cafe;
     s.vendors = result.vendors;
-    if (!result.repeat) {
-      if (place === "coffee") log(s, i, "Bought a latte");
-      else
-        log(
-          s,
-          i,
-          result.admitted
-            ? "Used a pass at " + spots[place][2]
-            : "Bought " +
-                products[place].item.toLowerCase() +
-                " at " +
-                spots[place][2],
-        );
-    }
+    if (result.guestReceipt && s.guest) {
+      const { id, minute } = result.guestReceipt;
+      log(s, i, purchaseText(place), { minute });
+      (s.guest.receipts ??= new Set()).add(id);
+    } else if (result.receipt && social?.purchased)
+      social.purchased(result.receipt);
+    else if (!result.repeat) log(s, i, purchaseText(place, result.admitted));
     return result;
   }
   // What someone does next, before any agent has an opinion.
@@ -815,22 +826,21 @@ export function simulation(s, store, social) {
       const places = drawn.places.filter(
         (k) => k !== p.last || (standing && vacancy(s, p, k)),
       );
-      if (places.length)
-        return places[Math.floor(Math.random() * places.length)];
+      if (places.length) return places[Math.floor(draw(s) * places.length)];
       return null;
     }
     const break_ =
       info.work && minute > info.shift + 220 && minute < info.shift + 280;
     if (
       atWork(info, minute, off) &&
-      !(break_ && p.last === info.work && Math.random() < 0.5)
+      !(break_ && p.last === info.work && draw(s) < 0.5)
     ) {
       if (p.last !== info.work) return info.work;
       const round = info.rounds?.filter((k) =>
         can(k, info.shift + info.hours + 60),
       );
-      return round?.length && Math.random() < 0.6
-        ? round[Math.floor(Math.random() * round.length)]
+      return round?.length && draw(s) < 0.6
+        ? round[Math.floor(draw(s) * round.length)]
         : null;
     }
 
@@ -846,7 +856,7 @@ export function simulation(s, store, social) {
       info.age < 60 &&
       p.last !== "rink" &&
       here[1] > -156 &&
-      Math.random() < (info.minor ? 0.35 : 0.1) &&
+      draw(s) < (info.minor ? 0.35 : 0.1) &&
       openStation(s, "rink", p) >= 0
     )
       return "rink";
@@ -857,7 +867,7 @@ export function simulation(s, store, social) {
       !info.minor &&
       p.last !== "sauna" &&
       here[1] > -156 &&
-      Math.random() < 0.05
+      draw(s) < 0.05
     )
       return "sauna";
     // On most evenings a few people end up around the fire.
@@ -870,13 +880,13 @@ export function simulation(s, store, social) {
       p.fireside !== today &&
       p.last !== "campfire" &&
       here[1] > -156 &&
-      Math.random() < 0.3 &&
+      draw(s) < 0.3 &&
       openStation(s, "campfire", p) >= 0
     ) {
       p.fireside = today;
       return "campfire";
     }
-    if (minute > 1080 && p.last !== info.home && Math.random() < 0.4)
+    if (minute > 1080 && p.last !== info.home && draw(s) < 0.4)
       return info.home;
     // Young children stay close to home and family after dark.
     if (info.child && minute > 1140) return info.home;
@@ -890,15 +900,15 @@ export function simulation(s, store, social) {
           !q.last.startsWith("house") &&
           can(q.last),
       );
-    if (friends.length && Math.random() < 0.3)
-      return friends[Math.floor(Math.random() * friends.length)].last;
+    if (friends.length && draw(s) < 0.3)
+      return friends[Math.floor(draw(s) * friends.length)].last;
     const choices = info.likes.filter((k) => k !== p.last && can(k));
     // A free day and good light: head for the mountain.
     const climbs = off ? choices.filter((k) => high.has(k)) : [];
     if (climbs.length && !high.has(p.last))
-      return climbs[Math.floor(Math.random() * climbs.length)];
+      return climbs[Math.floor(draw(s) * climbs.length)];
     return (
-      choices[Math.floor(Math.random() * choices.length)] ||
+      choices[Math.floor(draw(s) * choices.length)] ||
       (wet ? (p.last === info.home ? "coffee" : info.home) : "plaza")
     );
   }
@@ -963,7 +973,7 @@ export function simulation(s, store, social) {
           : [],
       );
       if (stations.length) {
-        station = stations[Math.floor(Math.random() * stations.length)];
+        station = stations[Math.floor(draw(s) * stations.length)];
         target = place.stations[station].pos;
       }
     }
@@ -971,8 +981,8 @@ export function simulation(s, store, social) {
     if (!target && !a.minor) {
       const center = place ? p.pos : spots[key];
       for (let j = 0; j < 12; j++) {
-        const theta = Math.random() * 2 * Math.PI,
-          r = place ? 1.6 : 2 + Math.random() * 2;
+        const theta = draw(s) * 2 * Math.PI,
+          r = place ? 1.6 : 2 + draw(s) * 2;
         const point = [
           center[0] + Math.cos(theta) * r,
           center[1] + Math.sin(theta) * r,
@@ -1003,11 +1013,11 @@ export function simulation(s, store, social) {
       day = Math.floor(s.time / 1440);
     const spot = p.target,
       working = !!info.work && spot === info.work;
-    p.angle = Math.random() * 6.28;
+    p.angle = draw(s) * 6.28;
     settle(s, i, spot);
-    p.wait = p.room ? 40 + Math.random() * 45 : 18 + Math.random() * 40;
+    p.wait = p.room ? 40 + draw(s) * 45 : 18 + draw(s) * 40;
     // Nobody hurries away from a warm fire or a good fishing spot.
-    if (gatherings[spot]) p.wait = 70 + Math.random() * 80;
+    if (gatherings[spot]) p.wait = 70 + draw(s) * 80;
     const m = minuteOf(s.time);
     if (i === player && spot === "campfire")
       p.wait = Math.max(p.wait, (1345 - m) * 2);
@@ -1017,16 +1027,17 @@ export function simulation(s, store, social) {
       p.wait =
         on.places.length === 1
           ? p.station == null && (rooms[spot] || gatherings[spot])
-            ? 5 + Math.random() * 5
+            ? 5 + draw(s) * 5
             : (on.fair.until - m) * 2
-          : Math.min((on.fair.until - m) * 2, 40 + Math.random() * 70);
+          : Math.min((on.fair.until - m) * 2, 40 + draw(s) * 70);
     if (working) {
       p.worked = s.time;
-      p.wait = social ? 26 + Math.random() * 36 : 110 + Math.random() * 60;
+      p.wait = social ? 26 + draw(s) * 36 : 110 + draw(s) * 60;
       log(
         s,
         i,
         (info.minor ? "Arrived at " : "Started work at ") + spots[spot][2],
+        { published: true },
       );
       if (!store.renew && store.pay && !info.minor && p.payday !== day) {
         p.payday = day;
@@ -1039,7 +1050,7 @@ export function simulation(s, store, social) {
           .catch(console.error);
       }
     } else if (spot === info.home) log(s, i, "Came home");
-    else log(s, i, "Arrived at " + spots[spot][2]);
+    else log(s, i, "Arrived at " + spots[spot][2], { published: true });
     const price = spot === "coffee" ? 450 : products[spot]?.price;
     if (
       price &&
@@ -1139,7 +1150,8 @@ export function simulation(s, store, social) {
         p.angle = a;
         if (m > raceTime(day, k) && !s.race.winner) {
           s.race.winner = i;
-          if (!(s.race.me?.place === 1)) log(s, i, "Won the boat race");
+          if (!(s.race.me?.place === 1))
+            log(s, i, "Won the boat race", { published: true });
         }
         return;
       }
@@ -1154,6 +1166,7 @@ export function simulation(s, store, social) {
     });
   }
   function tick(dt) {
+    if (s.randomState) s.randomState.tick++;
     const speed =
       (players.some((p) => p.s.chat != null) ? Math.min(1, s.speed) : s.speed) *
       // Tea on the porch slows the valley only for people alone in it.
@@ -1165,7 +1178,13 @@ export function simulation(s, store, social) {
     freeze(s.time, s.sky);
 
     if (day !== Math.floor(s.time / 1440))
-      store.restock().then((x) => Object.assign(s, x));
+      store
+        .restock(s.time)
+        .then((x) => Object.assign(s, x))
+        .catch(() => {
+          s.speed = 0;
+          console.error("Restock failed. Restart the valley.");
+        });
     const prev = everyone(s).map((p) => [p.pos, p.room]);
     for (const p of players) p.approach(dt, speed);
     regatta();
@@ -1193,7 +1212,7 @@ export function simulation(s, store, social) {
         if (advance(s, p, dt * speed * pacing(p, info))) {
           if (round) {
             settle(s, i, round);
-            p.wait = 26 + Math.random() * 36;
+            p.wait = 26 + draw(s) * 36;
           } else arrived(i);
         }
       } else if (meeting) {
@@ -1213,7 +1232,7 @@ export function simulation(s, store, social) {
           // Still on shift. Change stations now and then.
           p.wait = 60;
           if (social) workRound(i);
-          else if (p.last === info.work && Math.random() < 0.3)
+          else if (p.last === info.work && draw(s) < 0.3)
             destination(s, i, info.work);
           continue;
         }

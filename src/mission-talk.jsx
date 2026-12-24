@@ -1,3 +1,4 @@
+import { scope } from "./session.js";
 import React, { useEffect, useState } from "react";
 import { profiles, first } from "./map.js";
 import { pilot, providers, routeFor } from "./pilot.js";
@@ -52,7 +53,9 @@ export function Credentials({ data, api, update }) {
       update(r);
       say(
         value.remove
-          ? "Stored override removed"
+          ? scope
+            ? "Key removed. Residents using this provider are back on local rules."
+            : "Stored override removed"
           : "Key saved. Applies to the next request.",
       );
     } catch (e) {
@@ -69,7 +72,11 @@ export function Credentials({ data, api, update }) {
         f.value = "";
       }}
     >
-      <small>Server credentials / shared by provider</small>
+      <small>
+        {scope
+          ? "Guest valley · your keys only"
+          : "Server credentials / shared by provider"}
+      </small>
       <label>
         Provider key
         <select
@@ -100,8 +107,9 @@ export function Credentials({ data, api, update }) {
         />
       </label>
       <p>
-        Saved keys are encrypted on the server. A saved key takes precedence
-        over the environment for every resident using this provider.
+        {scope
+          ? "Keys are encrypted for this valley and disappear when it closes. Choose a provider and save a route below to use your key."
+          : "Saved keys are encrypted on the server. A saved key takes precedence over the environment for every resident using this provider."}
       </p>
       <button className="primary">Save {providers[provider]} key</button>
       {status === "vault" && (
@@ -110,7 +118,9 @@ export function Credentials({ data, api, update }) {
           className="row"
           onClick={() => send({ remove: true })}
         >
-          Remove override and use environment if set
+          {scope
+            ? "Remove key and use simulation"
+            : "Remove override and use environment if set"}
         </button>
       )}
       <p role="status">{msg}</p>
@@ -306,6 +316,7 @@ export function Conversations({ data, api, pick, show }) {
                         <a
                           className="request-link"
                           href={
+                            scope +
                             "/mission?resident=" +
                             speaker +
                             "&request=" +
@@ -389,6 +400,7 @@ export function Conversations({ data, api, pick, show }) {
                   <a
                     className="request-link"
                     href={
+                      scope +
                       "/mission?resident=" +
                       c.actor +
                       "&request=" +

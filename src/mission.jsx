@@ -1,3 +1,10 @@
+import {
+  scope,
+  valley,
+  sessionExpired,
+  signalActivity,
+  endValley,
+} from "./session.js";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { profiles, spots, first, money } from "./map.js";
@@ -20,13 +27,15 @@ const format = (e) =>
     ? "Visitor · " + e.question + " / Reply · " + e.text
     : (e.speaker !== undefined ? first(e.speaker) + " · " : "") + e.text;
 async function api(action, data = {}) {
-  const r = await fetch("/control", {
+  const r = await fetch(scope + "/control", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, ...data }),
     signal: AbortSignal.timeout(action === "reset" ? 30000 : 6000),
   });
+  if (r.headers.get("x-valley-asleep")) location.reload();
   const value = await r.json();
+  if (scope && r.status === 410) sessionExpired();
   if (r.status === 401) window.dispatchEvent(new Event("locked"));
   if (!r.ok) throw Error(value.error || "Control unavailable");
   return value;
@@ -468,16 +477,24 @@ function Policy({ data, i, update, initial = i }) {
           onChange={(e) => {
             set(e.target.value);
             rate(undefined);
-            type(e.target.value === "openai" ? data.suggestedModel : "");
+            type(
+              {
+                openai: data.suggestedModel,
+                anthropic: "claude-haiku-4-5-20251001",
+                gemini: "gemini-3.1-flash-lite",
+              }[e.target.value] ?? "",
+            );
             say("");
           }}
         >
           {scope !== "town" && <option value="inherit">Inherit default</option>}
-          {Object.entries(providers).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
+          {Object.entries(providers)
+            .filter(([k]) => !data.guestWorld || k !== "ollama")
+            .map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
         </select>
       </label>
       {remote && (
@@ -787,6 +804,10 @@ function App() {
       lock(true);
     };
     window.addEventListener("locked", denied);
+    const pulse = signalActivity(() => api("activity"));
+    const signals = ["pointermove", "pointerdown", "keydown", "wheel"];
+    for (const k of signals)
+      window.addEventListener(k, pulse, { passive: true });
     let generation;
     let timer,
       alive = true;
@@ -834,6 +855,7 @@ function App() {
       window.removeEventListener("hashchange", navigate);
       window.removeEventListener("keydown", key);
       window.removeEventListener("locked", denied);
+      for (const k of signals) window.removeEventListener(k, pulse);
     };
   }, [locked]);
   if (locked) return <OwnerLogin api={api} unlock={() => lock(false)} />;
@@ -844,13 +866,21 @@ function App() {
     setScreen(record ? "Residents" : "Valley");
   };
   const update = (r) => save((d) => ({ ...d, ...r }));
+  async function setSpeed(speed) {
+    try {
+      await api("speed", { speed });
+      update({ speed, idle: false });
+    } catch {
+      notice("Clock unavailable");
+    }
+  }
   return (
     <>
       <header>
         <button className="brand" onClick={() => show("Valley")}>
           <b>▽</b> Agentara
         </button>
-        <small>Mission Control</small>
+        <small>{scope ? "Guest valley" : "Mission Control"}</small>
         <nav>
           {[
             "Valley",
@@ -887,15 +917,23 @@ function App() {
         <small>
           {error ||
             (asleep
-              ? "Paused while you were away. Move to wake it."
-              : data.guests?.length
-                ? data.guests.length +
-                  (data.guests.length === 1 ? " visitor" : " visitors") +
-                  " in the valley: " +
-                  data.guests.map((g) => g.name).join(", ")
-                : "No visitors in the valley right now")}
+              ? "Sync paused. Move to refresh."
+              : data.idle
+                ? "Paused after 10 minutes of inactivity"
+                : data.guests?.length
+                  ? data.guests.length +
+                    (data.guests.length === 1 ? " visitor" : " visitors") +
+                    " in the valley: " +
+                    data.guests.map((g) => g.name).join(", ")
+                  : "No visitors in the valley right now")}
         </small>
-        <a href="/" target="_blank" rel="noopener noreferrer">
+        <button
+          className="clock-toggle"
+          onClick={() => setSpeed(data.speed ? 0 : 1)}
+        >
+          {data.speed ? "Pause" : "Resume 1×"}
+        </button>
+        <a href={valley} target="_blank" rel="noopener noreferrer">
           Enter 3D valley ↗
         </a>
       </div>
@@ -985,19 +1023,32 @@ function App() {
                       <button
                         key={speed}
                         aria-pressed={data.speed === speed}
-                        onClick={async () => {
-                          try {
-                            await api("speed", { speed });
-                            update({ speed });
-                          } catch {
-                            notice("Clock unavailable");
-                          }
-                        }}
+                        onClick={() => setSpeed(speed)}
                       >
                         {speed ? speed + "×" : "Pause"}
                       </button>
                     ))}
                   </div>
+                  <p>
+                    {scope
+                      ? "Your valley expires after 20 minutes of inactivity. Invitations grant visitor access only."
+                      : "The main clock pauses after 10 idle minutes. Only the owner can restart it. Guest valleys in use · " +
+                        data.guestCount +
+                        " / 10"}
+                  </p>
+                  {scope && (
+                    <>
+                      <h2>Resident intelligence</h2>
+                      <p>
+                        Local simulation works without a key. To use AI, save
+                        your provider key, then choose its model for the town.
+                        Your account pays for background decisions and visitor
+                        chat.
+                      </p>
+                      <Credentials {...{ data, api, update }} />
+                      <Policy key={i} initial="town" {...{ data, i, update }} />
+                    </>
+                  )}
                   <h2>Visitors</h2>
                   <p>
                     {data.guests?.length ?? 0} of {data.capacity} places taken ·{" "}
@@ -1017,8 +1068,16 @@ function App() {
                             : "walking around"}
                     </p>
                   ))}
-                  <Policy key={i} initial="pilot" {...{ data, i, update }} />
-                  <Credentials {...{ data, api, update }} />
+                  {!scope && (
+                    <>
+                      <Policy
+                        key={i}
+                        initial="pilot"
+                        {...{ data, i, update }}
+                      />
+                      <Credentials {...{ data, api, update }} />
+                    </>
+                  )}
                 </>
               )}
             </article>
@@ -1030,14 +1089,31 @@ function App() {
         <small>Agentara / Phase 02</small>
         <small>[ / ] Find resident &nbsp; [ Esc ] Valley</small>
         {data.authenticated ? (
-          <button
-            onClick={async () => {
-              await api("logout");
-              save(null);
-              lock(true);
-            }}
-          >
-            Sign out
+          <>
+            <button
+              onClick={async () => {
+                if (!confirm("Sign out of Mission Control on every device?"))
+                  return;
+                await api("logoutAll");
+                save(null);
+                lock(true);
+              }}
+            >
+              Sign out everywhere
+            </button>
+            <button
+              onClick={async () => {
+                await api("logout");
+                save(null);
+                lock(true);
+              }}
+            >
+              Sign out
+            </button>
+          </>
+        ) : scope ? (
+          <button onClick={() => endValley().catch((e) => notice(e.message))}>
+            End guest valley
           </button>
         ) : (
           <small>Local owner</small>

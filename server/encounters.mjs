@@ -1,3 +1,4 @@
+import { draw } from "./entropy.mjs";
 import { profiles, spots, clock, first } from "../src/map.js";
 import { dayOff, asleep } from "./simulation.mjs";
 import { weekday } from "../src/almanac.js";
@@ -152,7 +153,7 @@ export function openings(pair, t, choices, s) {
       ...liked,
       ...Object.keys(choices)
         .filter((k) => !liked.includes(k))
-        .sort(() => Math.random() - 0.5),
+        .sort(() => draw(s) - 0.5),
     ].slice(0, 6);
   if (!keys.length) return [];
   const found = [];
@@ -183,9 +184,9 @@ export function openings(pair, t, choices, s) {
   return found;
 }
 // People drop hints about meeting again mostly to those they already like.
-const inclined = (m, i, j) => {
+const inclined = (s, m, i, j) => {
   const n = m.people[i].links[j] ?? 0;
-  return Math.random() < (n >= 25 ? 0.5 : n >= 8 ? 0.35 : n >= 0 ? 0.2 : 0.03);
+  return draw(s) < (n >= 25 ? 0.5 : n >= 8 ? 0.35 : n >= 0 ? 0.2 : 0.03);
 };
 
 // Each conversation has its own persisted shared transcript. Private appraisals
@@ -300,7 +301,15 @@ export function conversations({
   function open(i, j, task) {
     if (active(i) || active(j) || i === j || local(i) || local(j)) return;
     const c = {
-      id: "social:" + crypto.randomUUID(),
+      id:
+        "social:" +
+        (s.randomState
+          ? [
+              s.randomState.seed,
+              s.randomState.tick,
+              (m.threadNumber = (m.threadNumber ?? 0) + 1),
+            ].join("-")
+          : crypto.randomUUID()),
       pair: [i, j],
       task,
       start: now(),
@@ -310,7 +319,7 @@ export function conversations({
       said: [],
       delta: {},
       mind: onTheirMind(i, j, s, m),
-      hopes: inclined(m, i, j),
+      hopes: inclined(s, m, i, j),
     };
     if (!valid(c)) return;
     m.dialogues.push(c);
@@ -517,6 +526,11 @@ export function conversations({
   return {
     open,
     active,
+    recover() {
+      for (const c of [...m.dialogues])
+        if (c.pending || !valid(c))
+          close(c, "Conversation interrupted during restart.");
+    },
     step: () => {
       for (const c of [...m.dialogues]) turn(c);
     },

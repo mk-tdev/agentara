@@ -1,4 +1,5 @@
 import { fresh } from "./simulation.mjs";
+import { randomBytes } from "node:crypto";
 
 // One transaction, no schema drops or CASCADE. Never touch a different
 // project's tables, the embedded valley, or secrets outside the database.
@@ -13,10 +14,10 @@ export async function resetWorld(db, store, live, command) {
   }
   if (live.busy) throw Error("Wait for the active conversation to finish.");
   await live.drain();
-  const next = fresh();
+  const next = fresh(582, randomBytes(4).readUInt32LE());
   await db.transaction(async (tx) => {
     await tx.exec(
-      "TRUNCATE town,chats,wages,sales,purchases,wallets,vendors,cafe,allowance_cycle,guests,pilot_state,pilot_events RESTART IDENTITY",
+      "TRUNCATE town,chats,wages,sales,purchases,pending_resident_orders,pending_guest_orders,wallets,vendors,cafe,allowance_cycle,guests,pilot_state,pilot_events RESTART IDENTITY",
     );
     if (command.scope === "all") {
       await tx.exec(

@@ -1,8 +1,8 @@
 # Agentara Phase 2 — A society in the valley
 
-- **Status** · First working Node.js implementation. [Start the local society](docs/phase-2/local.md).
+- **Status** · The 50-resident valley is live. [Phase 2A](#phase-2a--stabilization) is in progress locally. [Start the local society](docs/phase-2/local.md).
 - **Current target** · All 50 residents in 23 households, with a separate five-person test mode. Tourists keep existing routines. Cohorts below are validation milestones.
-- **Storage** · Dedicated local PostgreSQL 16 in Docker. The original game stays on its own PGlite save. Future AWS target is a single ECS owner and private RDS PostgreSQL.
+- **Storage** · Docker PostgreSQL 16 locally and on the [GCP host](deploy/gcp/README.md). The original game stays on its own PGlite save. The Cloud Run gateway wakes the host on demand. AWS is an alternative only.
 
 ### Implemented scope and remaining work
 
@@ -12,7 +12,70 @@ The Node.js server runs the 20 Hz valley and a once-per-town-minute social check
 
 **Agent Control.** All 50 residents have editable personal prompts, live context, private working memory and automatic local compaction. Mission Control exposes request snapshots and two reset scopes. See [Agent Control](docs/phase-2/local.md#agent-control).
 
-The following design is the wider release target. Automatic migration, replayable random seeds, continuous overnight simulation, letters, semantic memory retrieval, invoice reconciliation, managed remote identity and AWS deployment remain future work. The current local build preserves the original clock-jump controls and reconciles missed meetings. Time jumps cannot establish attendance.
+The backlog below governs the next releases. Sections 1–14 retain the detailed design, examples and original stage numbers for traceability. A capability passing a fixture and a behavior observed in an unscripted valley are separate results. A local change still needs a release and deployment verification.
+
+## Remaining implementation and acceptance work
+
+### Operating rules for every milestone
+
+- Preserve resident IDs, existing saves, credentials, prompts, wallets, histories, guest boundaries and the original standalone game. Use additive migrations, disposable databases and an isolated copy for trials. Keep the live valley out of test fixtures.
+- The main valley has a $5 real-day ceiling shared by all residents and visitor inference. Use local simulation after exhaustion. Only its owner resumes the clock after startup or ten idle minutes. Never raise the budget during a rollout or charge for time asleep.
+- Keep ten temporary guest valleys in addition to the main valley. Each starts in local mode, uses its own optional OpenAI, Claude or Gemini credentials and expires after twenty idle minutes. An invitation confers visitor access only. The owner of the main valley also has Ollama Cloud.
+- Keep everyday conversation and voluntary walks available with consent, proximity and safety checks. Preserve the $100 starting balance and weekly replacement. Do not assign encounters, friendships or outcomes in open observation runs.
+
+### Phase 2A — Stabilization
+
+Addresses 2.0, 2.8 and the infrastructure gates in 2.9. Track implementation and evidence separately.
+
+| Work | Status | Acceptance evidence |
+|---|---|---|
+| Filter shared state on the server | Local implementation | Verify full and movement frames for two visitors, returning guests and the main valley. Keep public poses, arrivals, stock, personal history and passes. Hide private diaries, resident relationship scores, other balances and prompt data. Verify owner access separately. |
+| Restrict purchase responses | Local implementation | Successful, repeated, admitted and declined orders expose only the result. Retrying one receipt across counters cannot spend twice. |
+| Recover paid resident purchases | Local implementation | Interrupt after charging and during the following checkpoint. Recover the purchase limit, activity and receipt exactly once, without moving anyone. Verify both reset scopes and old saves. |
+| Complete persistence and crash recovery | Pending | Extend receipt reconciliation to visitor actions, unfinished social actions, calendar holds, interrupted calls and weekly transitions. Test transaction failure, lost connections, orderly drain, re-entry and duplicate requests. Bound pending work and alert on failure. |
+| Migration and deterministic replay | Pending | Automate legacy import on a copy with roster, balances, visitor and history checks. Persist random state, command order and recorded model results. Compare identical replay outcomes across restarts. |
+| Restore and rollback | Local drill passed, GCP pending | [Repeat the local drill](docs/phase-2/operations.md#phase-2a-recovery-drill) with two disposable PostgreSQL databases. Separately restore a GCP backup on an isolated host, verify key access, recovery time, balances, inventory, event history, routes and spend. Keep the original disk and a known-good image through cutover. |
+| Public-access review | Pending | Review all public routes, visitor transcript retention and deletion, operator authentication, session revocation, backups and secret rotation. Test invite boundaries, stale links, limits and cross-valley reads. |
+| Release and deployment | Pending | Reconcile the uncommitted guest and GCP work with Git, exclude secrets and private reports, and verify a clean checkout and build. Run regression, database and ten-guest tests. Verify idle shutdown, cold start, streaming reconnect, permissions, main pause, guest expiry and cost controls on an isolated deployment before promoting a version. |
+
+**Local verification so far.** The [test commands](docs/phase-2/local.md#start-on-your-machine) passed with 180 regression tests, five PostgreSQL scenarios and a main valley plus ten temporary valleys. The two-database recovery drill compared 19 tables and reopened 50 residents with one pending receipt. These results use disposable saves. The GCP release, hosted recovery drill and extended load tests remain open.
+
+**Exit criteria.** No unauthorized disclosure, duplicate charge, lost confirmed purchase, unintended inference, save corruption or change to guest ownership. Record the tested commit, migration, backup reference, elapsed restore time and rollback procedure in the [operations checklist](docs/phase-2/operations.md). Re-run the incident test after every fix.
+
+### Phase 2B — Living minds
+
+Extends 2.2 and 2.4. Keep routine movement independent of model latency.
+
+- [ ] Give each person ongoing goals and projects with motivation, milestones, competing priorities, partial progress and reasons to revise or abandon them. Surface alternatives and interruptions in the life record.
+- [ ] Extend retrieval beyond recent context with relevance, source, confidence, recency and optional semantic search. Preserve promises, corrections and who heard what across compaction, resets of working context and restart. Track the difference between a spoken claim and a verified event.
+- [ ] Extend directional relationships with evidence, trust, familiarity, conflict and recovery. Preserve each visitor's own relationship and consent independently. Prove that a past interaction affects a later choice without disclosing another person's private conversation.
+- [ ] Validate fair scheduling under slow, unavailable and exhausted providers. Measure overlooked residents, stale replies, queue age and budget concentration. Exercise sleep, duties, school, bad weather and urgent interruptions.
+- [ ] Simulate overnight intervals locally where time advances. Reconcile skipped events and interrupted plans without inventing attendance. Keep the public clock owner-controlled and idle periods free of catch-up calls.
+
+### Phase 2C — Living society
+
+Completes 2.3 and 2.5–2.7, then extends 2.9.
+
+- [ ] Deliver letters, pass messages through intermediaries and publish notice-board items. Track author, audience, delivery, reading, hearsay and correction. Show nearby speech and waiting behavior only when observable.
+- [ ] Extend pair agreements to three or more people, optional attendees, reservations, revised terms, conflicts, late replies, withdrawal, cancellation, rescheduling and future visitor commitments. Confirm human participation explicitly. Test simultaneous proposals and restart in transit.
+- [ ] Execute multi-stop trips with physical attendance, shared transport, regrouping, weather alternatives and a safe return. Verify resident access to the cable car and hot spring. Record actual routes and partial outcomes.
+- [ ] Implement single-day favors, item custody, deliveries and hand-offs. Check distance, remaining stock, recipient acknowledgement and retry safety. Let the participants remember help and decide what it means.
+- [ ] After the resident gates, give the six tourist parties continuity, agency and knowledge boundaries across ferry visits. Preserve existing ferry routines when disabled.
+
+**Exit criteria for 2B and 2C.** Prove the [pilot sequence](#first-end-to-end-demonstration) with controlled fixtures, then observe independent behavior in a separate save. Report proposals, refusals, counteroffers, accepted and completed outings separately, including zero counts. Never force a social outcome to pass a test.
+
+### Phase 2D — Observation and validation
+
+Completes 2.8 and the remaining 2.9 acceptance gates.
+
+- [ ] Extend Mission Control with causal timelines, alternatives considered, message provenance, plan revisions, group routes, favor outcomes, searchable history, comparative runs, owner notes and redacted exports.
+- [ ] Add task-level routing, explicit failover, hot-switch tests and provider parity fixtures. Reconcile estimated and billed spend, display unknown charges, and monitor per-resident usage and the global ceiling. Any unattended experiment requires a separate explicit opt-in and stop limits.
+- [ ] Run the [seven-day pilot](#how-to-judge-whether-the-society-feels-alive) on several recorded seeds with local and hybrid runs. Check all five life records and the 10- and 25-resident cohorts before signing off the full roster.
+- [ ] Run the 28-day seasonal test with all 50, restart, weather, privacy, spending and recovery checks. Measure real-time tick latency against 50 ms, database growth, memory, failure rates, active streams and peak load with ten guests plus the main valley. Publish aggregate results and link protected evidence separately.
+
+**Baseline.** The archived Day 3 run recorded 50 residents with successful calls, 35 speakers, 33 conversations, 188 lines, two mutual friendships and zero new confirmed plans from those conversations. The estimated run cost was $0.16217. Reassess on fresh runs after each behavioral change.
+
+**Beyond Phase 2.** Track expanded inventory and independent business services via MCP, multi-day favors and larger economic or household changes separately from these gates. See [scope](#13-scope-and-decisions-to-revisit) and the [feature roadmap](features.md).
 
 [Pilot cast](#2-start-with-these-five-people) · [Provider settings](#4-make-every-person-portable-across-providers) · [Hybrid decisions](#5-hybrid-intelligence-and-scheduling) · [Shared plans](#8-shared-plans-that-actually-happen) · [Delivery sequence](#11-delivery-sequence) · [Acceptance tests](#12-verification-and-expansion-criteria) · [Ideas from features.md](#14-ideas-carried-over-from-featuresmd)
 
@@ -425,7 +488,7 @@ Open [Petra's life record](docs/phase-2/life-record.png) to see how you could tr
 
 Mission Control grows with every stage below, so there is something to observe from the first conversation onward.
 
-**Keep the two apart in the code as well.** The valley's current snapshot sends every resident's log to the browser, and its history route returns stored chats. Give the valley a filtered feed, and give Mission Control its own feed and session. Hiding something in the interface alone does not protect it.
+**Keep the two apart in the code as well.** The shared valley uses a server-filtered feed. Visitor chat history is scoped to the visiting browser. Keep the full life records behind Mission Control's separate session and test both feeds whenever either schema changes.
 
 ## 11. Delivery sequence
 

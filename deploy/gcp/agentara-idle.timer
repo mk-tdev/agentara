@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the Agentara idle deadline
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15s
+AccuracySec=1s
+Unit=agentara-idle.service
+
+[Install]
+WantedBy=timers.target

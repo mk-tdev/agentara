@@ -1,3 +1,4 @@
+import { draw } from "./entropy.mjs";
 import { routine, visitMinutes } from "./routine.mjs";
 import { conversations } from "./encounters.mjs";
 import {
@@ -23,10 +24,10 @@ import { location, nearPerson } from "../src/rooms.js";
 import { rooms, adrift } from "../src/rooms.js";
 import { feasible, minutes } from "../src/hikes.js";
 import { wetOut, weekday, dayName } from "../src/almanac.js";
-import { asleep, dayOff } from "./simulation.mjs";
+import { asleep, dayOff, log, purchaseText } from "./simulation.mjs";
 import { pilot, routeFor } from "../src/pilot.js";
 import { initialize, checkpoint, policy } from "./control.mjs";
-import { gateway } from "./models.mjs";
+import { gateway, visitorRoute } from "./models.mjs";
 import {
   everydayIntent,
   screen,
@@ -148,7 +149,13 @@ export async function society(
     const req = build(i, task, turn, other);
     if (req.bytes > budget)
       return Promise.resolve({ via: "local", reason: "Context above limit" });
-    return model.ask(i, req.instructions, req.input, topic);
+    return model.ask(
+      i,
+      req.instructions,
+      req.input,
+      topic,
+      task === "visitor" ? (other ?? 0) : null,
+    );
   }
   const ids = small
     ? pilot
@@ -165,7 +172,7 @@ export async function society(
     events = [],
     heads = [];
   const now = () => Math.floor(s.time);
-  let last = -1,
+  let last = s.randomState?.lastSocial ?? -1,
     closing = false;
   function record(actor, kind, text, detail = {}, minute = now()) {
     const item = { actor, minute, detail: { kind, text, ...detail } };
@@ -204,6 +211,20 @@ export async function society(
   }
   // On restart the existing logs have already been indexed with the checkpoint.
   if (m.started) profiles.forEach((_, i) => (heads[i] = s.people[i].log[0]));
+  // A crash after the cashier committed can leave the diary and daily
+  // purchase limit behind. Never run the transaction again or move the actor.
+  const appliedOrders = [];
+  function purchased({ id, actor, place, minute }) {
+    const purchases = (s.people[actor].purchases ??= {});
+    purchases[place] = Math.max(
+      purchases[place] ?? -1,
+      Math.floor(minute / 1440),
+    );
+    log(s, actor, purchaseText(place), { minute });
+    appliedOrders.push(id);
+  }
+  for (const receipt of (await store.pendingOrders?.()) ?? [])
+    purchased(receipt);
   activity();
   m.started = true;
   function current(i) {
@@ -521,8 +542,10 @@ export async function society(
       })
       .finally(() => jobs.delete(c.id));
   }
-  const local = (i) =>
-    model.money.blocked || routeFor(routes.settings, i).provider === "local";
+  const local = (i) => {
+    const { provider } = routeFor(routes.settings, i);
+    return model.money.blocked || provider === "local" || !vault.get(provider);
+  };
   const dialogue = conversations({
     m,
     s,
@@ -538,6 +561,28 @@ export async function society(
     closing: () => closing,
     vet: (i, c, text) => vet(i, c.pair, text, c.said.at(-1)?.text),
   });
+  // Reconcile only stale work on startup. A paused valley must never
+  // advance a route, accept an offer or start inference during recovery.
+  dialogue.recover();
+  if (
+    m.circle &&
+    !m.circle.ended &&
+    (m.circle.pending || now() > m.circle.until)
+  )
+    endCircle(m.circle, "interrupted by restart");
+  for (const p of m.plans.filter(active)) {
+    if (
+      p.status === "invited" &&
+      (p.pendingTurn || now() - p.sent > 20 || now() >= p.at - 55)
+    )
+      mark(p, "expired", "Offer expired before restart.");
+    else if (p.status === "walking" ? now() > p.until : now() > p.at + 24)
+      mark(
+        p,
+        p.status === "walking" ? "interrupted" : "missed",
+        "Window closed before restart.",
+      );
+  }
   function encounter(i, j) {
     if (
       jobs.size ||
@@ -576,7 +621,7 @@ export async function society(
     const suggestion = routineFor(i);
     if (["commute", "break", "home"].includes(suggestion.kind))
       return suggestion.place;
-    if (suggestion.kind === "interest" && Math.random() < 0.6)
+    if (suggestion.kind === "interest" && draw(s) < 0.6)
       return suggestion.place;
   }
   function attendDuties(i, t) {
@@ -835,6 +880,7 @@ export async function society(
       minute = t % 1440;
     if (t === last || closing) return;
     last = t;
+    if (s.randomState) s.randomState.lastSocial = t;
     activity();
     for (const p of m.plans) if (active(p)) update(p);
     for (const i of ids) attendDuties(i, t);
@@ -868,7 +914,7 @@ export async function society(
         shared(i, j).length * 2 +
         Math.tanh(link(m, i, j) / 5) +
         Number(!!m.people[i].bonds[j]?.friend) +
-        Math.random();
+        draw(s);
       const best = candidates
         .map((j) => [j, score(j)])
         .sort((a, b) => b[1] - a[1])[0][0];
@@ -956,21 +1002,28 @@ export async function society(
     Object.assign(routes.settings, next.settings);
     routes.version = next.version;
   }
-  let writing = Promise.resolve();
-  function save() {
+  let writing = Promise.resolve(),
+    queued = 0;
+  function save(extra) {
+    if (queued >= 128) return Promise.reject(Error("Checkpoint queue full"));
+    queued++;
     activity();
     const state = structuredClone(s),
       minds = structuredClone(m),
-      batch = events.splice(0);
+      batch = events.splice(0),
+      orders = appliedOrders.splice(0);
     const view = { time: s.time, ids };
     const commit = writing.then(() =>
       db.transaction(async (tx) => {
-        await store.save(state, tx);
+        await store.save(state, tx, orders);
         await checkpoint(tx, minds, view, batch);
+        if (extra) await extra(tx);
       }),
     );
-    writing = commit;
-    return commit;
+    writing = commit.finally(() => {
+      queued--;
+    });
+    return writing;
   }
   return {
     overview,
@@ -1002,6 +1055,45 @@ export async function society(
     commitment,
     localChoice,
     routineChoice,
+    purchased,
+    forget(actor, guest) {
+      const channel = guest ? "visitor-" + guest : "visitor";
+      const journal = m.people[actor]?.journal;
+      if (journal) {
+        journal.recent = journal.recent.filter((e) => e.channel !== channel);
+        journal.size = journal.recent.reduce(
+          (n, e) => n + Buffer.byteLength(JSON.stringify(e)),
+          0,
+        );
+        delete journal.summaries[channel];
+      }
+      invitations.delete(guest);
+      m.feed = m.feed.filter(
+        (e) =>
+          !(
+            e.actor === actor &&
+            e.detail.kind === "visitor" &&
+            (e.detail.guest ?? 0) === guest
+          ),
+      );
+      return save(async (tx) => {
+        const args = [actor, guest];
+        await tx.query(
+          `UPDATE pilot_calls SET request=NULL WHERE actor=$1 AND topic='visitor' AND
+          (visitor_id=$2 OR id::text IN (SELECT detail->>'call' FROM pilot_events WHERE actor=$1
+            AND detail->>'kind'='visitor' AND coalesce((detail->>'guest')::int,0)=$2))`,
+          args,
+        );
+        await tx.query(
+          "DELETE FROM pilot_events WHERE actor=$1 AND detail->>'kind'='visitor' AND coalesce((detail->>'guest')::int,0)=$2",
+          args,
+        );
+        await tx.query(
+          "DELETE FROM chats WHERE resident=$1 AND guest=$2",
+          args,
+        );
+      });
+    },
     arrived,
     encounter,
     save,
@@ -1024,6 +1116,27 @@ export async function society(
       info.work === "school" && [0, 6].includes(weekday(s.time)),
     stop: () => {
       closing = true;
+    },
+    useSimulation(i) {
+      const r = routes.settings;
+      const choice = visitorRoute(r, i, env);
+      return (
+        model.money.blocked ||
+        choice.provider === "local" ||
+        !vault.get(choice.provider)
+      );
+    },
+    localChat(i, message, reply, v = s) {
+      invitations.delete(whose(v));
+      const guest = whose(v),
+        who = v.guest?.name || v.called;
+      record(i, "visitor", reply, {
+        question: message,
+        ...(guest ? { guest } : {}),
+        ...(who ? { who } : {}),
+        via: "local",
+      });
+      return reply;
     },
     async touristChat(i, message, history, minor, generate) {
       const turn = { message, recent: history.slice(-3), minor };

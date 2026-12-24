@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { today } from "../server/today.mjs";
 import { PGlite } from "@electric-sql/pglite";
 import { openStore } from "../server/store.mjs";
-import { fresh, simulation, nearby } from "../server/simulation.mjs";
-import { visits } from "../server/visits.mjs";
+import { fresh, simulation, nearby, log } from "../server/simulation.mjs";
+import { visits, purchaseReply } from "../server/visits.mjs";
 import { befriend, familiar, properName } from "../server/guests.mjs";
 import { conversations, spokenTerms } from "../server/encounters.mjs";
 import { ground, baseline, shift } from "../server/bonds.mjs";
@@ -89,6 +89,91 @@ test("nobody sees another visitor's conversation, notes or token", async (t) => 
   );
   assert.equal(JSON.parse(guests.steps()(a)).step.length, theirs.people.length);
   assert.equal(mine.you.name, "Robin");
+});
+
+test("shared frames show public activity and only the viewer's finances", async (t) => {
+  const { s, guests, come } = await valley(t, { open: true });
+  const a = await come("a"),
+    b = await come("b");
+  const person = s.people[16];
+  Object.assign(person, {
+    plan: "private choice",
+    notes: ["private note"],
+    purchases: { coffee: 1 },
+    last: "hut",
+    moving: false,
+    station: 0,
+    target: "hut",
+    futureField: "private by default",
+  });
+  person.links[32] = 30;
+  befriend(a.v, 16);
+  log(s, 16, "private diary");
+  log(s, 16, "Arrived at the square", { published: true });
+  log(b.v, visitorId, "Bought something private");
+  s.purses[b.id] = 7643;
+  s.passes[b.id] = { gym: 4550 };
+  const frame = guests.frames({ published: true });
+  const view = JSON.parse(frame(a)),
+    other = JSON.parse(frame(b));
+  assert.doesNotMatch(frame(a) + guests.steps()(a), /private/);
+  assert.deepEqual(view.wallets, { [visitorId]: 10000 });
+  assert.equal(view.purses, undefined);
+  assert.equal(view.passes, undefined);
+  assert.equal(view.known[16], 1);
+  assert.equal(other.known[16], undefined);
+  assert.equal(view.people[16].links, undefined);
+  assert.equal(view.people[16].purchases, undefined);
+  assert.deepEqual(view.people[16].pos, person.pos);
+  assert.equal(view.people[16].last, "hut");
+  assert.equal(view.people[16].target, "hut");
+  assert.equal(view.people[16].station, 0);
+  assert.deepEqual(view.people[16].log, view.events);
+  assert.deepEqual(
+    view.events.map((e) => e.text),
+    ["Arrived at the square"],
+  );
+  assert.deepEqual(other.wallets, { [visitorId]: 7643 });
+  assert.equal(other.vendors.gym.expires, 4550);
+  assert.equal(other.events[0].text, "Bought something private");
+  assert.equal(view.vendors.gym.expires, undefined);
+  assert.equal(view.cafe.revenue, undefined);
+  assert.equal(view.vendors.gym.remaining, s.vendors.gym.remaining);
+  assert.equal(person.log[1].text, "private diary");
+  assert.equal(person.links[32], 30);
+  person.moving = true;
+  person.station = null;
+  person.target = "private destination";
+  const walking = JSON.parse(guests.frames({})(a)).people[16];
+  assert.equal(walking.last, undefined);
+  assert.equal(walking.target, undefined);
+  a.pages = 0;
+  a.left = 0;
+  await guests.sweep(0);
+  const again = await come("a");
+  const returned = JSON.parse(guests.frames({})(again));
+  assert.equal(returned.known[16], 1);
+  assert.deepEqual(returned.wallets, view.wallets);
+  assert.equal(returned.vendors.gym.expires, undefined);
+});
+
+test("purchase responses exclude the internal ledger even on retry or failure", () => {
+  const ledger = {
+    wallets: [123],
+    purses: { 2: 456 },
+    passes: { 3: { gym: 400 } },
+  };
+  assert.deepEqual(purchaseReply({ ...ledger, repeat: true }), {
+    admitted: false,
+    repeat: true,
+  });
+  assert.deepEqual(purchaseReply({ ...ledger, admitted: true }), {
+    admitted: true,
+    repeat: false,
+  });
+  assert.deepEqual(purchaseReply({ ...ledger, error: "Sold out" }), {
+    error: "Sold out",
+  });
 });
 
 test("one boat, one captain, and boats come home when a visitor leaves", async (t) => {

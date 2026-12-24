@@ -18,6 +18,7 @@ export async function initialize(db) {
    status text NOT NULL DEFAULT 'pending', usage jsonb, cost numeric(16,10), elapsed int);
  CREATE INDEX IF NOT EXISTS pilot_calls_day ON pilot_calls(day,id DESC);
  ALTER TABLE pilot_calls ADD COLUMN IF NOT EXISTS request jsonb;
+ ALTER TABLE pilot_calls ADD COLUMN IF NOT EXISTS visitor_id int;
  CREATE TABLE IF NOT EXISTS pilot_spend(day date PRIMARY KEY, usd numeric(20,10) NOT NULL, blocked boolean NOT NULL DEFAULT false);
  INSERT INTO pilot_spend(day,usd,blocked) SELECT day,coalesce(sum(cost),0),bool_or(cost IS NULL) FROM pilot_calls GROUP BY day ON CONFLICT DO NOTHING;
  CREATE TABLE IF NOT EXISTS pilot_prompts(
@@ -27,6 +28,11 @@ export async function initialize(db) {
   // Prompt texts are for debugging. The costs and conversations stay.
   await db.exec(
     "UPDATE pilot_calls SET request=NULL WHERE request IS NOT NULL AND day < current_date - 30; CREATE INDEX IF NOT EXISTS pilot_minutes ON pilot_events(minute);",
+  );
+  // The database lease guarantees no previous process can complete these
+  // calls. Keep their spend reservations and never dispatch them again.
+  await db.exec(
+    "UPDATE pilot_calls SET status='interrupted' WHERE status='pending'",
   );
   return (await db.query("SELECT minds FROM pilot_state WHERE id=1")).rows[0]
     ?.minds;

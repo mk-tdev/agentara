@@ -2,11 +2,18 @@
 // its visitor stays in the valley while at least one of its pages is open.
 import { createHash, randomBytes } from "node:crypto";
 import { folk, visitorId } from "../src/map.js";
+import { checkpoints } from "../src/hikes.js";
 import { looks, stable } from "../src/delights.js";
 import { grounded, rack } from "../src/wonders.js";
-import { spawn } from "./simulation.mjs";
+import { spawn, purchaseText } from "./simulation.mjs";
 import { resetMotion } from "./movement.mjs";
-import { guestView, guestName, newsFor, personal } from "./guests.mjs";
+import {
+  guestView,
+  guestName,
+  newsFor,
+  personal,
+  publicEvent,
+} from "./guests.mjs";
 import { voices } from "./voices.mjs";
 
 const pattern = /(?:^|;\s*)visit=([a-f0-9]{48})(?:;|$)/;
@@ -25,6 +32,34 @@ export const issue = (secure) => {
 const hash = (token) => createHash("sha256").update(token).digest("hex");
 const round = (n) => Math.round(n * 1000) / 1000;
 const r3 = (a) => a && a.map(round);
+
+// The MCP result also contains every wallet, pass and vendor's accounts.
+export function purchaseReply({ error, admitted, repeat }) {
+  if (error) return { error };
+  return { admitted: !!admitted, repeat: !!repeat };
+}
+
+// Draw the person, including ferry and interior poses, without spreading
+// their private state. The card only shows items from the public news feed.
+function publicFigure(p, moving, news) {
+  return {
+    pos: p.pos,
+    angle: p.angle,
+    moving,
+    room: p.room,
+    at: p.at,
+    pose: p.pose,
+    station: p.station,
+    // Seat occupancy and trail headcounts depend on these two public facts.
+    target: p.station != null ? p.target : undefined,
+    last: !p.moving && checkpoints.includes(p.last) ? p.last : undefined,
+    craft: p.craft,
+    status: p.status,
+    lodge: p.lodge,
+    until: p.until,
+    log: news,
+  };
+}
 
 export function visits({ s, sim, store, open, capacity = 24 }) {
   const here = new Map(),
@@ -73,6 +108,18 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
         guest.own.passenger = null;
         resetMotion(guest.me);
         const v = guestView(s, guest);
+        guest.receipts = new Set();
+        for (const { id, place, minute } of (await store.pendingGuest?.(
+          guest.id,
+        )) ?? []) {
+          guest.receipts.add(id);
+          guest.me.log.unshift({
+            i: visitorId,
+            text: purchaseText(place),
+            t: minute,
+          });
+        }
+        guest.me.log = guest.me.log.slice(0, 80);
         g = {
           id: row.id,
           key,
@@ -97,13 +144,20 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
       arriving.delete(key);
     }
   }
-  const keep = (g) =>
-    g.guest
-      ? store.saveGuest(g.id, g.guest.name, {
-          own: { ...g.guest.own, inside: false },
-          me: { ...g.guest.me, trip: null, path: [] },
-        })
-      : store.saveGuest(0, s.called, null);
+  const keep = async (g) => {
+    if (!g.guest) return store.saveGuest(0, s.called, null);
+    const applied = [...g.guest.receipts];
+    await store.saveGuest(
+      g.id,
+      g.guest.name,
+      {
+        own: { ...g.guest.own, inside: false },
+        me: { ...g.guest.me, trip: null, path: [] },
+      },
+      applied,
+    );
+    for (const id of applied) g.guest.receipts.delete(id);
+  };
   // Gone a while. Boats and seats go back to the town.
   async function sweep(after = 60000) {
     for (const [key, g] of here) {
@@ -175,13 +229,21 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
   const without = (v) => ({ ...v, notes: undefined, visitor: undefined });
   // One second's news. The town is written out once and shared by everyone.
   function frames(extra) {
+    const publicNews = new Map();
+    if (open)
+      for (const event of s.events) {
+        const { i, t, text } = event;
+        if (!publicEvent(event) || i == null) continue;
+        if (!publicNews.has(i)) publicNews.set(i, []);
+        publicNews.get(i).push({ i, t, text });
+      }
     const town = JSON.stringify({
       ...extra,
       world: s.world,
       time: s.time,
       speed: s.speed,
       sky: s.sky,
-      cafe: s.cafe,
+      cafe: open ? { milk: s.cafe.milk, beans: s.cafe.beans } : s.cafe,
       craft: s.craft.map((c, k) => {
         const g = afloat().find((g) => g.player.me.craft === k)?.player.me;
         return g ? { ...c, x: g.pos[0], z: g.pos[1], a: g.angle } : c;
@@ -194,18 +256,22 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
     const folks = s.people.map((p, i) =>
       i === visitorId
         ? ""
-        : JSON.stringify({
-            ...without(p),
-            links: Object.fromEntries(
-              Object.entries(p.links).filter(
-                ([k]) => +k !== visitorId && +k >= 0,
+        : open
+          ? JSON.stringify(
+              publicFigure(p, p.moving && !busy(i), publicNews.get(i) ?? []),
+            )
+          : JSON.stringify({
+              ...without(p),
+              links: Object.fromEntries(
+                Object.entries(p.links).filter(
+                  ([k]) => +k !== visitorId && +k >= 0,
+                ),
               ),
-            ),
-            log: p.log.slice(0, 16),
-            moving: p.moving && !busy(i),
-            trip: undefined,
-            path: undefined,
-          }),
+              log: p.log.slice(0, 16),
+              moving: p.moving && !busy(i),
+              trip: undefined,
+              path: undefined,
+            }),
     );
     const others = crowd(),
       drawn = Array.from(others, (g) => JSON.stringify(g ? figure(g) : gone));
@@ -213,9 +279,10 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
     return (g) => {
       const v = g.v,
         // The first visitor is "you" in a diary only to themselves.
-        people = v.guest
-          ? folks.map((t) => t.replace(/( with) you\b/g, "$1 a visitor"))
-          : folks.slice(),
+        people =
+          v.guest && !open
+            ? folks.map((t) => t.replace(/( with) you\b/g, "$1 a visitor"))
+            : folks.slice(),
         me = g.player.me,
         tail = v.guest ? "g" + g.id : String(visitorId);
       people[visitorId] = JSON.stringify({
@@ -229,9 +296,18 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
         ...personal(v),
         inside: !!v.inside,
         chat: v.chat ?? null,
-        events: newsFor(s, v),
-        wallets: v.wallets,
-        vendors: v.vendors,
+        events: newsFor(s, v, open),
+        wallets: open ? { [visitorId]: v.wallets[visitorId] } : v.wallets,
+        vendors: open
+          ? Object.fromEntries(
+              Object.entries(v.vendors).map(
+                ([place, { remaining, expires }]) => [
+                  place,
+                  { remaining, expires },
+                ],
+              ),
+            )
+          : v.vendors,
         race: v.race ? { ...s.race, me: v.race.me } : null,
         you: { id: g.id, name: v.guest ? v.guest.name : s.called },
         visitors,
@@ -354,6 +430,7 @@ export function visits({ s, sim, store, open, capacity = 24 }) {
     capacity,
     first,
     claimed: () => claimed,
+    keep,
     save: () => Promise.all(online().map(keep)),
     folk: folk.length,
   };

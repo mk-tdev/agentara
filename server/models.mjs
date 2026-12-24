@@ -88,7 +88,15 @@ export function normalizeUsage(provider, data) {
   return { input, output, cached, writes };
 }
 // USD per million tokens. Unknown price is distinct from free.
-function tariff(provider, model, prices) {
+export function tariff(provider, model, prices) {
+  if (
+    !prices &&
+    provider === "anthropic" &&
+    model === "claude-haiku-4-5-20251001"
+  )
+    return [1, 0.1, 1.25, 5];
+  if (!prices && provider === "gemini" && model === "gemini-3.1-flash-lite")
+    return [0.25, 0.025, 0.25, 1.5];
   if (provider !== "openai" && !prices) return null;
   return (
     prices ??
@@ -113,6 +121,13 @@ export function estimate(provider, model, u, prices) {
       1e6
     ).toFixed(10),
   );
+}
+
+// Only the permanent pilot supports the original direct-chat fallback.
+export function visitorRoute(routes, i, env) {
+  return !env.guestWorld && !routes[i] && !routes.town && routes.pilot
+    ? routes.pilot
+    : routeFor(routes, i);
 }
 
 // Reserve first, including failed requests. Restarting the world cannot reset usage.
@@ -159,21 +174,19 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
         (await db.query("SELECT calls FROM pilot_usage WHERE day=$1", [date]))
           .rows[0]?.calls ?? 0;
     },
-    async ask(i, instructions, input, topic = "visitor") {
+    async ask(i, instructions, input, topic = "visitor", visitorId = null) {
       const check = topic.startsWith("safety:");
       // A directly addressed visitor turn can borrow the pilot route unless
       // a town or personal route explicitly overrides it. No background use.
       const resolve = () =>
-        (check || topic === "visitor") &&
-        !routes[i] &&
-        !routes.town &&
-        routes.pilot
-          ? routes.pilot
+        check || topic === "visitor"
+          ? visitorRoute(routes, i, env)
           : routeFor(routes, i);
       const route = resolve(),
         { provider } = route;
       const local = (reason) => ({ via: "local", reason });
-      if (provider === "local") return local("Local policy");
+      if (provider === "local" || env.canSpend?.() === false)
+        return local("Local policy");
       const key = vault
         ? vault.get(provider)
         : env[provider.toUpperCase() + "_API_KEY"];
@@ -226,7 +239,7 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
           if (!rows.length) return null;
           const call = (
             await tx.query(
-              "INSERT INTO pilot_calls(day,actor,provider,model,topic,request) VALUES($1,$2,$3,$4,$5,$6) RETURNING id::text AS id",
+              "INSERT INTO pilot_calls(day,actor,provider,model,topic,request,visitor_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text AS id",
               [
                 requestDay,
                 i,
@@ -237,6 +250,7 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
                   instructions,
                   input: check ? { side: input.side, redacted: true } : input,
                 }),
+                visitorId,
               ],
             )
           ).rows[0];
@@ -258,11 +272,15 @@ export function gateway(db, routes, env = process.env, post = fetch, vault) {
         const start = Date.now();
         const changed = () =>
           resolve() !== route || (vault && key !== vault.get(provider));
-        const result = changed()
-          ? { status: "route changed" }
-          : await request(route, key, instructions, input, post).catch((e) => ({
-              status: e.name === "TimeoutError" ? "timeout" : "network error",
-            }));
+        const result =
+          changed() || env.canSpend?.() === false
+            ? { status: "route changed" }
+            : await request(route, key, instructions, input, post).catch(
+                (e) => ({
+                  status:
+                    e.name === "TimeoutError" ? "timeout" : "network error",
+                }),
+              );
         const status = changed() ? "route changed" : result.status;
         await db.transaction(async (tx) => {
           await tx.query(

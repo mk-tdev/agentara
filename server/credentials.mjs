@@ -88,3 +88,32 @@ export async function credentials(db, env) {
     },
   };
 }
+
+// Offline only under the same database lease as the stopped application.
+// Both keys must be provisioned before the transaction. Verify every row
+// using the replacement before committing and never return plaintext.
+export async function rotateVault(db, previous, next) {
+  if (!previous || !next || previous === next)
+    throw Error("Two distinct vault keys are required");
+  const oldEnv = { PHASE2_VAULT_KEY: previous },
+    newEnv = { PHASE2_VAULT_KEY: next };
+  await masterKey(oldEnv);
+  await masterKey(newEnv);
+  return db.transaction(async (tx) => {
+    const old = await credentials(tx, oldEnv);
+    const rows = await tx.query(
+      "SELECT provider FROM pilot_credentials FOR UPDATE",
+    );
+    await tx.exec("DELETE FROM pilot_credentials");
+    const replacement = await credentials(tx, newEnv);
+    for (const { provider } of rows.rows) {
+      const result = await replacement.change(provider, old.get(provider));
+      if (result.error) throw Error("Could not rotate saved credential");
+    }
+    const verified = await credentials(tx, newEnv);
+    for (const { provider } of rows.rows)
+      if (verified.get(provider) !== old.get(provider))
+        throw Error("Vault verification failed");
+    return rows.rows.length;
+  });
+}
