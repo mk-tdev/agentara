@@ -115,6 +115,7 @@ import {
   forageNear,
   frozen,
   horseNear,
+  hired,
   instrumentNear,
   kettle,
   kneads,
@@ -148,6 +149,7 @@ import {
   first,
   clock,
   money,
+  balk,
   spots,
   distance,
   onIsle,
@@ -964,16 +966,23 @@ function Place({ s, k, inside, back, look, walk, buy, near }) {
               <small>
                 {money(item.price)}
                 {stock != null && ", " + stock + " left today"}
-                {pass && ", your pass is valid"}
+                {pass &&
+                  (k === "stables"
+                    ? ", yours until " + clock(s.vendors[k].expires)
+                    : ", your pass is valid")}
               </small>
             </span>
-            <button disabled={!near} onClick={() => buy(k)}>
-              {pass ? "Check in" : "Buy"}
-            </button>
+            {!(pass && k === "stables") && (
+              <button disabled={!near} onClick={() => buy(k)}>
+                {k === "stables" ? "Rent" : pass ? "Check in" : "Buy"}
+              </button>
+            )}
             {!near && (
               <small>
-                Go to the counter to buy. You have {money(s.wallets[visitorId])}
-                .
+                {k === "stables"
+                  ? "Go to the stables to rent."
+                  : "Go to the counter to buy."}{" "}
+                You have {money(s.wallets[visitorId])}.
               </small>
             )}
           </div>
@@ -1351,7 +1360,19 @@ function App() {
     catching = inside && !vis.room ? s.fishing : null,
     canCast = inside && !vis.room && !catching && boat < 0 && !!castFrom(vis),
     canLeave = aboard && ["here", "there"].includes(ferry.leg);
-  const riding = inside && (s.riding || s.biking) && !vis.room;
+  const riding = inside && (s.riding || s.biking) && !vis.room,
+    rental = s.vendors?.stables?.expires,
+    // What lies just ahead, if the horse will not have it.
+    refusal =
+      riding && s.riding
+        ? balk(
+            [
+              vis.pos[0] + Math.sin(vis.angle) * 0.5,
+              vis.pos[1] + Math.cos(vis.angle) * 0.5,
+            ],
+            0.15,
+          )
+        : null;
   // The basket, the next cabin, the bicycle.
   const basket = inside && dry && !riding && byBalloon(s, vis),
     station = inside && dry && !riding ? cabinHere(s, vis) : null,
@@ -1414,37 +1435,46 @@ function App() {
                   ? ["cable", "Step into the cabin"]
                   : inside && bikeNear(s, vis)
                     ? ["cycle", "Take the bicycle"]
-                    : inside && horseNear(s, vis)
-                      ? ["mount", "Ride the horse"]
-                      : catching
-                        ? catching.state === "wait"
-                          ? ["reel", "Reel in"]
-                          : catching.state === "bite"
-                            ? ["reel", "Something’s biting. Pull!"]
-                            : ["cast", "Let it go and cast again"]
-                        : canBoard
-                          ? ["board", "Board the ferry"]
-                          : canLeave
-                            ? [
-                                "disembark",
-                                ferry.leg === "here"
-                                  ? "Go ashore"
-                                  : "Step ashore",
-                              ]
-                            : boat >= 0
+                    : inside &&
+                        dry &&
+                        !hired(s) &&
+                        (counter(vis, "stables") || horseNear(s, vis))
+                      ? [
+                          "hire",
+                          "Rent a horse for a day, " +
+                            money(products.stables.price),
+                        ]
+                      : inside && horseNear(s, vis)
+                        ? ["mount", "Ride the horse"]
+                        : catching
+                          ? catching.state === "wait"
+                            ? ["reel", "Reel in"]
+                            : catching.state === "bite"
+                              ? ["reel", "Something’s biting. Pull!"]
+                              : ["cast", "Let it go and cast again"]
+                          : canBoard
+                            ? ["board", "Board the ferry"]
+                            : canLeave
                               ? [
-                                  "launch",
-                                  swimming
-                                    ? "Climb into the " + fleet[boat].kind
-                                    : "Take the " + fleet[boat].kind + " out",
+                                  "disembark",
+                                  ferry.leg === "here"
+                                    ? "Go ashore"
+                                    : "Step ashore",
                                 ]
-                              : canLand
-                                ? swimming
-                                  ? ["ashore", "Climb out"]
-                                  : ["land", "Step ashore"]
-                                : canCast
-                                  ? ["cast", "Cast a line"]
-                                  : null;
+                              : boat >= 0
+                                ? [
+                                    "launch",
+                                    swimming
+                                      ? "Climb into the " + fleet[boat].kind
+                                      : "Take the " + fleet[boat].kind + " out",
+                                  ]
+                                : canLand
+                                  ? swimming
+                                    ? ["ashore", "Climb out"]
+                                    : ["land", "Step ashore"]
+                                  : canCast
+                                    ? ["cast", "Cast a line"]
+                                    : null;
   // Everything else to do from here, each with a key of its own.
   const lens = inside && (world.finder || world.scope),
     byFire =
@@ -1896,6 +1926,11 @@ function App() {
         .map((c) => c.cm),
     );
   async function pastime(name) {
+    if (name === "hire") {
+      // Payment goes through the shop, which checks that you are standing there.
+      if (counter(vis, "stables")) return buy("stables");
+      return action("walk", { pos: spots.stables.slice(0, 2) });
+    }
     close();
     setPack(false);
     world.halt();
@@ -2089,7 +2124,10 @@ function App() {
       notify(
         r.admitted
           ? "Checked in with your pass"
-          : "Bought: " + item.item.toLowerCase() + ", " + money(item.price),
+          : (k === "stables" ? "Rented: " : "Bought: ") +
+              item.item.toLowerCase() +
+              ", " +
+              money(item.price),
       );
     } catch (e) {
       notify(e.message);
@@ -2262,7 +2300,11 @@ function App() {
           look={look}
           walk={walk}
           buy={buy}
-          near={inside && vis.room === spot && counter(vis, spot)}
+          near={
+            inside &&
+            (vis.room || null) === (rooms[spot] ? spot : null) &&
+            counter(vis, spot)
+          }
         />
       )}
       {chat == null && talking != null && (
@@ -2480,7 +2522,7 @@ function App() {
                       ["Boats (also from the water), fishing", "F"],
                       ["Jump in, wade, float", "X"],
                       ["Marshmallow, tea, telescope, sauna, sleep", "T"],
-                      ["Ride the horse, get down", "F"],
+                      ["Rent a horse, ride, get down", "F"],
                       ["Pick, sled, eat, stir the pool", "X"],
                       ["Scuba dive, come up", "Z"],
                       ["Rise, sink (diving)", "Space, Q"],
@@ -2680,7 +2722,9 @@ function App() {
                 >
                   Skip to destination
                 </button>
-                <button onClick={end}>Stop walking</button>
+                <button onClick={end}>
+                  {s.riding ? "Stop riding" : "Stop walking"}
+                </button>
               </>
             ) : (
               <>
@@ -2757,6 +2801,25 @@ function App() {
                       : s.biking
                         ? "Ride with W A S D. Hold Shift to pedal harder."
                         : "Ride with W A S D. Hold Shift to canter."}
+                    {s.riding &&
+                      rental &&
+                      " Yours until " +
+                        clock(rental) +
+                        (day(rental) > day(s.time) ? " tomorrow." : ".")}
+                  </span>
+                )}
+                {refusal && (
+                  <span>
+                    {
+                      {
+                        water: "The horse won’t go into the water.",
+                        steep: "Too steep for the horse. Keep to the trail.",
+                        steps:
+                          "Rock steps from here. Get down and walk to the summit.",
+                        far: "The horse won’t go any farther from town.",
+                        blocked: "There’s no way through here on a horse.",
+                      }[refusal]
+                    }
                   </span>
                 )}
                 {s.tea && (

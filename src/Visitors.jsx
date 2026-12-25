@@ -62,7 +62,7 @@ const doing = (s, id) => {
   const i = whereIs(s, id);
   if (i == null) return "Looking on from above";
   const { room, gear = {} } = s.people[i];
-  if (gear?.riding) return "Out on the horse";
+  if (gear?.riding) return "Out riding";
   if (gear?.biking) return "On the bicycle";
   return (
     {

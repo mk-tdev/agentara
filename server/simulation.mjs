@@ -18,9 +18,11 @@ import {
   resetMotion,
   advance,
   transfer,
+  rideable,
 } from "./movement.mjs";
 import { admit, travelers } from "./tourists.mjs";
 import { leisure } from "./leisure.mjs";
+import { riders } from "./riders.mjs";
 import { camping } from "../src/wonders.js";
 import { gatherings, lit, vendors, band } from "../src/gatherings.js";
 import { freeze, skater, frozen } from "../src/delights.js";
@@ -171,6 +173,7 @@ export function log(
 }
 export function purchaseText(place, admitted = false) {
   if (place === "coffee") return "Bought a latte";
+  if (place === "stables") return "Rented a horse for the day";
   const item = admitted
     ? "Used a pass"
     : "Bought " + products[place].item.toLowerCase();
@@ -444,6 +447,13 @@ export function simulation(s, store, social) {
       s.walkingTo = null;
     }
     const pastimes = leisure(s, stop, log, s === town);
+    // In the saddle, only where the horse can go as well.
+    function balked() {
+      if (!s.riding || (visitor.mounted && visitor.trip)) return;
+      stop();
+      visitor.mounted = true;
+      return "The horse can’t get there. Get down and walk the rest.";
+    }
     function command(data) {
       const { action, i, pos, speed, outside, angle, room } = data;
       if (action === "finishVisit") {
@@ -678,6 +688,8 @@ export function simulation(s, store, social) {
           rooms[i] ? i : null,
           rooms[i] ? [0, rooms[i].d / 2 - 1.6] : spots[i],
         );
+        const refused = balked();
+        if (refused) return refused;
         if (visitor.trip)
           Object.assign(visitor.trip, { visit: i, route: ++route });
       }
@@ -701,6 +713,7 @@ export function simulation(s, store, social) {
         stop();
         const key = outside ? null : visitor.room;
         if (walkable(key, pos)) journey(visitor, key, pos);
+        return balked();
       }
       // The browser walks the visitor with the same collision code and reports
       // where they are. Accept only a plausible, unobstructed step.
@@ -713,7 +726,11 @@ export function simulation(s, store, social) {
         (room || null) === (visitor.room || null)
       ) {
         if (visitor.trip || follow != null || s.companion != null) stop();
-        if (distance(visitor.pos, pos) < 3.5 && walkable(visitor.room, pos)) {
+        if (
+          distance(visitor.pos, pos) < 3.5 &&
+          walkable(visitor.room, pos) &&
+          rideable(s, visitor, pos)
+        ) {
           visitor.pos = pos;
           // Walking off is how you get up.
           if (visitor.at || visitor.pose) stop();
@@ -760,7 +777,7 @@ export function simulation(s, store, social) {
             s,
             visitor,
             dt *
-              (visitor.room ? 2.4 : 3.2) *
+              (visitor.room ? 2.4 : s.riding ? 4 : 3.2) *
               (follow == null ? Math.max(1, speed) : 1),
           );
         else {
@@ -850,6 +867,7 @@ export function simulation(s, store, social) {
     } else if (result.receipt && social?.purchased)
       social.purchased(result.receipt);
     else if (!result.repeat) log(s, i, purchaseText(place, result.admitted));
+    if (place === "stables" && s === town && i < visitorId) horses.hire(i);
     return result;
   }
   // What someone does next, before any agent has an opinion.
@@ -914,6 +932,9 @@ export function simulation(s, store, social) {
         : null;
     }
 
+    const ride = horses.next(i, can);
+    if (ride) return ride;
+    if (horses.tempted(i, minute)) return "stables";
     const suggestion = social?.routineChoice?.(i);
     if (suggestion && suggestion !== p.last && can(suggestion))
       return suggestion;
@@ -1122,8 +1143,11 @@ export function simulation(s, store, social) {
     } else if (spot === info.home) log(s, i, "Came home");
     else log(s, i, "Arrived at " + spots[spot][2], { published: true });
     const price = spot === "coffee" ? 450 : products[spot]?.price;
+    const back = spot === "stables" && i < visitorId && horses.returned(i);
     if (
       price &&
+      !back &&
+      (spot !== "stables" || horses.may(i)) &&
       !working &&
       !info.child &&
       store.buy &&
@@ -1154,6 +1178,7 @@ export function simulation(s, store, social) {
       social?.encounter?.(i, other);
     }
   }
+  const horses = riders(s, { log, engaged });
   const tourism = travelers(s, {
     advice: social?.advice,
     destination,
@@ -1296,7 +1321,9 @@ export function simulation(s, store, social) {
           !errand &&
           social?.rendezvous?.(i, p.target) &&
           approachMeeting(s, p, spots[p.target]);
-        if (stopped || advance(s, p, dt * speed * pacing(p, info))) {
+        horses.saddle(i);
+        const pace = horses.pace(p, pacing(p, info));
+        if (stopped || advance(s, p, dt * speed * pace)) {
           if (yielding) continue;
           if (errand) {
             p.wait = 4;
@@ -1343,6 +1370,7 @@ export function simulation(s, store, social) {
         destination(s, i, next, night);
       }
     }
+    horses.tick();
     if (speed) tourism(dt * speed);
     for (const p of players) p.pastimes.tick(dt);
     everyone(s).forEach((p, i) => {

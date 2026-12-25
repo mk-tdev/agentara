@@ -1062,6 +1062,7 @@ export async function society(
     "cablecar",
     "cabletop",
     "campfire",
+    "stables",
   ];
   const forChildren = new Set([
     "library",
@@ -1405,11 +1406,14 @@ export async function society(
       ids,
       plans: m.plans,
       community: commons?.state,
-      dialogues: m.dialogues.map(({ id, pair, count, start }) => ({
+      // Only the owner reads this. The last words are what the map shows.
+      dialogues: m.dialogues.map(({ id, pair, count, start, said, offer }) => ({
         id,
         pair,
         count,
         start,
+        said,
+        offer,
       })),
       feed: m.feed,
       limit: model.limit,

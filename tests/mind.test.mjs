@@ -308,6 +308,21 @@ test("two nearby speakers use separate prompts and only their actual words are s
       (n) => n.detail.conversation === messages[0].detail.conversation,
     ),
   );
+  // The same talk read as one friendship, from either end, each line once.
+  const pair = messages[0].detail.speaker,
+    other = messages[0].detail.other;
+  const seen = await control(db, { action: "pair", actor: pair, other }, a),
+    back = await control(db, { action: "pair", actor: other, other: pair }, a);
+  assert.deepEqual(seen, back);
+  assert.equal(
+    seen.events.filter((e) => e.detail.kind === "message").length,
+    2,
+  );
+  for (const bad of [other, 50, -1, "1", undefined])
+    assert.ok(
+      (await control(db, { action: "pair", actor: other, other: bad }, a))
+        .error,
+    );
   await assert.rejects(
     a.chat(16, "Can you talk?", []),
     /Safety checks unavailable/,

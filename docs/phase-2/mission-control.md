@@ -6,6 +6,15 @@ The [Phase 2E operator guide](local.md#owner-controls) lists the available contr
 
 The [current local console](local.md) runs at [/mission](http://127.0.0.1:4174/mission). The studies below describe the broader design target.
 
+**What the page opens on now.** The studies below were too much to take in at once. The first screen is a picture of the valley with the residents moving on it. Everything else waits for a click.
+
+- **The picture.** Faces stand where the residents are. Light follows the town clock, and live conversations show as speech bubbles. A small badge marks a purchase, a plan, a warmer or cooler feeling. The buttons below pick out who is talking, getting together or asleep. Scroll to zoom and drag to move.
+- **A mind.** Click a face. Its brain holds memories, people, places, wishes and what the resident has never said aloud. A larger bubble matters more, and bare folds are room to grow. Point at a person to see every memory that involves them. Click any bubble for the whole story.
+- **A group.** Shift-click faces, or press + in **Find**, then **See them together**. **Find** also lists households, workplaces and whoever is talking now. Thick red lines are close, blue lines are at odds. Click a line to read both sides and every word between them.
+- **The workshop.** Life records, prompts, transcripts, observation, plans, keys and spending are where they were, one button away.
+
+Addresses such as `/mission#mind-28` and `/mission#group-5-6-7` open directly. The build paints the map from the town's own roads and roofs, so it always matches the 3D valley.
+
 **A separate app for the owner.** Mission Control has its own page, code and address, apart from the valley. It is built to watch the society and learn from it, and it hides nothing about the residents from the owner.
 
 **Design study** · The two screens below are static proposals. They use the real roster, projected valley geography and Petra's existing [Rocketbox character mesh](../../assets/LICENSES.md). The positions, life events, IDs, sample messages and provider assignments illustrate a future session. No live records or visitor chats appear here. The pictures were drawn before two decisions: the pilot now has Mei Tanaka instead of Jonas Keller, and there are no phones. Read each message in them as a note or as something said in person.

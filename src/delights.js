@@ -1,7 +1,7 @@
 // Smaller pleasures, and where they are: the porch, the horse, wild food and
 // flowers, the ice, the sled run, music and the oven. Shared by server and
 // browser.
-import { rink, porch, rail, sledRun, isle, campfire } from "./town.js";
+import { rink, porch, sledRun, isle, campfire } from "./town.js";
 import {
   free,
   firm,
@@ -158,7 +158,9 @@ export function snowSpot(s, me) {
 }
 
 // ------------------------------------------------------------ the horse
-export const stable = { x: rail[0], z: rail[1] + 1.5, a: Math.PI / 2 };
+export const stable = { x: 4.7, z: -55.5, a: 0.5 };
+// Paid for, and not yet due back.
+export const hired = (s) => s.vendors?.stables?.expires > s.time;
 export const horseNear = (s, me) =>
   !s.riding &&
   !me.room &&

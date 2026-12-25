@@ -41,7 +41,7 @@ const about = {
   hut: "Six bunks, a stove, and one long table. Leave your boots by the door.",
   summit: "Highest point above the town. Lake, valley, and snow behind you.",
   clearing: "A break in the spruces, halfway up.",
-  farm: "Cows, goats, sheep, and one patient horse.",
+  farm: "Cows, goats, sheep, and a view of the lake.",
   pitch: "Two goals and no referee.",
   orchard: "Apple trees above the east road.",
   campfire:
@@ -70,6 +70,8 @@ const about = {
     "One balloon, and a breeze that always brings it back. Up by day, in dry weather.",
   cablecar:
     "Ten cabins, over the woods to the hut in a minute and a half. Step in when one stops.",
+  stables:
+    "Horses by the day. They manage the streets, the meadows and the trails as far as the hut.",
   cabletop: "The upper station, beside the hut. The summit is still a walk.",
   cove: "Two alligators live in the reeds. Read the sign and keep your distance.",
 };

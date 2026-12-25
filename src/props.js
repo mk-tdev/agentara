@@ -1,6 +1,7 @@
 import * as T from "three";
 import { weathered } from "./weather.js";
 import { rowboat, moorage } from "./craft.js";
+import { stalled } from "./stables.js";
 import { Kit, slab, prism } from "./kit.js";
 import {
   fountain,
@@ -830,6 +831,7 @@ export function makeProps(scene, materials, waves) {
     place("Cow_Black_01", stock("Cow_Black_01"), 1),
     place("Goat_White_01", stock("Goat_White_01"), 1),
     place("Sheep_White_01", stock("Sheep_White_01"), 1),
+    place("Horse_Brown_01", stalled, 1),
 
     place(
       "Bird_Duck_Male_01",

@@ -42,7 +42,7 @@ Added after that, from the second list of ideas:
 - **Your own music:** a guitar outdoors and by the fire, a piano in the church. Every key sounds good with every other
 - **Quiet mode:** the camera drifts from one view to the next, for a second screen or a slow evening
 - **Breathing:** at the summit and on the island, with the wind or the waves
-- **Riding:** saddle the farm's horse, walk or canter, and leave it anywhere. It finds its own way home
+- **Riding:** rent a horse for a day at the riding stables, then walk or canter the streets, meadows and trails as far as the hut. Residents rent and ride too
 - **Foraging:** twelve kinds of flowers, berries, mushrooms and more by season, pressed into your album
 - **The cave behind Silver Falls:** walk in at the mouth. Six chambers joined by tunnels: a pool that glows where you touch it, a hall of columns, crystals, an underground lake with stepping stones, old rock paintings, and a shaft with a ladder up to the mountain. The small map fills in as you explore
 - **Silver Falls:** nine drops from pool to pool, with side streams, spray and wet rock
@@ -100,7 +100,7 @@ Status: **in progress**. See [how to run it](docs/phase-2/local.md).
 - Two residents can agree on a place and time in their own words, then really go
 - Friendships start from the biographies and grow or cool with every conversation, with a private impression of each person
 - Every spoken line passes a safety check, between residents as well as with visitors
-- Mission Control: real faces, a live map, a web of relationships, a daily summary, transcripts, prompts and costs
+- Mission Control: an illustrated live map with speech bubbles, a brain for every resident that fills with their memories, people, places and wishes, and a table for any group you gather. Transcripts, prompts and costs wait in the workshop
 - The town rests while nobody is looking, so an open tab does not spend money overnight
 - Many visitors at once, each with a name, wallet and private conversations
 - Sixteen people to choose from when you arrive, and any time in Settings

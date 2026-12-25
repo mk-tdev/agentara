@@ -25,6 +25,7 @@ import { random } from "./nature.js";
 import { patches, inSeason, ripe, kettle, sledAngle } from "./delights.js";
 import { eventAt, dateOf, birthdays } from "./almanac.js";
 import { cue } from "./sound.js";
+import { drawStables } from "./stables.js";
 const PI = Math.PI,
   puffs = 64;
 const puff = () =>
@@ -165,6 +166,7 @@ export function makePleasures(scene, materials) {
   kit.pole("beam", 0.045, 3.3, 0, 1.1, 0, 0xb8936a, 0, PI / 2);
   kit.box("timber", 1.2, 0.36, 0.42, 0.75, 0.2, 0.4, 0xa98660);
   kit.box("trim", 1.08, 0.02, 0.3, 0.75, 0.34, 0.4, 0x3d5e66);
+  drawStables(kit);
   // ------------------------------------------------------------ long table
   const { x: lx, z: lz, w: lw } = longTable,
     ly = height(lx, lz);

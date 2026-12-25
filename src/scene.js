@@ -22,6 +22,7 @@ import { makeMountain } from "./mountain.js";
 import {
   blocks,
   cabins,
+  stables,
   bounds,
   hut,
   hammock,
@@ -101,6 +102,7 @@ const roofs = {
   cinema: 9.4,
   barn: 8,
   cabin: 6.5,
+  stable: 4.4,
   hut: 5.2,
   civic: 9.3,
   school: 9.5,
@@ -109,6 +111,7 @@ const roofs = {
 const solid = [
   ...blocks,
   ...cabins,
+  stables,
   { ...hut, key: "hut", kind: "hut", y: height(hut.x, hut.z) },
 ];
 const landmarks = doors.filter((k) => !k.startsWith("house"));
@@ -459,6 +462,17 @@ export async function start(world, progress) {
           const p = old.people[folk.length + k];
           if (p?.guest) p.gear = p.room === "away" ? null : g;
         });
+        // Residents who have a horse out for the day.
+        if (data.mounts) {
+          const out = new Map(data.mounts.map((m) => [m[0], m]));
+          for (let i = 0; i < visitorId; i++) {
+            const p = old.people[i],
+              m = out.get(i);
+            if (m)
+              p.gear = { horse: { x: m[1], z: m[2], a: m[3] }, riding: !!m[4] };
+            else if (p.gear?.horse) p.gear = null;
+          }
+        }
         Object.assign(old.people[visitorId], { trip, path });
       } else {
         const p = old?.people[visitorId];
@@ -479,14 +493,23 @@ export async function start(world, progress) {
     kits = [],
     herd = [];
   // Whatever another visitor rides, or has left standing somewhere.
-  function lend(i, p, m, dt, t) {
-    const gear = roomKey || !p || p.room === "away" ? null : p.gear;
+  function stead(i, gear, p, m, dt, t) {
     if (gear?.horse) herd[i] ??= makeHorse(scene, materials);
     herd[i]?.show(!!gear?.horse);
+    if (gear?.horse)
+      herd[i].update(
+        dt,
+        t,
+        gear,
+        gear.riding && !p.room && { x: m.x, z: m.z, a: p.angle },
+        m.speed,
+      );
+  }
+  function lend(i, p, m, dt, t) {
+    const gear = roomKey || !p || p.room === "away" ? null : p.gear;
+    stead(i, gear, p, m, dt, t);
     const kit = rides.lend(i, gear, t, dt, world.state),
       at = { x: m.x, z: m.z, a: p?.angle };
-    if (gear?.horse)
-      herd[i].update(dt, t, gear, gear.riding && !p.room && at, m.speed);
     if (gear?.bike)
       kit.cycle.wheelOut(
         dt,
@@ -1005,10 +1028,11 @@ export async function start(world, progress) {
     "spring",
     "balloon",
     "cablecar",
+    "stables",
   ]
     .filter((k) => spots[k])
     .map((k) => {
-      const b = [...blocks, ...cabins].find((q) => q.key === k),
+      const b = [...blocks, ...cabins, stables].find((q) => q.key === k),
         n = document.createElement("button");
       n.className = "post";
       n.textContent = (b?.name || spots[k][2])
@@ -1629,6 +1653,7 @@ export async function start(world, progress) {
       const v = dt > 0 ? Math.hypot(m.x - px, m.z - pz) / dt : 0;
       m.speed = damp(m.speed, p.moving || v > 0.35 ? v : 0, 9, dt);
       if (i >= folk.length) kits[i] = lend(i, p, m, dt, t);
+      else if (i < visitorId) stead(i, roomKey ? null : p.gear, p, m, dt, t);
       const visitor = i === visitorId,
         carrier = visitor ? s : p.gear || {},
         steed = visitor ? horse : herd[i],

@@ -1,0 +1,970 @@
+/* The owner's picture book. Ink outlines, valley colors, handwriting for
+   anything a resident says or thinks. */
+.watch {
+  --ink: #22305a;
+  --sky: #d5eef4;
+  --coral: #ff6f52;
+  --butter: #ffd666;
+  --leaf: #4f9a55;
+  --hand: "Shantell Sans Variable", "Comic Sans MS", cursive;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #4aa3bd;
+  color: var(--ink);
+  font:
+    15px/1.4 "Overpass Variable",
+    sans-serif;
+}
+.watch * {
+  scrollbar-width: thin;
+  scrollbar-color: #9db4cf transparent;
+  letter-spacing: normal;
+}
+.watch button,
+.watch a {
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.watch :is(button, a, input, g):focus-visible {
+  outline: 3px solid var(--coral);
+  outline-offset: 2px;
+}
+.watch :is(h1, h2, h3) {
+  margin: 0;
+  font: 700 20px/1.2 var(--hand);
+  text-transform: none;
+}
+.watch h1 {
+  font-size: 28px;
+}
+.watch h3 {
+  margin: 18px 0 8px;
+  font-size: 16px;
+}
+.watch small {
+  font:
+    13px/1.3 "Overpass Variable",
+    sans-serif;
+  text-transform: none;
+  opacity: 0.75;
+}
+.watch svg.lucide {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.watch .round {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+}
+.watch .round:hover,
+.watch .round[aria-pressed="true"] {
+  background: var(--butter);
+}
+.watch .portrait,
+.watch .stack img {
+  border-radius: 50%;
+  background: #fff;
+}
+.watch .stack {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.watch .stack img {
+  border: 2px solid #fff;
+}
+.watch .stack img + img,
+.watch .stack b {
+  margin-left: -10px;
+}
+.watch .stack b {
+  padding: 5px 7px;
+  border-radius: 20px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------ the picture */
+.watch .stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+  isolation: isolate;
+  user-select: none;
+}
+.watch .stage:active {
+  cursor: grabbing;
+}
+.watch .stage > :is(.land, .windows, .night, .glow, .threads) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  pointer-events: none;
+}
+.watch .stage > :is(.night, .glow) {
+  inset: 0;
+  mix-blend-mode: multiply;
+}
+.watch .night {
+  background: #34408c;
+}
+.watch .glow {
+  background: #ff9a62;
+}
+.watch .windows {
+  mix-blend-mode: screen;
+}
+.watch .threads line {
+  stroke-linecap: round;
+}
+.watch .talking {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 1 10;
+  animation: words 0.9s linear infinite;
+}
+@keyframes words {
+  to {
+    stroke-dashoffset: -11;
+  }
+}
+.watch .folk {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  /* The town reports every 1.5 s. Walkers glide between reports. */
+  transition:
+    transform 1.6s linear,
+    opacity 0.2s;
+}
+.watch .stage[data-still] .folk {
+  transition: opacity 0.2s;
+}
+.watch .folk > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #fff;
+}
+.watch .folk:hover,
+.watch .folk:focus-visible {
+  z-index: 5;
+}
+.watch .folk:hover > img {
+  border-color: var(--butter);
+}
+.watch .folk[data-talking] > img {
+  border-color: var(--coral);
+}
+.watch .folk[data-state="asleep"] > img {
+  filter: saturate(0.75) brightness(0.86);
+  border-color: #aab4e0;
+}
+.watch .folk[data-away] {
+  scale: 0.78;
+}
+.watch .folk[data-away] > img {
+  border-style: dashed;
+}
+.watch .folk[data-far] {
+  opacity: 0.28;
+}
+.watch .folk[data-picked] > img {
+  border-color: var(--butter);
+  outline: 3px solid var(--ink);
+}
+.watch .guest > img {
+  border-color: var(--butter);
+}
+.watch .mark {
+  position: absolute;
+  right: -7px;
+  top: -7px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+}
+.watch .mark svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.watch .mark[data-kind="relationship"] {
+  color: #d8452b;
+}
+.watch .folk .name {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  translate: -50% 0;
+  padding: 2px 9px;
+  border-radius: 12px;
+  background: #fff;
+  font: 700 14px/1.3 var(--hand);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.watch .folk .name small {
+  display: block;
+}
+.watch .say,
+.watch .said > span,
+.watch .pair q,
+.watch .project q {
+  font-family: var(--hand);
+}
+.watch .say {
+  position: absolute;
+  z-index: 4;
+  padding: 10px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 16px;
+  background: #fff;
+  font-size: 15px;
+  line-height: 19px;
+  text-align: left;
+  animation: pop 0.22s ease-out;
+}
+.watch .say::after {
+  content: "";
+  position: absolute;
+  left: var(--tail);
+  top: -9px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border: solid var(--ink);
+  border-width: 2px 0 0 2px;
+  background: #fff;
+  rotate: 45deg;
+}
+.watch .say.up::after {
+  top: auto;
+  bottom: -9px;
+  rotate: 225deg;
+}
+.watch .say:hover {
+  background: #fff6da;
+}
+.watch .say:hover::after {
+  background: #fff6da;
+}
+@keyframes pop {
+  from {
+    scale: 0.85;
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------- around the picture */
+.watch .over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px;
+  pointer-events: none;
+}
+.watch .over :is(section, nav, .headline) {
+  pointer-events: auto;
+}
+.watch .top,
+.watch .bottom {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.watch .bottom {
+  align-items: flex-end;
+}
+.watch .sky {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  padding: 7px 9px 7px 14px;
+  border-radius: 34px;
+  background: #fff;
+}
+.watch .sky > svg {
+  width: 78px;
+  overflow: visible;
+}
+.watch .sky > svg path {
+  fill: none;
+  stroke: #b7c8d8;
+  stroke-width: 2.5;
+  stroke-dasharray: 1 6;
+  stroke-linecap: round;
+}
+.watch .sun {
+  fill: #ffb52e;
+}
+.watch .moon {
+  fill: #7d8fd0;
+}
+.watch .sky strong {
+  display: block;
+  font: 700 25px/1 var(--hand);
+}
+.watch .sky .pace {
+  font-weight: 700;
+}
+.watch .headline {
+  max-width: 330px;
+  margin: 8px 0 0;
+  padding: 7px 14px;
+  border-radius: 18px;
+  background: var(--ink);
+  color: #fff;
+  font: 500 16px/1.35 var(--hand);
+}
+.watch nav {
+  display: flex;
+  flex: none;
+  height: auto;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.watch nav > *,
+.watch .lenses button,
+.watch .zooms button,
+.watch .gather {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 15px;
+  border-radius: 24px;
+  background: #fff;
+  font-weight: 600;
+}
+.watch nav > :hover,
+.watch .lenses button:hover:enabled,
+.watch .zooms button:hover {
+  background: var(--butter);
+}
+.watch .tales {
+  display: grid;
+  gap: 6px;
+  width: 330px;
+}
+.watch .tales button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 13px 6px 7px;
+  border-radius: 22px;
+  background: #fff;
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: left;
+  animation: pop 0.25s ease-out;
+}
+.watch .tales button:hover {
+  background: #fff1c4;
+}
+.watch .lenses {
+  display: flex;
+  gap: 6px;
+}
+.watch .lenses button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+.watch .lenses button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.watch .zooms {
+  display: grid;
+  gap: 6px;
+  /* As wide as the stories, so the lenses sit in the middle. */
+  justify-items: end;
+  width: 330px;
+}
+.watch .zooms button {
+  width: 44px;
+  padding: 0 13px;
+}
+.watch .go {
+  min-height: 44px;
+  margin-top: 14px;
+  padding: 0 18px;
+  border-radius: 24px;
+  background: var(--ink);
+  color: #fff;
+  font-weight: 600;
+}
+.watch .go:hover:enabled {
+  background: #3a4c86;
+}
+.watch .go:disabled {
+  background: none;
+  color: var(--ink);
+}
+.watch .gather .go {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------ find someone */
+.watch .finder {
+  position: absolute;
+  inset: 72px 16px 16px auto;
+  display: flex;
+  flex-direction: column;
+  width: min(370px, calc(100vw - 32px));
+  border-radius: 24px;
+  background: #fff;
+  overflow: hidden;
+}
+.watch .finder header,
+.watch .detail > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 14px 10px 20px;
+  color: inherit;
+}
+.watch .finder label {
+  padding: 0 20px 12px;
+}
+.watch input {
+  margin-top: 5px;
+  padding: 10px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 22px;
+  background: #fff;
+  color: var(--ink);
+}
+.watch .finds {
+  padding: 0 20px 20px;
+  overflow: auto;
+}
+.watch .groups {
+  display: flex;
+  gap: 8px;
+  margin: 0 -20px;
+  padding: 0 20px 6px;
+  overflow-x: auto;
+}
+.watch .groups button {
+  display: grid;
+  gap: 6px;
+  flex: none;
+  justify-items: start;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: var(--sky);
+}
+.watch .groups .live {
+  background: #ffd9cf;
+}
+.watch .find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.watch .find > :first-child {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 6px 0;
+  text-align: left;
+}
+.watch .find strong {
+  display: block;
+}
+.watch .find > :first-child:hover strong {
+  text-decoration: underline;
+}
+
+/* -------------------------------------------------------------- one mind */
+.watch .mind {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: auto 1fr auto / 300px minmax(0, 1fr);
+  background: var(--sky);
+  animation: open 0.28s ease-out;
+}
+@keyframes open {
+  from {
+    opacity: 0;
+    scale: 1.04;
+  }
+}
+.watch .mind > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 14px;
+  grid-column: 1;
+  padding: 20px 0 14px 20px;
+  color: inherit;
+}
+.watch .mind p {
+  margin: 0 0 8px;
+}
+.watch .aloud {
+  grid-column: 1;
+  padding: 6px 0 20px 20px;
+  overflow: auto;
+}
+.watch .mind .aloud h2 {
+  margin-bottom: 12px;
+}
+.watch .now::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--coral);
+}
+.watch .hush {
+  font: 500 17px/1.4 var(--hand);
+}
+.watch .mind .said {
+  display: flex;
+  margin: 0 0 8px;
+  align-items: flex-end;
+  gap: 7px;
+  animation: pop 0.22s ease-out;
+}
+.watch .said img {
+  flex: none;
+  border-radius: 50%;
+  background: #fff;
+}
+.watch .said > span {
+  padding: 8px 12px;
+  border-radius: 16px 16px 16px 4px;
+  background: #fff;
+}
+.watch .said.mine {
+  flex-direction: row-reverse;
+}
+.watch .said.mine > span {
+  border-radius: 16px 16px 4px;
+  background: var(--butter);
+}
+.watch .field {
+  position: relative;
+  grid-area: 1 / 2 / 4;
+  min-width: 0;
+  overflow: hidden;
+}
+.watch .mind:has(.detail) .field {
+  margin-right: 360px;
+}
+.watch .field > svg {
+  position: absolute;
+  inset: 0;
+}
+.watch .field > svg,
+.watch .field .self {
+  pointer-events: none;
+}
+.watch .field circle,
+.watch .thought {
+  transition:
+    cx 0.5s ease-out,
+    cy 0.5s ease-out,
+    r 0.5s ease-out,
+    transform 0.5s ease-out,
+    opacity 0.15s;
+}
+.watch .rim circle {
+  fill: var(--ink);
+}
+.watch .creases {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  opacity: 0.2;
+}
+.watch .stem {
+  fill: none;
+  stroke: #ffb9a8;
+  stroke-linecap: round;
+}
+.watch .stem.rim {
+  stroke: var(--ink);
+}
+.watch .nerve {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.watch .thought {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, #fff 74%, var(--lobe));
+  font-family: var(--hand);
+  font-weight: 500;
+  line-height: 1.18;
+}
+.watch .thought > span {
+  display: -webkit-box;
+  max-width: 82%;
+  max-height: 74%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  text-align: center;
+  overflow-wrap: break-word;
+}
+.watch .thought:not(.people) > img {
+  border-width: 3px;
+}
+.watch .thought:hover,
+.watch .thought:focus-visible {
+  z-index: 2;
+  background: #fff;
+}
+.watch .thought[data-dim] {
+  opacity: 0.3;
+}
+.watch .thought[data-on] {
+  background: #fff;
+  box-shadow: 0 0 0 4px var(--ink);
+}
+.watch .thought > img {
+  width: 100%;
+  height: 100%;
+  border: 4px solid var(--warm, #fff);
+  border-radius: 50%;
+  background: #fff;
+}
+.watch .thought > b {
+  position: absolute;
+  bottom: -5px;
+  padding: 1px 9px;
+  border-radius: 11px;
+  background: #fff;
+  font-size: 14px;
+}
+.watch .thought[data-live] > img {
+  border-color: var(--coral);
+  animation: hum 1.2s ease-in-out infinite alternate;
+}
+@keyframes hum {
+  to {
+    box-shadow: 0 0 0 7px rgb(255 111 82 / 0.4);
+  }
+}
+.watch .field > h2 {
+  position: absolute;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.watch .self {
+  position: absolute;
+  border: 6px solid #fff;
+  border-radius: 50%;
+  background: #fff;
+}
+.watch .wait {
+  position: absolute;
+  bottom: 12%;
+  width: 100%;
+  text-align: center;
+  font: 500 18px/1.3 var(--hand);
+}
+.watch .mind > footer {
+  position: absolute;
+  right: 20px;
+  bottom: 18px;
+  display: flex;
+  gap: 18px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  text-transform: none;
+}
+.watch .mind > footer button {
+  min-height: 40px;
+  font:
+    600 15px/1 "Overpass Variable",
+    sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.watch .detail {
+  position: absolute;
+  inset: 16px 16px 16px auto;
+  display: flex;
+  flex-direction: column;
+  width: 344px;
+  border-radius: 24px;
+  background: #f4fafb;
+  overflow: hidden;
+  animation: slide 0.22s ease-out;
+}
+@keyframes slide {
+  from {
+    translate: 40px 0;
+    opacity: 0;
+  }
+}
+.watch .detail > header {
+  flex-wrap: nowrap;
+  align-items: center;
+  padding: 14px 14px 14px 18px;
+}
+.watch .detail > header h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 19px;
+  overflow-wrap: break-word;
+}
+.watch .detail > header img {
+  border-radius: 50%;
+  background: #fff;
+}
+.watch .detail > div {
+  padding: 16px 18px 22px;
+  overflow: auto;
+}
+.watch .detail .aside {
+  padding: 0 14px;
+  font-size: 14px;
+  text-align: center;
+  opacity: 0.85;
+}
+.watch .echo {
+  padding: 8px 0;
+  border-bottom: 1px solid #cfdfe6;
+}
+.watch .echo small {
+  display: block;
+}
+.watch .date,
+.watch .fact {
+  display: block;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: #cfe6f6;
+  text-align: left;
+}
+.watch .fact {
+  background: #fff;
+  font-family: var(--hand);
+}
+.watch button:is(.date, .fact):hover {
+  background: var(--butter);
+}
+.watch .listen {
+  display: block;
+  width: 100%;
+  margin-bottom: 14px;
+  text-align: left;
+}
+.watch .circle .date {
+  background: #fff;
+}
+.watch .tie {
+  font: 500 16px/1.35 var(--hand);
+}
+.watch .feels {
+  margin: 14px 0;
+}
+.watch .feels p {
+  margin: 0;
+}
+.watch .gauge {
+  position: relative;
+  height: 10px;
+  margin: 9px 0;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #7fa0e4, #dcdce6, #ff9b85);
+}
+.watch .gauge i {
+  position: absolute;
+  top: -5px;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+}
+.watch .pair q,
+.watch .project q {
+  display: block;
+  font-size: 16px;
+}
+.watch progress {
+  width: 100%;
+  height: 14px;
+  margin: 10px 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: #cfe6f6;
+  overflow: hidden;
+}
+.watch progress::-webkit-progress-bar {
+  background: #cfe6f6;
+}
+.watch progress::-webkit-progress-value {
+  background: var(--leaf);
+}
+.watch progress::-moz-progress-bar {
+  background: var(--leaf);
+}
+
+/* ------------------------------------------------------------- a group */
+.watch .tie-line {
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.watch .tie-line path {
+  fill: none;
+  stroke-linecap: round;
+}
+.watch .tie-line[data-dim] {
+  opacity: 0.16;
+}
+.watch .circle .field > svg {
+  pointer-events: auto;
+}
+.watch .tie-line:hover path:nth-child(2) {
+  stroke: var(--ink);
+}
+.watch .seat {
+  position: absolute;
+  aspect-ratio: 1;
+}
+.watch .seat img {
+  width: 100%;
+  height: 100%;
+  border: 5px solid #fff;
+  border-radius: 50%;
+  background: #fff;
+}
+.watch .seat:hover img {
+  border-color: var(--butter);
+}
+.watch .seat[data-talking] img {
+  border-color: var(--coral);
+}
+.watch .seat b {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  translate: -50% 0;
+  padding: 1px 11px;
+  border-radius: 12px;
+  background: #fff;
+  font-family: var(--hand);
+}
+
+/* ------------------------------------------------------------ small rooms */
+@media (max-width: 1180px) {
+  .watch .tales,
+  .watch .zooms {
+    width: auto;
+    max-width: 280px;
+  }
+  .watch .lenses span {
+    display: none;
+  }
+}
+@media (max-width: 820px) {
+  .watch .mind {
+    grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  }
+  .watch .mind > header {
+    flex-wrap: nowrap;
+    padding: 12px 16px 6px 12px;
+  }
+  .watch h1 {
+    font-size: 23px;
+  }
+  .watch .aloud {
+    max-height: 25vh;
+    padding: 4px 16px;
+  }
+  .watch .field {
+    grid-area: 3 / 1;
+  }
+  .watch .mind:has(.detail) .field {
+    margin-right: 0;
+  }
+  .watch .detail {
+    inset: auto 8px 8px;
+    width: auto;
+    max-height: 58vh;
+  }
+  .watch .mind > footer {
+    position: static;
+    justify-content: center;
+    padding: 4px 0 10px;
+  }
+  .watch .field > h2 {
+    font-size: 15px;
+  }
+}
+@media (max-width: 700px) {
+  .watch .over {
+    padding: 10px;
+  }
+  .watch .top {
+    flex-wrap: wrap;
+  }
+  .watch nav > * {
+    padding: 0 13px;
+  }
+  .watch .bottom {
+    flex-wrap: wrap;
+  }
+  .watch .tales {
+    order: -1;
+    width: 100%;
+    max-width: none;
+  }
+  .watch .lenses button {
+    padding: 0 12px;
+  }
+  .watch .zooms {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .watch *,
+  .watch *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

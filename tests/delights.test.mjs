@@ -104,6 +104,7 @@ test("skaters stay on the ice, and come back to shore", () => {
 });
 test("ride the horse out, leave it, and find it home again", () => {
   const { s, me, act, run } = town(700);
+  s.vendors = { stables: { expires: 700 + 1440 } };
   act("mount");
   assert.equal(s.riding, false);
   assert.ok(free([stable.x, stable.z]));
@@ -122,6 +123,8 @@ test("ride the horse out, leave it, and find it home again", () => {
   me.pos = spots.beach.slice(0, 2);
   s.speed = 4;
   run(25);
+  assert.notEqual(s.horse.x, stable.x, "it waits a good while for you");
+  run(110);
   assert.equal(s.horse.x, stable.x);
 });
 test("something to pick in every season, and it grows back", () => {

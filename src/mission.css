@@ -2,18 +2,18 @@
   box-sizing: border-box;
 }
 :root {
-  --ink: #101c24;
+  --ink: #22305a;
   --line: #b9c9c9;
-  --red: #c92f34;
-  --sea: #68dabe;
-  --muted: #9bb2bd;
-  --paper: #f1f5f3;
-  --mono: Menlo, monospace;
-  --display: "DIN Condensed", "Arial Narrow", "Overpass Variable", sans-serif;
+  --red: #d8452b;
+  --sea: #ffd666;
+  --muted: #b9c5e6;
+  --paper: #f1f8fa;
+  --mono: "Overpass Variable", sans-serif;
+  --display: "Shantell Sans Variable", "Comic Sans MS", cursive;
 }
 body {
   margin: 0;
-  background: #0c151c;
+  background: #1c284e;
   color: var(--paper);
   font:
     14px/1.35 "Overpass Variable",
@@ -41,7 +41,7 @@ a {
 }
 button:hover,
 a:hover {
-  color: #e54c49;
+  color: #ff8d75;
 }
 button:focus-visible,
 a:focus-visible,
@@ -52,8 +52,8 @@ select:focus-visible {
 }
 input,
 select {
-  background: #0d1921;
-  border: 1px solid #38505b;
+  background: #1c284e;
+  border: 1px solid #4a5c94;
   width: 100%;
   padding: 9px;
   color: white;
@@ -72,13 +72,12 @@ h1,
 h2,
 .brand {
   font: 700 32px/1 var(--display);
-  letter-spacing: -0.02em;
+  letter-spacing: normal;
 }
 h1,
 .brand,
-.roster h2,
-.maptitle h2 {
-  text-transform: uppercase;
+.roster h2 {
+  text-transform: none;
 }
 h2 {
   font-size: 26px;
@@ -92,18 +91,16 @@ header nav,
 footer,
 .bar,
 time,
-.zoom,
 .count {
-  font: 11px/1.3 var(--mono);
-  letter-spacing: 0.045em;
-  text-transform: uppercase;
+  font: 13px/1.35 var(--mono);
+  letter-spacing: normal;
+  text-transform: none;
 }
 header,
 .line,
 footer,
 .bar,
-nav,
-.zoom {
+nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -124,7 +121,6 @@ header time {
 }
 header small:last-of-type,
 .roster small,
-.feed > small,
 form small,
 .count {
   color: var(--sea);
@@ -135,7 +131,7 @@ form small,
   color: var(--sea);
   padding: 3px 9px;
   white-space: nowrap;
-  text-transform: uppercase;
+  text-transform: none;
 }
 .bar small {
   overflow: hidden;
@@ -144,7 +140,7 @@ form small,
   margin-right: 6px;
 }
 .bar {
-  background: #263844;
+  background: #2f4079;
   color: #c4d3db;
 }
 .brand {
@@ -155,7 +151,7 @@ form small,
   font-size: 27px;
 }
 .brand b {
-  color: #ed3739;
+  color: #ff6f52;
   font: 900 36px/1 sans-serif;
   transform: scaleX(1.15);
 }
@@ -194,7 +190,7 @@ main > * {
   gap: 12px;
 }
 .roster input {
-  background: #1b2b35;
+  background: #2f4079;
   border: none;
   font: 12px var(--mono);
 }
@@ -230,23 +226,7 @@ main > * {
 }
 .count {
   padding: 13px 0;
-  border-top: 1px solid #304450;
-}
-.center {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) clamp(138px, 21%, 218px);
-}
-.atlas {
-  background: #e0e7e3;
-  position: relative;
-  overflow: hidden;
-  color: var(--ink);
-}
-.atlas svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  font: 12px var(--mono);
+  border-top: 1px solid #4a5c94;
 }
 .clock-controls {
   display: flex;
@@ -263,64 +243,8 @@ main > * {
   background: var(--ink);
   color: white;
 }
-.pin,
-.focus {
-  cursor: pointer;
-  fill: #344c58;
-}
-.focus,
-.pin:hover {
-  fill: var(--red);
-}
-.maptitle {
-  position: absolute;
-  top: 14px;
-  left: 18px;
-  pointer-events: none;
-}
-.zoom {
-  position: absolute;
-  right: 16px;
-  bottom: 12px;
-  background: var(--ink);
-  color: white;
-}
-.zoom button {
-  width: 40px;
-  height: 32px;
-  font-size: 17px;
-}
-.feed {
-  padding: 12px 17px;
-  background: #192a33;
-  overflow: auto;
-}
-.feed button {
-  display: grid;
-  grid-template-columns: 48px 30px 82px 1fr 12px;
-  align-items: center;
-  width: 100%;
-  text-align: left;
-  border-top: 1px solid #2e424c;
-  font-size: 13px;
-  min-height: 29px;
-}
-.feed span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.feed time,
 footer {
   color: var(--muted);
-}
-.feed small {
-  color: #84ccbe;
-  font-size: 10px;
-}
-.feed > small {
-  display: block;
-  padding-bottom: 8px;
 }
 .identity,
 article {
@@ -361,7 +285,7 @@ p {
 }
 .identity section small,
 article small {
-  color: #496273;
+  color: #5d70a8;
 }
 .identity section button,
 .row {
@@ -375,7 +299,7 @@ article small {
   background: var(--red);
   text-align: center;
   width: 100%;
-  text-transform: uppercase;
+  text-transform: none;
   font: 12px var(--mono);
   color: white;
   padding: 14px;
@@ -387,7 +311,7 @@ article small {
 .record .identity,
 .inspector {
   color: var(--paper);
-  background: #172832;
+  background: #2a3a6b;
 }
 .record .identity section {
   border-color: #334954;
@@ -461,7 +385,7 @@ article > h1 {
 form {
   padding: 22px;
   color: var(--paper);
-  background: #172832;
+  background: #2a3a6b;
 }
 form label {
   display: block;
@@ -557,15 +481,6 @@ form p {
   .count {
     display: none;
   }
-  .atlas {
-    height: max(340px, 74vw);
-  }
-  .center {
-    grid-template-rows: auto 170px;
-  }
-  .feed button {
-    grid-template-columns: 44px 28px 66px 1fr 9px;
-  }
   .profile,
   .record .profile {
     display: flex;
@@ -582,15 +497,10 @@ form p {
   .record article {
     max-height: 75vh;
   }
-  .maptitle {
-    top: 6px;
-  }
-  .maptitle h2 {
-    font-size: 21px;
-  }
 }
 
 .owner-login {
+  border-radius: 24px;
   width: min(440px, 95vw);
   margin: 10vh auto;
   height: max-content;
@@ -605,7 +515,7 @@ form p {
 .channels,
 .meter {
   padding: 22px;
-  background: #16262f;
+  background: #2a3a6b;
   overflow: auto;
 }
 .channels small,
@@ -620,12 +530,12 @@ form p {
   width: 100%;
   text-align: left;
   display: grid;
-  border-top: 1px solid #334955;
+  border-top: 1px solid #4a5c94;
   gap: 5px;
   padding: 13px 11px;
 }
 .channels button.selected {
-  background: #263b47;
+  background: #3a4c86;
   box-shadow: inset 3px 0 0 var(--red);
 }
 .channels button strong {
@@ -703,7 +613,7 @@ form p {
 }
 .talk textarea {
   font: inherit;
-  color: #101c24;
+  color: #22305a;
   display: block;
   width: 100%;
   padding: 12px;
@@ -750,7 +660,6 @@ form p {
   width: 100%;
   height: auto;
 }
-.atlas image,
 .web image {
   clip-path: circle(50%);
 }
@@ -765,7 +674,7 @@ form p {
   box-shadow: 0 0 0 2px var(--paper);
 }
 .channels .heads .head {
-  box-shadow: 0 0 0 2px #16262f;
+  box-shadow: 0 0 0 2px #2a3a6b;
 }
 .channels span.heads {
   display: flex;
@@ -791,7 +700,7 @@ form p {
 }
 article .person small,
 article .person time {
-  color: #496273;
+  color: #5d70a8;
 }
 .utterance.said {
   display: flex;
@@ -838,7 +747,7 @@ article form small {
   outline: none;
 }
 .node:focus-visible circle {
-  stroke: #14262f;
+  stroke: #263462;
   stroke-width: 3px;
 }
 .scale {
@@ -899,7 +808,7 @@ main.today {
   font: 12px/1.6 var(--mono);
 }
 .society-log b {
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--red);
   font: 700 11px/1.6 var(--mono);
 }
@@ -951,7 +860,7 @@ header nav button {
 .obsbar {
   justify-content: space-between;
   min-height: 52px;
-  border-bottom: 1px solid #39505b;
+  border-bottom: 1px solid #4a5c94;
 }
 .obsbar nav {
   height: 50px;
@@ -1012,7 +921,7 @@ header nav button {
 .register {
   color: var(--paper);
   padding: 22px;
-  background: #0d1921;
+  background: #1c284e;
 }
 .trace h2,
 .trace p,
@@ -1021,14 +930,14 @@ header nav button {
   margin: 12px 0;
 }
 .trace .refs {
-  border-block: 1px solid #314652;
+  border-block: 1px solid #4a5c94;
   padding: 14px 0;
 }
 .trace textarea {
   display: block;
   background: var(--ink);
   color: white;
-  border: 1px solid #38505b;
+  border: 1px solid #4a5c94;
   padding: 10px;
   width: 100%;
   margin: 6px 0 14px;
@@ -1040,7 +949,7 @@ header nav button {
 .register form {
   align-items: end;
   gap: 20px;
-  border-block: 1px solid #314652;
+  border-block: 1px solid #4a5c94;
   padding: 16px 0;
 }
 .register input {
@@ -1054,7 +963,7 @@ header nav button {
 }
 .register td,
 .register th {
-  border-bottom: 1px solid #314652;
+  border-bottom: 1px solid #4a5c94;
   padding: 10px;
   text-align: right;
   white-space: nowrap;
@@ -1148,7 +1057,7 @@ header nav button {
 .bookings summary b {
   text-align: right;
   font: 12px var(--mono);
-  text-transform: uppercase;
+  text-transform: none;
 }
 .bookings [data-state="missed"],
 .bookings [data-state="interrupted"] {

@@ -2,13 +2,13 @@
 
 A small alpine town of fifty people, between a mountain and a lake. Residents range from 5 to over 80 years old. They live in 23 households, and each has a job or school, habits, a goal, and people who matter to them. You can watch from above or walk the streets yourself.
 
-[Phase 2E commitment and social intelligence](docs/phase-2/commitments.md) covers travel, attendance, revised plans and two independent 28-day OpenAI trials. Open **Mission Control → Plans** to see who actually met. The [operator guide](docs/phase-2/local.md#owner-controls) explains provider checks, scoped spending limits, revision history and memory review.
+[Phase 2E commitment and social intelligence](docs/phase-2/commitments.md) covers travel, attendance, revised plans and two independent 28-day OpenAI trials. Open **Mission Control → Workshop → Plans** to see who actually met. The [operator guide](docs/phase-2/local.md#owner-controls) explains provider checks, scoped spending limits, revision history and memory review.
 
 [Phase 2D observation and validation](docs/phase-2/validation.md) covers the 50-resident season, bounded hybrid pilot and eleven-world load test. The [owner guide](docs/phase-2/local.md#observation-and-validation) explains history, comparison, billing and model controls.
 
 **Phase 2 is available separately.** Run `npm run db:up` and `npm run valley` after installing dependencies to start the new Node.js society with 50 residents on Docker PostgreSQL. Open [Mission Control](http://127.0.0.1:4174/mission) or [the valley](http://127.0.0.1:4174). See [setup and controls](docs/phase-2/local.md) for the five-person option, optional models, tests and recovery. Several people can visit at the same time. The instructions below describe the original game. Its save remains separate.
 
-**Sharing Phase 2** — The main clock starts paused. Sign in to Mission Control with the private value in `.pilot/owner-token` or your configured owner token, then click **Resume 1×**. In the 3D town, **Valleys** lets anyone copy a visitor link or start a temporary valley. Each host gets their own controls and can play without a key. See [guest valleys and idle rules](docs/phase-2/local.md#sharing-and-guest-valleys) for hosting and costs.
+**Sharing Phase 2** — The main clock starts paused. Sign in to Mission Control with the private value in `.pilot/owner-token` or your configured owner token, then press play beside the clock. In the 3D town, **Valleys** lets anyone copy a visitor link or start a temporary valley. Each host gets their own controls and can play without a key. See [guest valleys and idle rules](docs/phase-2/local.md#sharing-and-guest-valleys) for hosting and costs.
 
 ## Run it
 
@@ -76,7 +76,7 @@ Walking around, a prompt appears whenever there is something restful to do.
 - **Tea and music.** Sit on the porch of your cabin: T puts the kettle on, M plays the guitar. The guitar also works by the campfire, and there is a piano in the church. Any key on the row plays a note that fits.
 - **Breathing (B).** At Heron Peak and on the island, a slow circle with the wind or the waves.
 - **Just watch.** The leaf button drifts from one view of the valley to the next. Any key or touch comes back.
-- **Riding (F).** The horse waits at the farm. W A S D rides, Shift canters. Left alone, it walks home.
+- **Riding (F).** Rent a horse at the riding stables, at the top of Church Street by the trailhead. $18 buys a full day. W A S D rides, Shift canters. A horse manages the streets, the meadows and the trails as far as Heron Hut, but not the lake, the piers, open mountainside or the rock steps to the summit. Left alone for four hours, or when the day is up, it goes home. Residents rent horses too, and two are always kept back for visitors.
 - **Foraging (X).** Twelve things to pick, three in each season. **Album** keeps one of each, pressed.
 - **The cave.** Behind Silver Falls. Walk in at the mouth. T switches on the torch, X trails your hand through the pool. A ladder in the last chamber leads up to the mountain. `src/caverns.js` holds its shape, for walking, drawing and the camera alike.
 - **Via ferrata and canyoning.** F at the yellow boards by the falls. W and S climb, X has you lowered down. In the canyon F takes the next drop and X climbs out. Neither runs in a thunderstorm. Routes are in `src/cliff.js`, the tiers of the falls in `src/gorge.js`.
@@ -121,7 +121,7 @@ A season lasts a week and blends into the next. Weather changes by itself. Setti
 
 `src/almanac.js` holds the calendar and works from the town clock, so the server and every browser agree. `src/weather.js` draws it. `src/swim.js`, `src/dog.js`, `src/wild.js`, `src/night.js` and `src/extras.js` draw the rest, `src/diver.js`, `src/depths.js` and `src/under.js` are the dive, `src/bear.js` models the bears, and `src/sights.js` lists what the camera can find.
 
-`src/delights.js` holds the rules for the horse, foraging, ice, sled, tea, music and baking. `src/pleasures.js`, `src/ride.js`, `src/plants.js`, `src/under.js`, `src/cave.js` and `src/film.js` draw them, `src/clothes.js` dresses people, `src/tunes.js` plays the music, and `src/quiet.js` lists the drifting views.
+`server/riders.mjs` handles residents on horseback, and `balk` in `src/map.js` decides where a horse will go. `src/delights.js` holds the rules for the horse, foraging, ice, sled, tea, music and baking. `src/pleasures.js`, `src/ride.js`, `src/plants.js`, `src/under.js`, `src/cave.js` and `src/film.js` draw them, `src/clothes.js` dresses people, `src/tunes.js` plays the music, and `src/quiet.js` lists the drifting views.
 
 `src/wonders.js` holds the rules for the balloon, cable car, bicycle, tent, easel and hot spring. `src/rides.js` and `src/retreats.js` draw them. `src/critters.js` is the smaller animals, `src/heavens.js` and `src/stars.js` the night sky, `src/library.js` the books, `src/watercolor.js` the paintings, and `src/gap.js` clears branches between you and the camera.
 

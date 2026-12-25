@@ -430,6 +430,17 @@ export const porch = {
   stove: [-133.15, 47.5],
 };
 export const rail = [124, -16.5];
+// Where Church Street ends and both trails begin: horses for hire by the day.
+export const stables = {
+  key: "stables",
+  name: "Riding Stables",
+  x: 0.2,
+  z: -53.6,
+  a: Math.PI / 2,
+  w: 8.4,
+  d: 4.4,
+  kind: "stable",
+};
 export const sledRun = { from: [-35, -135], to: [-35, -80] };
 export const bonfire = { x: -112, z: 24, r: 1.25 };
 export const longTable = { x: -84, z: 26, w: 7.6, d: 0.95 };
@@ -456,6 +467,7 @@ export const laterSpots = {
   cabletop: [4.6, -338.4, "the top of the cable car"],
   ferrata: [55.6, -223.6, "the Silver Falls ferrata"],
   canyon: [57, -221.2, "the canyon"],
+  stables: [5.2, -53.4, "the riding stables"],
 };
 // Warm water comes up here all year, on a ledge above the woods.
 export const pool = { x: 33, z: -178.5, r: 3.1 };
@@ -470,6 +482,7 @@ export const boards = [
   ["Via Ferrata", "Clip on. 176 m up the rock", 57.9, -223.6, -0.75],
   ["Canyoning", "From the top, nine drops", 58.5, -220, -1],
   ["Balloon Meadow", "By day, in dry weather", 113.5, 23.7, -0.6],
+  ["Riding Stables", "Horses for hire by the day", 6.5, -56.6, 0.5],
 ];
 // Both stations stand on ground dug level for them.
 export const platforms = [cable.from, cable.to].map(([x, z]) => ({
@@ -584,6 +597,14 @@ export const products = {
   books: { item: "Trail guide", price: 650, stock: 18 },
   hut: { item: "Barley soup", price: 750, stock: 20 },
   market: { item: "Honey cake", price: 350, stock: 30 },
+  // A full day from the moment you pay, rather than until midnight.
+  stables: {
+    item: "Horse for a day",
+    price: 1800,
+    stock: 8,
+    days: 1,
+    rolling: true,
+  },
 };
 
 // Where the bears are usually to be found: off the trail, but in sight of it.

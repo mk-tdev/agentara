@@ -40,6 +40,7 @@ import {
   field,
   cable,
   bikeRack,
+  stables,
 } from "./town.js";
 import {
   height,
@@ -270,6 +271,7 @@ const sites = [
   ...roads.spring.line.map(([x, z]) => [x, z, 2]),
   [field.x, field.z, 11],
   [bikeRack[0], bikeRack[1], 2],
+  [stables.x + 1.5, stables.z, 7],
   [...cable.from, 7],
   [...cable.to, 6],
   // The cabins need a lane through the lower woods.

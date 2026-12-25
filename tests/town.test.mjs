@@ -55,7 +55,7 @@ test("every place has a name and a description", () => {
     assert.ok(places[k].about, k);
   }
   for (const k of Object.keys(products))
-    assert.ok(rooms[k] || k === "market", k);
+    assert.ok(rooms[k] || ["market", "stables"].includes(k), k);
 });
 test("buildings stand on dry land and do not overlap", () => {
   const corners = (b) =>

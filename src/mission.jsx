@@ -14,10 +14,12 @@ import { Observation } from "./observation.jsx";
 import { providers, routeFor, pilot, tasks, routeKey } from "./pilot.js";
 import { Network, Today, Head, faceOf } from "./mission-life.jsx";
 import { awake, onRest } from "./rest.js";
+import { Watch } from "./watch.jsx";
 import { AgentControl } from "./agent-control.jsx";
 import { Conversations, Credentials, OwnerLogin } from "./mission-talk.jsx";
 import "@fontsource-variable/overpass";
 import "./mission.css";
+import "./watch.css";
 
 const pad = (n, w = 2) => String(n).padStart(w, "0"),
   day = (t) => pad(Math.floor(t / 1440) + 1, 3),
@@ -325,188 +327,6 @@ function Roster({ i, data, pick }) {
       {!list.length && <p>No matches</p>}
       <small className="count">● {data.ids.length} active agents</small>
     </aside>
-  );
-}
-const project = ([x, z]) => [
-  Math.max(18, Math.min(870, 442 + 3.16 * x)),
-  Math.max(22, Math.min(658, 456 + 3.16 * z)),
-];
-function Atlas({ i, data, pick }) {
-  const [zoom, set] = useState(1);
-  const [x, y] = project(data.people[i].pos);
-  const w = 889 / zoom,
-    h = 682 / zoom;
-  const view = [
-    Math.min(889 - w, Math.max(0, x - w / 2)),
-    Math.min(682 - h, Math.max(0, y - h / 2)),
-    w,
-    h,
-  ];
-  const stack = {};
-  const points = data.people.map(({ pos, place }, k) => {
-    const [x, y] = project(pos),
-      n = place ? (stack[place] = (stack[place] ?? -1) + 1) : 0;
-    return {
-      x: x + Math.cos(n * 2.4) * Math.sqrt(n) * 19,
-      y: y + Math.sin(n * 2.4) * Math.sqrt(n) * 19,
-      k,
-    };
-  });
-  const selected = points[i],
-    target = spots[data.people[i].target];
-  const [tx, ty] = target ? project(target) : [0, 0];
-  return (
-    <section className="atlas">
-      <svg viewBox={view.join(" ")} aria-label="Live valley locations">
-        <image href="/atlas.svg" width="889" height="682" />
-        {target && (
-          <path
-            d={"M" + selected.x + " " + selected.y + "L" + tx + " " + ty}
-            stroke="#c43432"
-            strokeDasharray="6 6"
-            strokeWidth="2"
-          />
-        )}
-        {points
-          .sort(
-            (a, b) =>
-              Number(a.k === i) - Number(b.k === i) ||
-              Number(pilot.includes(a.k)) - Number(pilot.includes(b.k)),
-          )
-          .map(({ k, x, y }) => {
-            const active = k === i,
-              label = active,
-              big = active ? 24 : 13;
-            const dx = x > 680 || k === 16 ? -62 : 56,
-              dy = k === 32 || k === 17 ? 42 : -39;
-            return (
-              <g
-                key={k}
-                transform={"translate(" + x + " " + y + ")"}
-                onClick={() => pick(k)}
-                className={active ? "focus" : "pin"}
-              >
-                <title>{name(k) + " · " + data.people[k].status}</title>
-                {active && (
-                  <>
-                    <circle r="36" fill="none" stroke="#c22f30" />
-                    <path
-                      d="M-30 -20v-10h10M20 -30h10v10M30 20v10h-10M-20 30h-10v-10"
-                      stroke="#c22f30"
-                      strokeWidth="2"
-                      fill="none"
-                    />
-                  </>
-                )}
-                {label && (
-                  <g>
-                    <path
-                      d={"M0 0L" + dx + " " + dy}
-                      stroke={active ? "#c22f30" : "#142630"}
-                      strokeWidth="1.8"
-                    />
-                    <g transform={"translate(" + dx + " " + dy + ")"}>
-                      <rect
-                        x={dx < 0 ? -95 : 0}
-                        y="-13"
-                        width="95"
-                        height="26"
-                      />
-                      <text
-                        fill="white"
-                        textAnchor="middle"
-                        x={dx < 0 ? -47 : 47}
-                        y="4"
-                      >
-                        {pad(k + 1)} {first(k).toUpperCase()}
-                      </text>
-                    </g>
-                  </g>
-                )}
-                <circle r={big + 2} stroke="white" strokeWidth="2" />
-                <image
-                  href={faceOf(k)}
-                  x={-big}
-                  y={-big}
-                  width={big * 2}
-                  height={big * 2}
-                />
-              </g>
-            );
-          })}
-        {(data.guests ?? [])
-          .filter((g) => g.inside)
-          .map((g) => {
-            const [x, y] = project(g.pos);
-            return (
-              <g key={"g" + g.id} transform={"translate(" + x + " " + y + ")"}>
-                <title>{g.name + " · visitor"}</title>
-                <clipPath id={"v" + g.id}>
-                  <circle r="14" />
-                </clipPath>
-                <image
-                  href={portraitOf(g.look)}
-                  x="-14"
-                  y="-14"
-                  width="28"
-                  height="28"
-                  clipPath={"url(#v" + g.id + ")"}
-                />
-                <circle r="14" fill="none" stroke="#ffc917" strokeWidth="3" />
-                <text y="30" textAnchor="middle" fontWeight="700">
-                  {g.name}
-                </text>
-              </g>
-            );
-          })}
-      </svg>
-      <div className="maptitle">
-        <small>A / 04 &nbsp; NORTH VALLEY</small>
-        <h2>Heron Basin</h2>
-      </div>
-      <div className="zoom">
-        <button
-          aria-label="Zoom out"
-          onClick={() => set(Math.max(1, zoom - 1))}
-        >
-          −
-        </button>
-        {zoom}×
-        <button aria-label="Zoom in" onClick={() => set(Math.min(4, zoom + 1))}>
-          +
-        </button>
-      </div>
-    </section>
-  );
-}
-function Feed({ data, pick }) {
-  const visible = data.feed.filter(
-    (e, k, a) =>
-      !e.detail.plan ||
-      !a
-        .slice(0, k)
-        .some(
-          (v) =>
-            v.minute === e.minute &&
-            v.detail.plan === e.detail.plan &&
-            v.detail.text === e.detail.text,
-        ),
-  );
-  return (
-    <section className="feed">
-      <small>Event log / latest</small>
-      {visible.slice(0, 15).map(({ actor, minute, detail }, index) => (
-        <button key={index} onClick={() => pick(actor)}>
-          <time>{time(minute)}</time>
-          <Head i={detail.speaker ?? actor} size={24} />
-          <small>{detail.kind}</small>
-          <span>
-            {first(detail.speaker ?? actor)} · {detail.text}
-          </span>
-          ›
-        </button>
-      ))}
-    </section>
   );
 }
 function Identity({ i, data, pick, open }) {
@@ -1147,6 +967,7 @@ function Record({ data, i, pick, update, show }) {
   );
 }
 function screenFromHash() {
+  if (/^#(mind|group)-/.test(location.hash)) return "Live";
   if (location.hash === "#plans") return "Plans";
   if (location.hash === "#observe") return "Observe";
   return location.hash === "#agents"
@@ -1159,7 +980,7 @@ function screenFromHash() {
           ? "Network"
           : location.hash === "#today"
             ? "Today"
-            : "Valley";
+            : "Live";
 }
 function App() {
   const [data, save] = useState(),
@@ -1174,7 +995,9 @@ function App() {
     [error, notice] = useState(""),
     [asleep, rest] = useState(false);
   onRest(rest);
-  const editing = useRef(false);
+  const editing = useRef(false),
+    here = useRef(screen);
+  here.current = screen;
   const canLeave = () =>
     !editing.current || window.confirm("Discard unsaved prompt changes?");
   function show(next) {
@@ -1220,7 +1043,9 @@ function App() {
         document.querySelector("dialog[open]")
       )
         return;
-      if (e.key === "Escape") show("Valley");
+      // The living picture answers its own keys.
+      if (here.current === "Live") return;
+      if (e.key === "Escape") show("Live");
       if (e.key === "/") {
         e.preventDefault();
         document.querySelector(".roster input")?.focus();
@@ -1246,7 +1071,9 @@ function App() {
   const pick = (id, record = false) => {
     if (!canLeave()) return;
     focus(id);
-    setScreen(record ? "Residents" : "Valley");
+    if (record) return setScreen("Residents");
+    window.history.pushState(null, "", "#mind-" + id);
+    setScreen("Live");
   };
   const update = (r) => save((d) => ({ ...d, ...r }));
   async function setSpeed(speed) {
@@ -1257,16 +1084,39 @@ function App() {
       notice("Clock unavailable");
     }
   }
+  if (screen === "Live")
+    return (
+      <Watch
+        {...{ data, api }}
+        speed={setSpeed}
+        notice={
+          error ||
+          (asleep ? "Resting while you are away. Move to wake it." : "")
+        }
+        record={(id) => pick(id, true)}
+        workshop={(next = "Today", id = i) => {
+          focus(id);
+          window.history.pushState(null, "", "#workshop");
+          setScreen(next);
+        }}
+      />
+    );
   return (
     <>
       <header>
-        <button className="brand" onClick={() => show("Valley")}>
-          <b>▽</b> Agentara
+        <button
+          className="brand"
+          onClick={() => {
+            if (!canLeave()) return;
+            window.history.pushState(null, "", "#");
+            setScreen("Live");
+          }}
+        >
+          ‹ The valley
         </button>
-        <small>{scope ? "Guest valley" : "Mission Control"}</small>
+        <small>{scope ? "Guest workshop" : "Workshop"}</small>
         <nav aria-label="Mission Control">
           {[
-            "Valley",
             "Today",
             "Residents",
             "Agent control",
@@ -1350,157 +1200,144 @@ function App() {
               if (screen === "Plans") show("Network");
             }}
           />
-          {screen === "Valley" ? (
-            <div className="center">
-              <Atlas {...{ i, data, pick }} />
-              <Feed data={data} pick={(k) => pick(k, true)} />
-            </div>
-          ) : (
-            <article>
-              <h1>{screen}</h1>
-              {screen === "Plans" && (
-                <>
-                  <Calendar data={data} pick={pick} />
-                  <SocietyLog community={data.community} pick={pick} />
-                </>
-              )}
-              {screen === "Network" && (
-                <Network {...{ data, i, focus, Bond }} />
-              )}
-              {screen === "System" && (
-                <>
-                  <Operations {...{ data, api, update, i, pick }} />
-                  <h2>Node.js / PostgreSQL</h2>
-                  <p>
-                    {data.ids.length} active residents · {data.used} calls · $
-                    {data.money.committed.toFixed(6)} of ${data.money.budget}{" "}
-                    reserved or spent today (UTC) ·{" "}
-                    {data.money.blocked
-                      ? "Local simulation"
-                      : "Budget available"}
-                  </p>
-                  <button
-                    className="primary"
-                    onClick={async () => {
-                      try {
-                        update(
-                          await api("localOnly", {
-                            enabled: !data.settings.localOnly,
-                            version: data.version,
-                          }),
-                        );
-                      } catch (e) {
-                        notice(e.message);
-                      }
-                    }}
-                  >
-                    {data.settings.localOnly
-                      ? "Allow configured AI routes"
-                      : "Stop paid inference"}
-                  </button>
-                  <p>
-                    Local life continues. Requests already sent may still incur
-                    costs.
-                  </p>
-                  <p>
-                    Town default ·{" "}
-                    {providers[routeFor(data.settings, "town").provider]}
-                  </p>
-                  {data.attention && (
-                    <>
-                      <h2>Resident decisions</h2>
-                      <p>
-                        {data.attention.waiting} waiting ·{" "}
-                        {data.attention.oldest} min oldest ·{" "}
-                        {data.attention.maxWait} min peak wait
-                      </p>
-                      <p>
-                        {data.attention.stale} stale replies ·{" "}
-                        {data.attention.fallbacks} local fallbacks ·{" "}
-                        {data.attention.missed} missed opportunities
-                      </p>
-                      <p>
-                        Waiting 15+ valley minutes ·{" "}
-                        {data.attention.overlooked.map(name).join(", ") ||
-                          "Nobody"}
-                      </p>
-                    </>
-                  )}
-                  <div className="clock-controls">
-                    <small>World speed</small>
-                    {[0, 1, 2, 4].map((speed) => (
-                      <button
-                        key={speed}
-                        aria-pressed={data.speed === speed}
-                        onClick={() => setSpeed(speed)}
-                      >
-                        {speed ? speed + "×" : "Pause"}
-                      </button>
-                    ))}
-                  </div>
-                  <p>
-                    {scope
-                      ? "Your valley expires after 20 minutes of inactivity. Invitations grant visitor access only."
-                      : "The main clock pauses after 10 idle minutes. Only the owner can restart it. Guest valleys in use · " +
-                        data.guestCount +
-                        " / 10"}
-                  </p>
-                  {scope && (
-                    <>
-                      <h2>Resident intelligence</h2>
-                      <p>
-                        Local simulation works without a key. To use AI, save
-                        your provider key, then choose its model for the town.
-                        Your account pays for background decisions and visitor
-                        chat.
-                      </p>
-                      <Credentials {...{ data, api, update }} />
-                      <Policy
-                        key={i + "-" + data.settings.localOnly}
-                        initial="town"
-                        {...{ data, i, update }}
-                      />
-                    </>
-                  )}
-                  <h2>Visitors</h2>
-                  <p>
-                    {data.guests?.length ?? 0} of {data.capacity} places taken ·{" "}
-                    {data.published
-                      ? "Published. Visitors cannot change time or weather."
-                      : "Only this computer can open the valley."}
-                  </p>
-                  {data.guests?.map((g) => (
-                    <p key={g.id}>
-                      <strong>{g.name}</strong> ·{" "}
-                      {!g.inside
-                        ? "looking from above"
-                        : g.with != null
-                          ? "with " + name(g.with)
-                          : g.room
-                            ? place(g.room)
-                            : "walking around"}
+          <article>
+            <h1>{screen}</h1>
+            {screen === "Plans" && (
+              <>
+                <Calendar data={data} pick={pick} />
+                <SocietyLog community={data.community} pick={pick} />
+              </>
+            )}
+            {screen === "Network" && <Network {...{ data, i, focus, Bond }} />}
+            {screen === "System" && (
+              <>
+                <Operations {...{ data, api, update, i, pick }} />
+                <h2>Node.js / PostgreSQL</h2>
+                <p>
+                  {data.ids.length} active residents · {data.used} calls · $
+                  {data.money.committed.toFixed(6)} of ${data.money.budget}{" "}
+                  reserved or spent today (UTC) ·{" "}
+                  {data.money.blocked ? "Local simulation" : "Budget available"}
+                </p>
+                <button
+                  className="primary"
+                  onClick={async () => {
+                    try {
+                      update(
+                        await api("localOnly", {
+                          enabled: !data.settings.localOnly,
+                          version: data.version,
+                        }),
+                      );
+                    } catch (e) {
+                      notice(e.message);
+                    }
+                  }}
+                >
+                  {data.settings.localOnly
+                    ? "Allow configured AI routes"
+                    : "Stop paid inference"}
+                </button>
+                <p>
+                  Local life continues. Requests already sent may still incur
+                  costs.
+                </p>
+                <p>
+                  Town default ·{" "}
+                  {providers[routeFor(data.settings, "town").provider]}
+                </p>
+                {data.attention && (
+                  <>
+                    <h2>Resident decisions</h2>
+                    <p>
+                      {data.attention.waiting} waiting · {data.attention.oldest}{" "}
+                      min oldest · {data.attention.maxWait} min peak wait
                     </p>
+                    <p>
+                      {data.attention.stale} stale replies ·{" "}
+                      {data.attention.fallbacks} local fallbacks ·{" "}
+                      {data.attention.missed} missed opportunities
+                    </p>
+                    <p>
+                      Waiting 15+ valley minutes ·{" "}
+                      {data.attention.overlooked.map(name).join(", ") ||
+                        "Nobody"}
+                    </p>
+                  </>
+                )}
+                <div className="clock-controls">
+                  <small>World speed</small>
+                  {[0, 1, 2, 4].map((speed) => (
+                    <button
+                      key={speed}
+                      aria-pressed={data.speed === speed}
+                      onClick={() => setSpeed(speed)}
+                    >
+                      {speed ? speed + "×" : "Pause"}
+                    </button>
                   ))}
-                  {!scope && (
-                    <>
-                      <Policy
-                        key={i + "-" + data.settings.localOnly}
-                        initial="pilot"
-                        {...{ data, i, update }}
-                      />
-                      <Credentials {...{ data, api, update }} />
-                    </>
-                  )}
-                </>
-              )}
-            </article>
-          )}
+                </div>
+                <p>
+                  {scope
+                    ? "Your valley expires after 20 minutes of inactivity. Invitations grant visitor access only."
+                    : "The main clock pauses after 10 idle minutes. Only the owner can restart it. Guest valleys in use · " +
+                      data.guestCount +
+                      " / 10"}
+                </p>
+                {scope && (
+                  <>
+                    <h2>Resident intelligence</h2>
+                    <p>
+                      Local simulation works without a key. To use AI, save your
+                      provider key, then choose its model for the town. Your
+                      account pays for background decisions and visitor chat.
+                    </p>
+                    <Credentials {...{ data, api, update }} />
+                    <Policy
+                      key={i + "-" + data.settings.localOnly}
+                      initial="town"
+                      {...{ data, i, update }}
+                    />
+                  </>
+                )}
+                <h2>Visitors</h2>
+                <p>
+                  {data.guests?.length ?? 0} of {data.capacity} places taken ·{" "}
+                  {data.published
+                    ? "Published. Visitors cannot change time or weather."
+                    : "Only this computer can open the valley."}
+                </p>
+                {data.guests?.map((g) => (
+                  <p key={g.id}>
+                    <strong>{g.name}</strong> ·{" "}
+                    {!g.inside
+                      ? "looking from above"
+                      : g.with != null
+                        ? "with " + name(g.with)
+                        : g.room
+                          ? place(g.room)
+                          : "walking around"}
+                  </p>
+                ))}
+                {!scope && (
+                  <>
+                    <Policy
+                      key={i + "-" + data.settings.localOnly}
+                      initial="pilot"
+                      {...{ data, i, update }}
+                    />
+                    <Credentials {...{ data, api, update }} />
+                  </>
+                )}
+              </>
+            )}
+          </article>
           <Identity {...{ data, i, pick }} />
         </main>
       )}
       <footer>
         <small>Agentara / Phase 02</small>
-        <small>[ / ] Find resident &nbsp; [ Esc ] Valley</small>
+        <small>[ / ] Find resident &nbsp; [ Esc ] Back to the valley</small>
         {data.authenticated ? (
           <>
             <button

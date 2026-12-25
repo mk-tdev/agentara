@@ -8,7 +8,7 @@ A resident could accept a walk, choose a distant outing, and stay on that route 
 
 - Both calendars must fit the proposed time, including travel. A resident can decline. A replacement proposed in conversation takes effect only after the other person accepts the same revision. Replies arriving after the underlying agreement changed cannot overwrite it.
 - Pair and group plans share travel estimates, detour checks and departure records. A resident can set off earlier or change course from their actual position. Existing work, school, rest, weather and visitor restrictions still apply.
-- Scheduling, seeing each other and finishing a trip are separate events. The owner can follow an individual journey in [Mission Control → Plans](local.md#commitment-and-social-intelligence). Only an observed meeting counts as attendance.
+- Scheduling, seeing each other and finishing a trip are separate events. The owner can follow an individual journey in [Mission Control → Workshop → Plans](local.md#commitment-and-social-intelligence). Only an observed meeting counts as attendance.
 - A resident who waited remembers their own experience. Someone who ran late can leave extra time in future. A later conversation can draw on that history. There is no automatic blame, apology, follow-up invitation or new model job.
 
 ## A first-day example

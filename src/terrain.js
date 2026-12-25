@@ -13,6 +13,7 @@ import {
   platforms,
   pool,
   cabins,
+  stables,
   isle,
 } from "./town.js";
 import { gorgeLevel, inPool, middle } from "./gorge.js";
@@ -252,6 +253,8 @@ const pads = [
     };
   }),
 ];
+stables.y = natural(stables.x, stables.z);
+pads.push({ ...stables, m: 1.6, fade: 3.5 });
 for (const b of bridges) b.y = natural(b.x, b.z) + 0.12;
 const near = new Map();
 for (const p of pads) {

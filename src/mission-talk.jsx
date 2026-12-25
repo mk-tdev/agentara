@@ -32,14 +32,14 @@ export function OwnerLogin({ api, unlock }) {
         }
       }}
     >
-      <small>Agentara / Mission Control</small>
+      <small>Agentara</small>
       <h2>Owner sign in</h2>
       <label>
         Access token
         <input name="token" type="password" autoComplete="off" required />
       </label>
       <p role="alert">{error}</p>
-      <button className="primary">Unlock console</button>
+      <button className="primary">Open the valley</button>
     </form>
   );
 }

@@ -109,10 +109,12 @@ test("empty, endless and rapid messages are turned away", async (t) => {
 });
 
 test("others see the horse and the bicycle you are on, and where you left them", async (t) => {
-  const { list, seen } = await valley(t, 2);
+  const { s, list, seen } = await valley(t, 2);
   const [a, b] = list,
     me = b.player.me;
   assert.deepEqual(seen(a, b).step, {});
+  // With a day's rental in their pocket.
+  s.passes = { ...s.passes, [b.id]: { stables: s.time + 1440 } };
   for (const [on, off, thing, flag] of [
     ["mount", "dismount", "horse", "riding"],
     ["cycle", "park", "bike", "biking"],
@@ -132,8 +134,21 @@ test("others see the horse and the bicycle you are on, and where you left them",
     assert.equal(step[flag], undefined);
     assert.ok(Math.hypot(step[thing].x, step[thing].z - 14) < 0.1);
   }
-  // Your own horse is still at the rail.
+  // Your own horse is still at the stables.
   assert.ok(!a.v.riding && Math.hypot(a.v.horse.x, a.v.horse.z - 14) > 5);
+});
+
+test("everyone sees a resident on horseback, and where the horse is tied", async (t) => {
+  const { s, guests, list } = await valley(t, 2);
+  const p = s.people[3];
+  p.hire = { x: 5, z: -50, a: 1, until: s.time + 60 };
+  p.mounted = true;
+  for (const g of list) {
+    const full = JSON.parse(guests.frames({})(g)).people[3].gear;
+    assert.deepEqual(full, { horse: { x: 5, z: -50, a: 1 }, riding: true });
+    const { mounts } = JSON.parse(guests.steps()(g));
+    assert.deepEqual(mounts, [[3, 5, -50, 1, 1]]);
+  }
 });
 
 test("balloons are shared with onlookers and keep their distance", async (t) => {

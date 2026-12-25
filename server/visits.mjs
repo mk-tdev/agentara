@@ -7,6 +7,7 @@ import { looks, stable } from "../src/delights.js";
 import { grounded, rack } from "../src/wonders.js";
 import { spawn, purchaseText } from "./simulation.mjs";
 import { resetMotion } from "./movement.mjs";
+import { mountOf } from "./riders.mjs";
 import {
   guestView,
   guestName,
@@ -58,7 +59,7 @@ function publicFigure(p, moving, news) {
     gear:
       p.room === "cable" && p.gear
         ? { cabin: p.gear.cabin, bench: p.gear.bench }
-        : undefined,
+        : mountOf(p),
     lodge: p.lodge,
     until: p.until,
     log: news,
@@ -278,6 +279,7 @@ export function visits({ s, sim, store, open, visible, capacity = 24 }) {
               ),
               log: p.log.slice(0, 16),
               moving: p.moving && !busy(i),
+              gear: p.room === "cable" ? p.gear : mountOf(p),
               trip: undefined,
               path: undefined,
             }),
@@ -370,6 +372,20 @@ export function visits({ s, sim, store, open, visible, capacity = 24 }) {
       lift: s.lift,
       boats,
       gear: Array.from(others, (g) => (g ? gear(g) : null)),
+      // Residents with a horse out for the day.
+      mounts: s.people.flatMap((p, i) =>
+        i < visitorId && p.hire
+          ? [
+              [
+                i,
+                round(p.hire.x),
+                round(p.hire.z),
+                round(p.hire.a),
+                p.mounted ? 1 : 0,
+              ],
+            ]
+          : [],
+      ),
     }).slice(1);
     return (g) => {
       const v = g.v,

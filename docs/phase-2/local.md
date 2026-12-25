@@ -12,7 +12,7 @@ npm run db:up
 npm run valley
 ```
 
-Open [Mission Control](http://127.0.0.1:4174/mission) and sign in with the value in `.pilot/owner-token` or your configured `PHASE2_OWNER_TOKEN`. Keep that secret private. Click **Resume 1×** to run the main clock. **System** also offers 2× and 4×. One simulated minute lasts two seconds at 1×. Open [the 3D valley](http://127.0.0.1:4174/) to join as a visitor. The console refreshes about every 1.5 seconds. Life records read committed history, so new events may take another checkpoint to appear.
+Open [Mission Control](http://127.0.0.1:4174/mission) and sign in with the value in `.pilot/owner-token` or your configured `PHASE2_OWNER_TOKEN`. Keep that secret private. Press play beside the clock to run the main clock. **System** also offers 2× and 4×. One simulated minute lasts two seconds at 1×. Open [the 3D valley](http://127.0.0.1:4174/) to join as a visitor. The console refreshes about every 1.5 seconds. Life records read committed history, so new events may take another checkpoint to appear.
 
 | Command | Scope |
 |---|---|
@@ -36,7 +36,7 @@ Open [Mission Control](http://127.0.0.1:4174/mission) and sign in with the value
 
 **Create a valley.** Choose **Valleys → Create a valley**. Up to ten guest valleys can exist alongside the main one. Each starts on day one with all 50 residents, a fresh economy, default prompts and local routines. Hosts get a separate Mission Control and may share the **Invite visitors** URL. That link grants visitor access only. The creator's browser holds a separate HttpOnly session cookie. Keep that browser profile and the link. Clearing cookies or losing the session means losing host access. A local loopback link works only on the same machine.
 
-**Optional AI.** In the guest valley, open **Valleys → Open Mission Control → System**. Save a key for OpenAI, Anthropic Claude or Google Gemini, select the provider and model in the route form and save. Choose the town, first five, or one person. Individual routes win. In a guest valley a first-five route applies only to those five. Edit identities and instructions in **Agent Control**. The host can read resident conversations and pays for model use by all visitors in that valley. Each temporary valley has its own $5 estimated UTC daily allowance. Starting another valley starts a new allowance. Set provider-side limits too. No main keys or saved prompts are imported. Remove a key to return residents using it to simulation, or explicitly choose **Local rules**. Replacing a key affects existing routes immediately.
+**Optional AI.** In the guest valley, open **Valleys → Open Mission Control → Workshop → System**. Save a key for OpenAI, Anthropic Claude or Google Gemini, select the provider and model in the route form and save. Choose the town, first five, or one person. Individual routes win. In a guest valley a first-five route applies only to those five. Edit identities and instructions in **Agent Control**. The host can read resident conversations and pays for model use by all visitors in that valley. Each temporary valley has its own $5 estimated UTC daily allowance. Starting another valley starts a new allowance. Set provider-side limits too. No main keys or saved prompts are imported. Remove a key to return residents using it to simulation, or explicitly choose **Local rules**. Replacing a key affects existing routes immediately.
 
 **Lifetime.** The simulation runs while a visible visitor or console is active. Keyboard, pointer, scrolling and deliberate game interactions count. Polling and an open stream alone do not renew a valley. A returning visitor can keep a guest valley alive. After 20 idle minutes, **End valley**, or a server restart, the guest invitation expires and the worker, temporary data and keys disappear. A new valley gets a new link. Downloaded files, browser photos and external provider records can outlive a session.
 
@@ -44,7 +44,7 @@ Open [Mission Control](http://127.0.0.1:4174/mission) and sign in with the value
 
 ## Follow a day
 
-1. Press / in the Valley tab and type a name. Select a resident and open their life record. Inspect decisions, household, memories and the two directions of a relationship. Return with Escape.
+1. Press / on the opening map and type a name. Select a resident to open their mind, then **Whole life record**. Inspect decisions, household, memories and the two directions of a relationship. Return with Escape.
 2. Check **Plans** after people have had time to meet. The first invitations depend on who is within speaking range. A counteroffer can move a walk past a shift. Invitations expire on separation. Rain or a time jump can prevent a meeting. A completed walk requires two verified arrivals at the final destination.
 3. Use **System** for the first five or town default, or a person's life record for an override. Select **Inherit default** to clear an override. Saving checks the configuration revision and preserves the person's identity. All 50 are eligible for local reasoning even with zero provider calls.
 4. To test a restart, note the day, selected life event, relationship and wallet. Stop Node, restart the same mode and check the record. Never run two clocks against one world. The database session lock rejects the second owner.
@@ -86,7 +86,7 @@ For isolated observations, run `node tools/living-trial.mjs --weeks` for two 14-
 
 ### Living Society
 
-Use **Mission Control → Plans** to inspect the shared calendar, expand a trip to see revisions, individual replies, actual stops and the return outcome. Letters, relayed messages, public notices, bakery handoffs and returning ferry parties have separate sections. The owner sees the records. A visitor sees the square board only on site, a nearby talking or waiting indicator without a transcript, and their own invitation.
+Use **Mission Control → Workshop → Plans** to inspect the shared calendar, expand a trip to see revisions, individual replies, actual stops and the return outcome. Letters, relayed messages, public notices, bakery handoffs and returning ferry parties have separate sections. The owner sees the records. A visitor sees the square board only on site, a nearby talking or waiting indicator without a transcript, and their own invitation.
 
 Ask a free adult resident in person about a walk. If they offer a future meeting, confirm it in the conversation before the deadline. A later time appears only if offered and feasible. Selecting it requires another confirmation. Return to Market Square in person and arrive within 15 valley minutes. You can withdraw. A chat message or a disconnected browser cannot count as attendance. The visit never moves your avatar automatically.
 
@@ -100,7 +100,7 @@ For an independent local week run `node tools/society-trial.mjs 4096 7`. This us
 
 ### Commitment and social intelligence
 
-Open [Mission Control → Plans](http://127.0.0.1:4174/mission#plans) as the owner. **Open** shows unresolved invitations and trips. **Met** shows verified attendance. **Missed** shows expired meeting windows. **Disrupted** includes cancellations, interruptions and partial outings. A walk can appear under both Met and Disrupted. Expand any plan to compare the agreement with the observed departures, initial travel estimates, changes of course, arrivals and waiting times. Select a name to inspect that resident. Missing timings on older saves are left blank.
+Open [Mission Control → Workshop → Plans](http://127.0.0.1:4174/mission#plans) as the owner. **Open** shows unresolved invitations and trips. **Met** shows verified attendance. **Missed** shows expired meeting windows. **Disrupted** includes cancellations, interruptions and partial outings. A walk can appear under both Met and Disrupted. Expand any plan to compare the agreement with the observed departures, initial travel estimates, changes of course, arrivals and waiting times. Select a name to inspect that resident. Missing timings on older saves are left blank.
 
 Residents can redirect a journey as a meeting approaches. A pair meeting needs both people physically close together at the agreed spot from five minutes early through 24 minutes late. A group needs its confirmed members at the first stop and any participating visitor physically present within the existing group window. The simulator keeps ordinary obligations, weather, and visitor consent in force. Skipping time never inserts a meeting.
 
@@ -228,7 +228,7 @@ Use Docker PostgreSQL locally. For a future AWS deployment, package Node.js, the
 
 ## Observation and validation
 
-Open **Mission Control → Observe** or visit [the local observer](http://127.0.0.1:4174/mission#observe) with the owner session. The host of a guest valley sees only that valley. An invite alone grants no access.
+Open **Mission Control → Workshop → Observe** or visit [the local observer](http://127.0.0.1:4174/mission#observe) with the owner session. The host of a guest valley sees only that valley. An invite alone grants no access.
 
 - **History** searches saved event fields and notes, including literal keywords. Combine a resident, event type and 1-based valley day. Search again for a fresh snapshot or page back. Select a row, then follow its conversation, plan, favor, message, correction or call ID. **Same day** shows the surrounding journal. A timestamp alone does not establish a cause. Alternatives are the ones actually recorded. Some older entries have no reference. Recent route and handoff summaries can age out, leaving the original entries. The same exchange can appear in two journals.
 - **Owner notes** stay in a separate table. They never enter a prompt, resident memory, visitor stream or export. Clear a note by emptying it and saving. A world reset clears notes and comparison snapshots. Forgetting a visitor chat removes notes on the deleted events.

@@ -8,6 +8,7 @@ import {
   plaza,
   blocks,
   cabins,
+  stables,
   footpath,
   spur,
   stream,
@@ -87,7 +88,8 @@ function groundMask() {
         g.fill();
         g.restore();
       };
-      for (const b of [...blocks, ...cabins]) quad(b, 0.7, "#00c800", 3);
+      for (const b of [...blocks, ...cabins, stables])
+        quad(b, 0.7, "#00c800", 3);
       quad(allotment, 0.4, "#00ff00", 2);
       // Front walks from each gate to the door.
       for (const b of blocks) {

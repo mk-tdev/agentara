@@ -31,6 +31,8 @@ import {
   pool,
   cable,
   bikeRack,
+  stables,
+  flats,
   telescope,
   isle,
   trestles,
@@ -90,6 +92,7 @@ function rect(x, z, w, d, a = 0, body = 0.34) {
   );
 }
 for (const b of [...blocks, ...cabins]) rect(b.x, b.z, b.w, b.d, b.a);
+rect(stables.x, stables.z, stables.w, stables.d, stables.a);
 for (const [x, z, a] of [...trestles, ...stands]) rect(x, z, 2.4, 1, a, 0.2);
 for (const s of [-1, 1])
   disc(hammock.x + (s * hammock.span) / 2, hammock.z, 0.35);
@@ -254,6 +257,37 @@ export function firm([x, z], pad = 0) {
     return false;
   return open(x, z, pad);
 }
+// What a horse will take on: the streets, the trails as far as the hut, and
+// the open meadows of the valley floor. Never water, a pier, the ice, a bank
+// too steep to stand on, or the rock steps behind the peak.
+const steps = roads.trail.line.slice(-116),
+  meadows = 20;
+export function balk([x, z], pad = 0) {
+  if (inland(x, z) < 0.5 + pad || pierAt(x, z)) return "water";
+  if (!firm([x, z], pad))
+    return x > bounds.west &&
+      x < bounds.east &&
+      z > bounds.north &&
+      z < bounds.south
+      ? x > 25 && x < 100 && streamAt(x, z).d < 2 + pad
+        ? "water"
+        : slope(x, z) > 0.5
+          ? "steep"
+          : "blocked"
+      : "far";
+  if (bridgeAt(x, z)) return null;
+  if (z < -300 && steps.some((p) => distance(p, [x, z]) < 1.5)) return "steps";
+  if (roadAt(x, z).d <= 0.6) return null;
+  if (slope(x, z) > 0.5) return "steep";
+  // Off the trail there is only the valley floor, and the level clearings.
+  if (height(x, z) < meadows) return null;
+  return flats.some(
+    (f) => Math.abs(x - f.x) < f.w / 2 + 1 && Math.abs(z - f.z) < f.d / 2 + 1,
+  )
+    ? null
+    : "steep";
+}
+export const bridle = (p, pad = 0) => !balk(p, pad + 0.15);
 function open(x, z, pad) {
   const items = cells.get(key(Math.floor(x / 5), Math.floor(z / 5)));
   if (!items) return true;
@@ -456,7 +490,8 @@ export const surface = ([x, z]) => {
   return d < -0.2 ? 1 : d < 1 ? 1.35 : 2.1;
 };
 // Routes are remembered, and ice does not last, so they keep to the ground.
-const afoot = navigation(firm, 1, undefined, surface);
+const afoot = navigation(firm, 1, undefined, surface),
+  ahorse = navigation(bridle, 1, undefined, surface);
 
 // Trails climb by switchbacks, so a grid search would wander all over the
 // mountain before finding the way up. Hikers follow the trails themselves.
@@ -493,7 +528,7 @@ const paths = ["trail", "falls", "link", "spring"].map((k) => roads[k].line),
 }
 const mountain = (p) => p[1] < -156;
 // Where to step onto the trails from a given point.
-function access(p) {
+function access(p, valid) {
   const list = posts
     .map((n) => ({ n, d: distance(n.p, p) }))
     .sort((a, b) => a.d - b.d);
@@ -501,7 +536,9 @@ function access(p) {
     return list
       .filter((q) => q.n.end && !mountain(q.n.p))
       .map((q) => ({ ...q, d: q.d * 1.2 }));
-  return [list.slice(0, 40).find((q) => clear(p, q.n.p, 0.065)) || list[0]];
+  return [
+    list.slice(0, 40).find((q) => segment(valid, p, q.n.p, 0.065)) || list[0],
+  ];
 }
 function along(from, to) {
   const spent = new Map(from.map(({ n, d }) => [n, d])),
@@ -532,7 +569,7 @@ function along(from, to) {
   return { line, length: best.g };
 }
 // Drop points that lie on a nearly straight stretch of tread.
-function straighten(line) {
+function straighten(line, valid) {
   const out = [line[0]];
   for (let i = 0; i < line.length - 1;) {
     let j = i + 1;
@@ -550,28 +587,65 @@ function straighten(line) {
               l >
             0.22,
         );
-      if (off || !clear(a, b)) break;
+      if (off || !segment(valid, a, b)) break;
       j++;
     }
     out.push(line[(i = j)]);
   }
   return out;
 }
-export function route(start, end) {
+export function route(start, end, find = afoot, valid = free) {
   if (
     (!mountain(start) && !mountain(end)) ||
-    (distance(start, end) < 12 && clear(start, end, 0.065))
+    (distance(start, end) < 12 && segment(valid, start, end, 0.065))
   )
-    return afoot(start, end);
-  const way = along(access(start), access(end));
+    return find(start, end);
+  const way = along(access(start, valid), access(end, valid));
   if (!way) return [];
-  const line = straighten(way.line),
+  const line = straighten(way.line, valid),
     last = line.at(-1),
     goal = end.slice(0, 2);
-  const before = distance(start, line[0]) > 0.05 ? afoot(start, line[0]) : [];
+  const before = distance(start, line[0]) > 0.05 ? find(start, line[0]) : [];
   if (!before.length && distance(start, line[0]) > 0.05) return [];
-  const after = distance(last, goal) > 0.05 ? afoot(last, goal) : [];
+  const after = distance(last, goal) > 0.05 ? find(last, goal) : [];
   return [...before, ...line.slice(1), ...after];
+}
+// A patch of good ground with no way out of it. Finding that from the inside
+// takes a moment; finding it from outside means searching the whole valley.
+function pocket([x, z], start, most = 600) {
+  const u = Math.round(x),
+    v = Math.round(z),
+    seen = new Set([key(u + 2000, v + 2000)]),
+    edge = [[u, v]];
+  while (edge.length) {
+    const p = edge.pop();
+    if (seen.size > most || distance(p, start) < 3) return false;
+    for (const [i, j] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const q = [p[0] + i, p[1] + j],
+        k = key(q[0] + 2000, q[1] + 2000);
+      if (seen.has(k) || !segment(bridle, p, q)) continue;
+      seen.add(k);
+      edge.push(q);
+    }
+  }
+  return true;
+}
+// The same on horseback, or nothing where a horse cannot go.
+export function rideway(start, end) {
+  if (!bridle(end) || pocket(end, start)) return [];
+  const way = route(start, end, ahorse, bridle);
+  let from = start;
+  for (const p of way) {
+    if (!segment((q) => bridle(q) || distance(q, start) < 1.5, from, p))
+      return [];
+    from = p;
+  }
+  return way;
 }
 // Out where there are no paths you pick your own way between the trees, round
 // the lake if need be, keeping to the easier slopes and then to the lanes.
@@ -602,5 +676,5 @@ export function wayfind(start, end) {
 // Walking distance in meters, close enough for planning a day.
 export const trek = (a, b) =>
   mountain(a) || mountain(b)
-    ? (along(access(a), access(b))?.length ?? Infinity)
+    ? (along(access(a, free), access(b, free))?.length ?? Infinity)
     : distance(a, b) * 1.25;

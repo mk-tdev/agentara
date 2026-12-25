@@ -34,6 +34,7 @@ import {
   forageNear,
   findOf,
   horseNear,
+  hired,
   stable,
   atSled,
   slide,
@@ -121,7 +122,7 @@ export function leisure(s, stop, log, shared = true) {
   s.race = null;
   s.warm = 0;
   s.tea = s.sled = s.playing = s.bake = null;
-  s.riding = s.biking = false;
+  s.riding = s.biking = me.mounted = false;
   s.horse ??= { ...stable };
   s.bike ??= { ...rack };
   s.balloon = { ...grounded };
@@ -195,7 +196,7 @@ export function leisure(s, stop, log, shared = true) {
   // Down from the saddle, on whichever side is clear.
   function dismount() {
     if (!s.riding) return;
-    s.riding = false;
+    s.riding = me.mounted = false;
     s.horse = { x: me.pos[0], z: me.pos[1], a: me.angle, idle: s.time };
     for (const t of [1, -1, 2.2, -2.2, 3.1]) {
       const a = me.angle + (t * Math.PI) / 2,
@@ -249,7 +250,7 @@ export function leisure(s, stop, log, shared = true) {
     const boat = me.room === "lake" ? me.craft : null,
       from = me.room;
     s.fishing = s.toast = s.tea = s.sled = s.playing = s.bake = null;
-    s.riding = s.biking = s.reading = false;
+    s.riding = s.biking = s.reading = me.mounted = false;
     s.easel = s.cabin = s.ferrata = s.canyon = null;
     s.torch = s.helmet = false;
     s.brolly = null;
@@ -304,9 +305,10 @@ export function leisure(s, stop, log, shared = true) {
     },
     mount() {
       if (!horseNear(s, me)) return;
+      if (!hired(s)) return "Rent the horse at the riding stables first.";
       const { x, z, a } = s.horse;
       stop();
-      s.riding = true;
+      s.riding = me.mounted = true;
       me.pos = [x, z];
       me.angle = a;
       if (s.rode !== dayOf(s.time)) log(s, visitorId, "Took the horse out");
@@ -861,6 +863,9 @@ export function leisure(s, stop, log, shared = true) {
           "wade",
           "dive",
           "cast",
+          "cycle",
+          "balloon",
+          "cable",
           "ferrata",
           "canyon",
           "ladder",
@@ -932,7 +937,7 @@ export function leisure(s, stop, log, shared = true) {
     clear() {
       s.toast = s.fishing = s.tea = s.sled = s.playing = s.bake = null;
       s.lanterns = [];
-      s.riding = s.biking = s.reading = false;
+      s.riding = s.biking = s.reading = me.mounted = false;
       s.easel = null;
       s.horse = { ...stable };
       s.bike = { ...rack };
@@ -1075,6 +1080,16 @@ export function leisure(s, stop, log, shared = true) {
         }
       }
       if (s.riding && (me.room || !s.inside)) dismount();
+      // When the day is up the horse goes home, with or without you.
+      if (!hired(s)) {
+        if (s.riding) {
+          stop();
+          dismount();
+          log(s, visitorId, "The rental ended, and the horse went home");
+        }
+        if (s.horse.x !== stable.x || s.horse.z !== stable.z)
+          s.horse = { ...stable };
+      }
       if (s.riding)
         Object.assign(s.horse, {
           x: me.pos[0],
@@ -1084,7 +1099,7 @@ export function leisure(s, stop, log, shared = true) {
         });
       else if (
         s.horse.idle != null &&
-        s.time - s.horse.idle > 40 &&
+        s.time - s.horse.idle > 240 &&
         distance(me.pos, [s.horse.x, s.horse.z]) > 60
       )
         s.horse = { ...stable };

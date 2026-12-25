@@ -7,6 +7,8 @@ import {
   ice,
   onRink,
   firm,
+  bridle,
+  rideway,
   reach,
 } from "../src/map.js";
 import { everyone, absent } from "../src/crowd.js";
@@ -111,7 +113,12 @@ export function resetMotion(p, keepStation = false) {
 function leg(p) {
   const { room, pos } = p.trip;
   const to = p.room === room ? pos : p.room ? rooms[p.room].entry : spots[room];
-  p.path = pathIn(p.room, p.pos, to);
+  p.path = p.mounted && !p.room ? rideway(p.pos, to) : [];
+  // Where the horse will not go, the rider gets down and walks.
+  if (!p.path.length) {
+    if (!p.room && distance(p.pos, to) > 0.1) p.mounted = false;
+    p.path = pathIn(p.room, p.pos, to);
+  }
   p.blocked = 0;
 }
 export function journey(p, room, pos) {
@@ -141,12 +148,16 @@ export function transfer(s, p, key) {
   p.blocked = 0;
   return true;
 }
+// A horse refuses what it cannot manage, but is never trapped where it stands.
+export const rideable = (s, me, next) =>
+  !s.riding || !!me.room || bridle(next) || !bridle(me.pos);
 function allowedStep(s, p, next) {
   // Sweep small substeps on both keyboard and automatic routes, even at 4x.
   const key = p.room;
   // Two residents wedged in a doorway eventually squeeze past each other.
   if (p.blocked > 45 && p !== s.people[visitorId]) return walkable(key, next);
   if (!vacant(s, p, key, next)) return false;
+  if (p === s.people[visitorId] && !rideable(s, p, next)) return false;
   const [x, z] = p.pos,
     dx = next[0] - x,
     dz = next[1] - z;

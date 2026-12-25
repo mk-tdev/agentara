@@ -95,6 +95,24 @@ export async function control(db, data, live) {
       return { error: "Unknown day" };
     return today(db, data.day);
   }
+  // One friendship, told from both sides. A shared line is in two journals.
+  if (action === "pair") {
+    const { other } = data;
+    if (
+      ![actor, other].every((k) => Number.isInteger(k) && k >= 0 && k < 50) ||
+      actor === other
+    )
+      return { error: "Unknown pair" };
+    const { rows } = await db.query(
+      `SELECT actor,minute,detail FROM pilot_events
+        WHERE ((actor=$1 AND detail->>'other'=$2::int::text) OR (actor=$2 AND detail->>'other'=$1::int::text))
+        AND detail->>'kind' IN ('message','relationship','proposal','plan','outcome')
+        AND (detail->>'kind'='relationship' OR actor=LEAST($1::int,$2::int))
+        ORDER BY id DESC LIMIT 120`,
+      [actor, other],
+    );
+    return { events: rows };
+  }
   if (action === "convene") return live.convene(data.topic);
   if (action === "conversations") {
     const calls = (

@@ -239,7 +239,7 @@ export async function openStore(path, locate, database) {
       result(
         await db.transaction(async (tx) => {
           const account = walletId(buyer, guest),
-            { price, days } = products[place];
+            { price, days, rolling } = products[place];
           const prior = await priorOrder(tx, order, account, place);
           if (prior) return prior;
           const { pos, time, room } = locate(buyer, guest),
@@ -274,7 +274,11 @@ export async function openStore(path, locate, database) {
             account,
             price,
             minute,
-            days ? (Math.floor(minute / 1440) + days) * 1440 : null,
+            days
+              ? rolling
+                ? minute + days * 1440
+                : (Math.floor(minute / 1440) + days) * 1440
+              : null,
           ]);
           return purchased(tx, order, buyer, place, minute, guest);
         }),

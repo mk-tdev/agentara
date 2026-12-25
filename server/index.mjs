@@ -422,6 +422,7 @@ const server = http.createServer(async (req, res) => {
             "requests",
             "conversations",
             "mind",
+            "pair",
             "today",
             "network",
           ].includes(action)
