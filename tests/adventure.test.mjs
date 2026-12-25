@@ -18,9 +18,13 @@ import {
   faceAt,
   foot,
   lasts,
+  line as route,
   meeting,
+  onRungs,
   reach,
+  spaced,
   stages,
+  step,
   top,
 } from "../src/cliff.js";
 import { drawnAt } from "../src/terrain.js";
@@ -129,6 +133,20 @@ test("the ferrata goes up the rock without a gap", () => {
   const end = faceAt(reach);
   assert.ok(distance([end.x, end.z], top) < 0.3);
   assert.ok(end.y - faceAt(0).y > 150);
+});
+test("nobody stands upright on the steep parts of the ferrata", () => {
+  for (let d = 0.8; d <= reach - 0.8; d += 0.1) {
+    const p = faceAt(d),
+      a = faceAt(d - 0.8),
+      b = faceAt(d + 0.8),
+      slope = Math.atan2(b.y - a.y, Math.hypot(b.x - a.x, b.z - a.z));
+    if (!a.bridge && !b.bridge && slope > 0.66)
+      assert.ok(onRungs(p), "standing on a slab at " + d.toFixed(1));
+  }
+  // Rungs are set on whole steps of the route, where hands look for them.
+  const n = spaced / step;
+  assert.ok(Math.abs(n - Math.round(n)) < 1e-9);
+  assert.ok(route.some(onRungs));
 });
 test("you climb it, change your mind, and are lowered to the foot", () => {
   const { s, me, go, run } = visit(foot);

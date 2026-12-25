@@ -54,7 +54,7 @@ import { makeGear } from "./gear.js";
 import { makeMouth } from "./mouth.js";
 import { chambers, entering, leaving } from "./caverns.js";
 import { pools } from "./gorge.js";
-import { faceAt, paces, reach as topOut, stages } from "./cliff.js";
+import { faceAt, onRungs, paces, reach as topOut, stages } from "./cliff.js";
 import { portraitOf } from "./residents.js";
 import { looks, freeze, kettle, onPorch } from "./delights.js";
 import { deepAt, hull, hulls, fend, lidAt } from "./water.js";
@@ -1831,7 +1831,7 @@ export async function start(world, progress) {
           hangs ||
           gliding ||
           p.pose === "sled" ||
-          (climbs && faceAt(m.d).up > 0.45) ||
+          (climbs && onRungs(faceAt(m.d))) ||
           (drop && drop.kind !== "wade") ||
           (swims && !swimmer.state.wading)
             ? 0

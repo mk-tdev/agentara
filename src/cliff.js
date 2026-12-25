@@ -36,6 +36,8 @@ const west = curve(
     0.25,
   );
 export const step = 0.1;
+// Meters between rungs, a whole number of steps so hands and feet find them.
+export const spaced = 0.3;
 // One entry every ten centimeters of climbing.
 export const line = [];
 {
@@ -80,7 +82,9 @@ export const line = [];
       return {
         out: [-gx / g, -gz / g],
         way: Math.atan2(v.x - u.x, v.z - u.z),
-        up: p.bridge ? 0 : clamp(((v.y - u.y) / l - 0.66) / 0.14, 0, 1),
+        // Nobody strolls up a slab of forty degrees: from about thirty, it is
+        // hands and feet.
+        up: p.bridge ? 0 : clamp(((v.y - u.y) / l - 0.42) / 0.14, 0, 1),
       };
     });
   line.forEach((p, i) => {
@@ -103,6 +107,8 @@ export const line = [];
   });
 }
 export const reach = (line.length - 1) * step;
+// On the rungs, rather than walking between them.
+export const onRungs = (p) => p.up > 0.45;
 export function faceAt(d) {
   const k = clamp(d / step, 0, line.length - 1.001),
     i = Math.floor(k),

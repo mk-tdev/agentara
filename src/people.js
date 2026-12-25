@@ -285,6 +285,7 @@ export async function makePerson(i, as) {
       return down;
     },
     // Hold a paddle and brace against the boat. Call after `animate`.
+    // `knees` is which way they bend, for both or as [left, right].
     brace({ hands, feet, elbows, knees, toes }) {
       ["L", "R"].forEach((s, j) => {
         if (hands?.[j]) {
@@ -318,7 +319,7 @@ export async function makePerson(i, as) {
           bones[s + "_Calf"],
           bones[s + "_Foot"],
           feet[j],
-          knees,
+          Array.isArray(knees) ? knees[j] : knees,
         );
         const foot = bones[s + "_Foot"],
           toe = bones[s + "_Toe0"];

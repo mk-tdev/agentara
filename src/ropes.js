@@ -7,7 +7,9 @@ import {
   edge,
   faceAt,
   line,
+  onRungs,
   reach,
+  spaced,
   stages,
   step,
   wires,
@@ -17,7 +19,6 @@ import { height } from "./terrain.js";
 const PI = Math.PI,
   smooth = T.MathUtils.smoothstep,
   clamp = T.MathUtils.clamp;
-const spaced = 0.32;
 // Sideways along the rock, or across the path where you only walk.
 function across(f) {
   const a = f.way ?? f.angle,
@@ -36,7 +37,7 @@ export function makeRopes(scene, materials) {
     z = new T.Vector3();
   for (let i = 0; i < line.length; i += Math.round(spaced / step)) {
     const p = line[i];
-    if (p.bridge || p.up < 0.35) continue;
+    if (!onRungs(p)) continue;
     // Staggered a little, as if drilled by hand.
     const [u, w] = across(p),
       off = Math.sin(i * 1.7) * 0.03;
@@ -317,6 +318,10 @@ export function makeRopes(scene, materials) {
       f.z + w * off + f.out[1] * out,
     );
   };
+  // Which leg carries the weight at `d`: 1 the right, -1 the left. The other
+  // foot, and the hand across from it, are the ones that move.
+  const stride = spaced * 2,
+    weight = (d) => Math.cos((d / stride - 0.31) * 2 * PI);
   const four = () => Array.from({ length: 4 }, () => new T.Vector3()),
     limbs = four(),
     front = new T.Vector3();
@@ -329,25 +334,30 @@ export function makeRopes(scene, materials) {
       const f = faceAt(d),
         ahead = faceAt(Math.min(reach, d + 1.5)),
         flat = Math.hypot(ahead.x - f.x, ahead.z - f.z),
-        lean = Math.atan2(flat, Math.max(0.2, ahead.y - f.y)) * f.up;
+        lean = Math.atan2(flat, Math.max(0.2, ahead.y - f.y)) * f.up,
+        // Off the rock, square to it: outward on a wall, upward on a slab.
+        // The hips hang back, which leaves room for the knees in front.
+        off = 0.5 * f.up,
+        [u, w] = across(f),
+        sway = weight(d) * f.up;
       root.rotation.order = "YXZ";
       root.position.set(
-        f.x + f.out[0] * 0.3 * f.up,
-        f.y - 0.04 * f.up,
-        f.z + f.out[1] * 0.3 * f.up,
+        f.x + f.out[0] * Math.cos(lean) * off + u * sway * 0.05,
+        f.y - 0.04 * f.up + Math.sin(lean) * off,
+        f.z + f.out[1] * Math.cos(lean) * off + w * sway * 0.05,
       );
       root.rotation.x = Math.min(0.85, lean * 0.92);
       // Where the rungs wander sideways, so does the climber.
       const a = root.rotation.y,
         aside = -Math.cos(a) * (ahead.x - f.x) + Math.sin(a) * (ahead.z - f.z);
       root.rotation.z =
-        clamp(Math.asin(clamp(aside / 1.5, -1, 1)), -0.7, 0.7) * f.up;
+        clamp(Math.asin(clamp(aside / 1.5, -1, 1)), -0.7, 0.7) * f.up +
+        sway * 0.06;
       return f;
     },
     // Hand over hand, two rungs at a time, each limb in its turn.
     climb(q, d, i) {
       const f = faceAt(d),
-        stride = spaced * 2,
         s = q.tall / 1.75,
         gait = (o, lead, off, out, target) => {
           const p = d / stride + o,
@@ -358,20 +368,34 @@ export function makeRopes(scene, materials) {
             way = at + (snap - at) * (1 - Math.sin(k * PI));
           hold(way, off, out + Math.sin(k * PI) * 0.1, target);
         };
-      if (f.up > 0.45) {
-        gait(0, 1.42 * s, -0.13, 0.12, limbs[0]);
-        gait(0.5, 1.42 * s, 0.13, 0.12, limbs[1]);
-        gait(0.5, 0.3, -0.11, 0.17, limbs[2]);
-        gait(0, 0.3, 0.11, 0.17, limbs[3]);
-        const a = q.root.rotation.y;
+      if (onRungs(f)) {
+        // Each limb trails up to a stride behind its lead, so these keep the
+        // hands between shoulder and full reach, and the knees bent.
+        gait(0, 1.9 * s, -0.13, 0.12, limbs[0]);
+        gait(0.5, 1.9 * s, 0.13, 0.12, limbs[1]);
+        gait(0.5, 0.5 * s, -0.11, 0.17, limbs[2]);
+        gait(0, 0.5 * s, 0.11, 0.17, limbs[3]);
+        // The ankle rides above the rung, and the sole rests on it.
+        limbs[2].y += 0.09;
+        limbs[3].y += 0.09;
+        const a = q.root.rotation.y,
+          [u, w] = across(f);
+        // Bent at the waist, one shoulder following the hand that reaches,
+        // and looking up at the next rung.
+        q.lean(0.34, weight(d) * 0.16);
+        q.tilt(0.45);
         q.brace({
           hands: [limbs[0], limbs[1]],
           feet: [limbs[2], limbs[3]],
-          elbows: front.set(0, -1, 0).clone(),
-          knees: v
-            .set(Math.sin(a) * 0.5, 1, Math.cos(a) * 0.5)
-            .normalize()
-            .clone(),
+          elbows: front.set(f.out[0] * 0.6, -1, f.out[1] * 0.6).clone(),
+          // Up in front, and only a little apart.
+          knees: [-1, 1].map((o) =>
+            new T.Vector3(
+              u * o * 0.45 - f.out[0],
+              0.5,
+              w * o * 0.45 - f.out[1],
+            ).normalize(),
+          ),
           toes: dir.set(Math.sin(a), 0.1, Math.cos(a)).clone(),
         });
       } else if (f.bridge) {
