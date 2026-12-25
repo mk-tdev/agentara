@@ -5,6 +5,7 @@ import { createGzip, constants } from "node:zlib";
 import { pipeline } from "node:stream";
 import { randomBytes } from "node:crypto";
 const welcome = await readFile(new URL("welcome.html", import.meta.url));
+const icon = await readFile(new URL("agentara-icon.png", import.meta.url));
 const site = new URL(process.env.PUBLIC_URL);
 const backend = process.env.VALLEY_IP;
 const instance =
@@ -199,9 +200,13 @@ http
     if (path.startsWith("/_")) return fail(404);
     if (path === "/" && req.url === "/?rest") return landing(res);
     if (path === "/robots.txt") return res.end("User-agent: *\nDisallow: /\n");
-    if (path === "/favicon.ico") {
-      res.writeHead(204);
-      return res.end();
+    if (path === "/favicon.ico" || path === "/agentara-icon.png") {
+      res.writeHead(200, {
+        "Content-Type": "image/png",
+        "Content-Length": icon.length,
+        "Cache-Control": "public, max-age=3600",
+      });
+      return res.end(icon);
     }
     if (path === "/sessions" && limited("create:" + source, 10))
       return fail(429);

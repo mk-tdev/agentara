@@ -750,7 +750,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const file =
-      path === "/"
+      path === "/favicon.ico"
+        ? "agentara-icon.png"
+        : path === "/"
         ? "index.html"
         : path === "/mission" && social
           ? "mission.html"
@@ -765,6 +767,7 @@ const server = http.createServer(async (req, res) => {
       ".css": "text/css",
       ".woff2": "font/woff2",
       ".webp": "image/webp",
+      ".png": "image/png",
       ".svg": "image/svg+xml",
       ".glb": "model/gltf-binary",
       ".mp3": "audio/mpeg",

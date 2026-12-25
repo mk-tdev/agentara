@@ -14,4 +14,5 @@ await build({
 });
 await copyFile("src/index.html", "dist/index.html");
 await copyFile("src/mission.html", "dist/mission.html");
+await copyFile("deploy/gcp/gateway/agentara-icon.png", "dist/agentara-icon.png");
 await writeFile("dist/valley.svg", paint());
