@@ -49,7 +49,7 @@ if (process.env.VERIFY_SOCIETY === "1") {
 }
 if (process.env.VERIFY_OBSERVATION === "1") {
   assert.equal((await request({ action: "observe" })).status, 401);
-  assert.equal(data.telemetry.streams, 0);
+  if (process.env.VERIFY_RECONNECT !== "1") assert.equal(data.telemetry.streams, 0);
   for (const action of ["observe", "compare", "export", "routing"]) {
     const check = await request({ action, actor: 16 }, login.cookie);
     assert.equal(check.status, 200);
@@ -112,13 +112,16 @@ if (process.env.VERIFY_RECONNECT === "1") {
     "inside",
     data.guests.filter((g) => g.inside).length,
   );
+  assert.ok(data.guests.every((g) => g.with == null));
   console.error(
     "Open interactions",
     data.guests.filter((g) => g.with != null).length,
   );
 } else assert.equal(data.guests.length, 0);
-assert.equal(data.money.budget, 5);
-assert.ok(data.credentials.openai !== "missing");
+if (process.env.VERIFY_DEPLOY !== "1") {
+  assert.equal(data.money.budget, 5);
+  assert.ok(data.credentials.openai !== "missing");
+}
 const db = new pg.Client({ connectionString: dbUrl });
 await db.connect();
 try {
@@ -155,6 +158,9 @@ try {
     for (const r of rows) hash.update(r.row);
   }
   hash.update(JSON.stringify(data.plans.map((p) => [p.id, p.status, p.at])));
+  if (process.env.VERIFY_DEPLOY === "1") {
+    hash.update(JSON.stringify([data.money.budget, data.credentials]));
+  }
   await db.query("COMMIT");
   console.log(
     JSON.stringify({

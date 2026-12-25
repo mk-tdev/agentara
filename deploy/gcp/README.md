@@ -12,6 +12,14 @@ The production installation runs in Singapore. Share the base Cloud Run HTTPS UR
 
 ## Operations
 
+### Deploys from GitHub main
+
+The [Deploy Agentara workflow](../../.github/workflows/deploy.yml) runs the Node and PostgreSQL session tests on every push to `main`. A successful run builds commit-labeled images, stages the Cloud Run revision without traffic, backs up PostgreSQL on the VM, and switches the backend. It compares the saved world and accounting digests before and after switching. Once the gateway receives traffic, the workflow compares the public player, Mission Control, and favicon assets against the release build.
+
+GitHub authenticates with the `agentara-github` Workload Identity pool. It accepts the designated deploy workflow on `mk-tdev/agentara` main. The `AGENTARA_SSH_HOST_KEY` repository variable pins the Agentara VM's public host key. The workflow waits for guest valleys, conversations, and provider calls to finish before restarting. A newer main commit supersedes an older run that has yet to deploy.
+
+Use **Run workflow** on `main` to retry a failed release. A failed cutover restores the previous service, and production restarts paused. If a release intentionally changes persisted data, rehearse it against an isolated restore and use the controlled release procedure below so the expected change is verified explicitly.
+
 Use the intended GCP project explicitly. The production instance is `agentara` in `asia-southeast1-b`. The service is in `asia-southeast1`. Use a separate SSH known-hosts record for this boot disk if the local Google SSH record predates the migration. Verify the host fingerprint through IAP.
 
 On the VM, inspect health with the commands below. Keep the resulting records and all logs private.
