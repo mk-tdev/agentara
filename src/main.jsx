@@ -29,6 +29,7 @@ import {
   top as summit,
 } from "./cliff.js";
 import { daylit, hatchNear, ladderNear, pond } from "./caverns.js";
+import { speak, warmUp } from "./speech.js";
 import { products } from "./town.js";
 import { places } from "./places.js";
 import React, { useState, useEffect, useRef } from "react";
@@ -358,6 +359,7 @@ function Chat({ i, close, ai, settings, adrift }) {
     mode = useRef(false);
   useEffect(() => {
     alive.current = true;
+    warmUp();
     post("history", { i })
       .then((rows) => setMessages((old) => (old.length ? old : rows)))
       .catch((e) => notify(e.message));
@@ -389,16 +391,7 @@ function Chat({ i, close, ai, settings, adrift }) {
       world.speaking = true;
       const done = () => alive.current && (world.speaking = false);
       if (mode.current && window.speechSynthesis) {
-        const u = new SpeechSynthesisUtterance(reply),
-          p = folk[i];
-        u.pitch = p.child
-          ? 1.6
-          : ["woman", "girl"].includes(p.gender)
-            ? 1.15
-            : 0.85;
-        u.rate = p.age > 70 ? 0.88 : 1;
-        u.onend = u.onerror = done;
-        window.speechSynthesis.speak(u);
+        speak(reply, folk[i], i, done);
       } else setTimeout(done, Math.min(9000, 900 + reply.length * 55));
     } catch (e) {
       notify(e.message);
