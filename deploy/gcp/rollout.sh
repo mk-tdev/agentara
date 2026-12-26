@@ -111,7 +111,7 @@ sudo install -d -m 700 /srv/agentara/ci-backups
 backup="/srv/agentara/ci-backups/valley-$short-$stamp.dump"
 sudo docker exec agentara-postgres pg_dump -Fc -U agentara -d valley | sudo tee "$backup" >/dev/null
 sudo chmod 600 "$backup"
-sudo cat "$backup" | sudo docker exec -i agentara-postgres pg_restore --list > backup.toc
+sudo bash -c 'docker exec -i agentara-postgres pg_restore --list < "$1"' bash "$backup" > backup.toc
 grep -q 'TABLE DATA agentara town ' backup.toc
 [[ $(state) == clear ]]
 
