@@ -83,7 +83,7 @@ test("ordinary valley questions work and actual harmful add-ons are screened", a
 test("a public walk needs current consent and proximity, with no change to pause", async (t) => {
   const { sim, s, a } = await valley(t, (instructions, input) => {
     if (input.side) return "ALLOW";
-    if (input.walk.available) return "[WALK] Sounds good!";
+    if (/walk/.test(input.message)) return "[GO the bandstand] Sounds good!";
     return "I live in " + input.life.home + ".";
   });
   const i = 0;

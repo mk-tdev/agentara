@@ -80,7 +80,7 @@ function Detail({ v, i, data, api, open }) {
             {placeName(v.plan.where)}, {when(v.plan.at, data.time)}
           </p>
           <p>
-            {v.plan.status === "invited"
+            {["invited", "inviting"].includes(v.plan.status)
               ? "Asked, and waiting for an answer."
               : "They both said yes."}
           </p>

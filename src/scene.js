@@ -433,12 +433,9 @@ export async function start(world, progress) {
         data.step.forEach(([x, z, angle, moving, room, pose, at], i) => {
           const p = old.people[i];
           if (!p) return;
-          if (
-            i === visitorId &&
-            performance.now() - driving < 500 &&
-            (room || null) === (p.room || null)
-          )
+          if (i === visitorId && ours() && (room || null) === (p.room || null))
             return;
+          if (i === visitorId) world.trail?.clear();
           p.pos = [x, z];
           p.angle = angle;
           p.moving = !!moving;
@@ -449,12 +446,13 @@ export async function start(world, progress) {
         const { time, chat, walkingTo, companion, trip, path } = data,
           { fishing, passenger, toast, warm } = data,
           { riding, horse, sled, tea, playing, bake } = data,
-          { biking, bike, balloon, lift, cabin, easel, reading } = data;
+          { biking, bike, balloon, lift, cabin, easel, reading } = data,
+          { ferrata, canyon } = data;
         Object.assign(old, { time, chat, walkingTo, companion });
         Object.assign(old, { fishing, passenger, toast, warm });
         Object.assign(old, { riding, horse, sled, tea, playing, bake });
         Object.assign(old, { biking, bike, balloon, lift, cabin });
-        Object.assign(old, { easel, reading });
+        Object.assign(old, { easel, reading, ferrata, canyon });
         for (const [k, x, z, a] of data.boats ?? [])
           if (old.craft?.[k]) Object.assign(old.craft[k], { x, z, a });
         Object.assign(old, { bench: data.bench });
@@ -478,7 +476,7 @@ export async function start(world, progress) {
         const p = old?.people[visitorId];
         if (
           p &&
-          performance.now() - driving < 500 &&
+          ours() &&
           (data.people[visitorId].room || null) === (p.room || null)
         )
           Object.assign(data.people[visitorId], { pos: p.pos, angle: p.angle });
@@ -554,11 +552,8 @@ export async function start(world, progress) {
   // A moving camera is nudged by keys whether flying or walking.
   function vector() {
     const has = (...k) => k.some((x) => down.has(x));
-    const x =
-        has("d", "arrowright") -
-        has("a", "arrowleft") +
-        (world.stick?.[0] || 0),
-      z = has("s", "arrowdown") - has("w", "arrowup") + (world.stick?.[1] || 0);
+    const x = has("d") - has("a") + (world.stick?.[0] || 0),
+      z = has("s") - has("w") + (world.stick?.[1] || 0);
     const l = Math.hypot(x, z);
     return l < 0.08 ? null : [x / Math.max(1, l), z / Math.max(1, l)];
   }
@@ -639,9 +634,32 @@ export async function start(world, progress) {
     p.pos = to;
     return true;
   }
-  const clip = { go: 0, quick: false };
+  // Until the server has heard where you walked, you know better than it does.
+  const ours = () => performance.now() - driving < 500 || !!world.unsettled?.();
+  // The arrows turn your head, plus and minus step closer and back.
+  const turning = { yaw: 0, pitch: 0, near: 0 };
+  function glance(dt) {
+    const held = (a, b) => down.has(a) - down.has(b);
+    turning.yaw = damp(turning.yaw, held("arrowleft", "arrowright"), 11, dt);
+    turning.pitch = damp(turning.pitch, held("arrowup", "arrowdown"), 11, dt);
+    turning.near = damp(turning.near, held("=", "-"), 11, dt);
+    if (Math.abs(turning.yaw) + Math.abs(turning.pitch) > 0.01)
+      world.rotate(turning.yaw * 2.1 * dt, turning.pitch * 1.1 * dt);
+    if (Math.abs(turning.near) > 0.01)
+      world.zoom(Math.exp(turning.near * 1.5 * dt));
+  }
+  const clip = { go: 0, quick: false, at: 0 };
   let threshold = 0;
+  function report(p) {
+    sent = driving;
+    world.send?.("move", {
+      pos: p.pos,
+      angle: p.angle,
+      room: p.room || null,
+    });
+  }
   function drive(dt) {
+    glance(dt);
     let v = vector();
     const fast = down.has("shift");
     if (walking()) {
@@ -673,9 +691,16 @@ export async function start(world, progress) {
       if (roped(p)) {
         if (v && world.follow !== visitorId) world.centerVisitor?.();
         const go = p.room === "ferrata" && v ? -Math.sign(Math.round(v[1])) : 0,
-          quick = !!go && fast;
-        if (go !== clip.go || quick !== clip.quick) {
-          Object.assign(clip, { go, quick });
+          quick = !!go && fast,
+          now = performance.now(),
+          // Said once is enough, unless it was never heard.
+          unheard =
+            s.ferrata &&
+            !s.ferrata.lower &&
+            s.ferrata.go !== go &&
+            now - clip.at > 1500;
+        if (go !== clip.go || quick !== clip.quick || unheard) {
+          Object.assign(clip, { go, quick, at: now });
           if (p.room === "ferrata") world.send?.("climb", { go, quick });
         }
         return;
@@ -685,13 +710,23 @@ export async function start(world, progress) {
       // In at the mouth of the cave, and out again, without a button.
       if (
         v &&
-        performance.now() - threshold > 1500 &&
+        !riding &&
         (p.room
           ? p.room === "cave" && leaving(p.pos, p.angle)
           : entering(p.pos, p.angle))
       ) {
-        threshold = performance.now();
-        return world.send?.("door");
+        // Wait on the threshold until you are through, rather than walk on
+        // up the outside of the rock.
+        const heading = spin(v, chase.yaw);
+        if (Math.cos(p.angle) * heading[1] > 0) {
+          p.moving = false;
+          if (performance.now() - threshold > 1500) {
+            threshold = performance.now();
+            report(p);
+            world.send?.("door");
+          }
+          return;
+        }
       }
       // Diving, you go where you look: down, up or along.
       if (diver.state.on) {
@@ -714,20 +749,13 @@ export async function start(world, progress) {
       // A boat that drifts into you moves you along.
       if (!go && alongside(p)) {
         driving = performance.now();
-        if (driving - sent > 90) {
-          sent = driving;
-          world.send?.("move", { pos: p.pos, angle: p.angle, room: p.room });
-        }
+        if (driving - sent > 90) report(p);
         return;
       }
       if (!go) {
         if (driving && !v && sent !== -1) {
           // One last report so the server agrees where the walk ended.
-          world.send?.("move", {
-            pos: p.pos,
-            angle: p.angle,
-            room: p.room || null,
-          });
+          report(p);
           sent = -1;
           p.moving = false;
         }
@@ -748,14 +776,8 @@ export async function start(world, progress) {
       p.moving = true;
       p.pose = p.at = null;
       driving = performance.now();
-      if (driving - sent > 90) {
-        sent = driving;
-        world.send?.("move", {
-          pos: p.pos,
-          angle: p.angle,
-          room: p.room || null,
-        });
-      }
+      world.trail?.step(p.room || null, p.pos);
+      if (driving - sent > 90) report(p);
       return;
     }
     const lift = down.has("e") - down.has("q");

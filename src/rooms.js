@@ -11,7 +11,7 @@ import {
   segment,
 } from "./map.js";
 import { blocks, cabins } from "./town.js";
-import { size, floorAt, open as open_ } from "./caverns.js";
+import { size, floorAt, inMouth, open as open_ } from "./caverns.js";
 
 // Coordinates are local to each room, with the entrance centered on the south
 // wall. Furniture doubles as the floor plan for walking and collision checks.
@@ -475,9 +475,11 @@ export const doorNear = (p, range = 1.9) =>
     ? rooms[p.room] && distance(p.pos, rooms[p.room].entry) < range
       ? p.room
       : null
-    : doors.find(
-        (k) => distance(p.pos, spots[k]) < range && clear(p.pos, spots[k]),
-      );
+    : inMouth(p.pos)
+      ? "cave"
+      : doors.find(
+          (k) => distance(p.pos, spots[k]) < range && clear(p.pos, spots[k]),
+        );
 export function counter(p, key) {
   if (p.room) return p.room === key;
   return distance(p.pos, spots[key]) <= 2.1 && clear(p.pos, spots[key]);

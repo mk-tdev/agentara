@@ -45,12 +45,7 @@ import { pilot, routeFor } from "../src/pilot.js";
 import { initialize, checkpoint, policy } from "./control.mjs";
 import { reviews } from "./reviews.mjs";
 import { gateway } from "./models.mjs";
-import {
-  everydayIntent,
-  screen,
-  policyText,
-  permittedText,
-} from "./boundaries.mjs";
+import { screen, policyText, permittedText } from "./boundaries.mjs";
 import { credentials } from "./credentials.mjs";
 import { attention } from "./attention.mjs";
 import {
@@ -954,7 +949,7 @@ export async function society(
   function attendDuties(i, t) {
     const person = s.people[i],
       mind = m.people[i];
-    if (person.trip || occupied(i)) return;
+    if (person.trip || occupied(i) || visits?.keeping(i)) return;
     const a = profiles[i],
       minute = t % 1440;
     if (mind.leisure?.place === person.last) arrived(i, person.last);
@@ -980,35 +975,8 @@ export async function society(
     if (!needSleep && person.pose === "sleep")
       person.wait = Math.min(person.wait, 2);
   }
-  // One open invitation for each visitor, and never somebody else's.
-  const invitations = new Map(),
-    whose = (v) => v.guest?.id ?? 0;
-  function walkAvailable(i, v = s) {
-    const p = profiles[i],
-      t = now(),
-      minute = t % 1440;
-    if (
-      !p ||
-      p.minor ||
-      !v.inside ||
-      v.chat !== i ||
-      adrift(v.people[visitorId]) ||
-      !nearPerson(s.people[i], v.people[visitorId]) ||
-      gathering(i) ||
-      current(i) ||
-      s.people[i].pose === "sleep" ||
-      asleep(p, minute) ||
-      asleep(p, minute + 30)
-    )
-      return false;
-    return (
-      !p.work ||
-      dayOff(p, i, t) ||
-      (p.work === "school" && [0, 6].includes(weekday(t))) ||
-      minute < p.shift - 45 ||
-      minute >= p.shift + p.hours
-    );
-  }
+  const whose = (v) => v.guest?.id ?? 0,
+    visits = commons?.calendar.visits;
   function available(i, t) {
     const p = profiles[i],
       minute = t % 1440;
@@ -1534,7 +1502,6 @@ export async function society(
       skipping = true;
       try {
         dialogue.interrupt();
-        invitations.clear();
         queue.ready([]);
         for (const i of ids) {
           const person = m.people[i];
@@ -1617,7 +1584,10 @@ export async function society(
         );
       }
       if (m.people[actor]?.visitors) delete m.people[actor].visitors[guest];
-      if (invitations.get(guest)?.actor === actor) invitations.delete(guest);
+      const p = commons?.state.trips.find(
+        (p) => p.visitor === guest && p.organizer === actor && p.ended == null,
+      );
+      if (p) commons.calendar.end(p, "cancelled", "Forgotten with the chat.");
       m.feed = m.feed.filter(
         (e) =>
           !(
@@ -1676,11 +1646,9 @@ export async function society(
       return local(i, "visitor");
     },
     localChat(i, message, reply, v = s) {
-      invitations.delete(whose(v));
       const guest = whose(v),
         who = v.guest?.name || v.called;
-      if (commons && everydayIntent(message) === "walk" && walkAvailable(i, v))
-        commons.invite(i, v, commons.later(i, v));
+      reply = visits?.scripted(i, v, message) ?? reply;
       record(i, "visitor", reply, {
         question: message,
         ...(guest ? { guest } : {}),
@@ -1696,25 +1664,29 @@ export async function society(
       await screen(model, i, { ...turn, reply }, "reply");
       return reply;
     },
+    // Ready to set off with this visitor, right now.
     walkOffer(i, v = s) {
-      const invitation = invitations.get(whose(v));
-      return invitation?.actor === i &&
-        invitation.expires >= now() &&
-        walkAvailable(i, v)
-        ? invitation.id
+      const p = visits?.promised(v),
+        me = v.people[visitorId];
+      return p?.organizer === i &&
+        p.status === "meeting" &&
+        v.inside &&
+        v.chat === i &&
+        !adrift(me) &&
+        nearPerson(s.people[i], me) &&
+        !here(s.people[i], p.route[p.index])
+        ? String(p.id)
         : null;
     },
-    clearOffer(v = s) {
-      invitations.delete(whose(v));
+    headed(i, v) {
+      const p = visits?.promised(v);
+      return p?.organizer === i && p.status === "meeting"
+        ? p.route[p.index]
+        : null;
     },
     async chat(i, message, history, offline, v = s) {
       const guest = whose(v),
         who = v.guest?.name || v.called;
-      invitations.delete(guest);
-      const walk = {
-        available: everydayIntent(message) === "walk" && walkAvailable(i, v),
-      };
-      if (walk.available) walk.later = commons?.later(i, v);
       const turn = {
         message,
         recent: history
@@ -1728,10 +1700,7 @@ export async function society(
         m.people[i].journal.summaries["visitor" + (guest ? "-" + guest : "")]
           ? await recallVisitor(db, i, message, guest)
           : [];
-      const answer = await ask(
-        i,
-        "visitor",
-        {
+      const context = () => ({
           visitor: {
             name: who || "not given",
             timesMet: familiar(v, i),
@@ -1740,11 +1709,17 @@ export async function society(
           history: history.slice(-4),
           message,
           recalled,
-          walk,
-        },
-        "visitor",
-        guest || undefined,
-      );
+          ...(visits ? { together: visits.outlook(i, v) } : {}),
+        }),
+        consult = (more) =>
+          ask(
+            i,
+            "visitor",
+            { ...context(), ...more },
+            "visitor",
+            guest || undefined,
+          );
+      let answer = await consult();
       // The live valley never supplies an offline dialogue adapter.
       if (!answer.text && !offline) return null;
       const past = m.people[i].memory.find(
@@ -1756,23 +1731,45 @@ export async function society(
       );
       const recall = past && /walk|meet|met |yesterday|outing/i.test(message);
       const raw = answer.text ?? (recall ? past.text : await offline());
-      const accepts = raw?.startsWith("[WALK] ");
-      const future = raw?.startsWith("[LATER] ");
-      const reply = future
-        ? raw.slice(8).trim()
-        : accepts
-          ? raw.slice(7).trim()
-          : raw;
+      // Hold their words against what they can really do. One more try to put
+      // it right, then plain honesty.
+      let plan = visits ? visits.weigh(i, v, raw) : { text: raw };
+      if (plan.broken && !offline) {
+        const again = await consult({
+          draft: plan.text,
+          problem: plan.broken,
+        });
+        const second = again.text && visits.weigh(i, v, again.text);
+        if (second) answer = again;
+        const last = second || plan;
+        plan = !last.broken
+          ? last
+          : last.guess && !last.guess.error
+            ? { act: "GO", slot: last.guess, text: last.text }
+            : {
+                text:
+                  last.excuse ??
+                  (last.guess?.error
+                    ? "I’m sorry, I can’t. " + last.guess.error + "."
+                    : "I can’t promise that just now."),
+              };
+      }
+      let reply = plan.text;
       if (!reply) return null;
       if (!offline) await screen(model, i, { ...turn, reply }, "reply");
-      if (!offline && future && walk.later && walkAvailable(i, v))
-        commons.invite(i, v, walk.later);
-      if (!offline && accepts && walk.available && walkAvailable(i, v))
-        invitations.set(guest, {
-          actor: i,
-          id: crypto.randomUUID(),
-          expires: now() + 10,
-        });
+      // The visitor may have left, or the hour may have passed, meanwhile.
+      if (
+        plan.act === "DROP"
+          ? !visits.carry(i, v, plan)
+          : plan.act &&
+            !(
+              v.inside &&
+              v.chat === i &&
+              nearPerson(s.people[i], v.people[visitorId]) &&
+              visits.carry(i, v, plan)
+            )
+      )
+        reply = "Sorry, I can’t after all.";
       record(i, "visitor", reply, {
         question: message,
         ...(guest ? { guest } : {}),

@@ -638,110 +638,72 @@ export function community(options) {
       )
     );
   }
-  function appointmentFor(v) {
-    return trips.find(
-      (p) => calendar.open(p) && p.visitor === calendar.guest(v),
-    );
-  }
+  const { visits } = calendar;
+  // The square suits most people, as soon as they are free.
   function later(i, v) {
-    if (
-      appointmentFor(v) ||
-      profiles[i]?.minor ||
-      !enabled.has(i) ||
-      calendar.active(i) ||
-      paired(i)
-    )
-      return;
-    for (
-      let at = Math.ceil((now() + 100) / 30) * 30;
-      at < now() + 1440;
-      at += 30
-    ) {
-      const slot = schedule(s, [i], ["plaza"], at);
-      if (slot && slot.start > now() + 20)
-        return {
-          at,
-          where: "plaza",
-          day: day(at) + 1,
-          time: clock(at),
-          alternative: schedule(s, [i], ["plaza"], at + 60)
-            ? at + 60
-            : undefined,
-        };
-    }
+    if (visits.promised(v)) return;
+    const slot = visits.soonest(i, v);
+    return slot && { at: slot.at, where: "plaza" };
   }
   function invite(i, v, option) {
     if (
       !option ||
       v.chat !== i ||
       !v.inside ||
-      appointmentFor(v) ||
+      visits.promised(v) ||
       !nearPerson(v.people[visitorId], s.people[i])
     )
       return;
-    const p = calendar.propose(
-      i,
-      [],
-      [],
-      ["plaza"],
-      option.at,
-      calendar.guest(v),
-    );
-    if (
-      p &&
-      option.alternative &&
-      schedule(s, [i], p.route, option.alternative)
-    )
-      p.alternative = option.alternative;
-    return p;
+    const slot = visits.check(i, v, [option.where], option.at);
+    return slot.error ? undefined : visits.make(i, v, slot, true);
   }
   function appointment(v, { id, revision, reply }) {
-    const p = appointmentFor(v);
+    const p = visits.promised(v);
     if (!v.inside || !p || id !== p.id || revision !== p.revision)
       return "This invitation has changed.";
     if (reply === "withdraw") {
-      calendar.end(
+      visits.finish(
         p,
         p.consent ? "cancelled" : "declined",
         "Visitor declined or withdrew.",
+        "You called off " + spots[p.where][2] + ".",
       );
       return;
     }
     if (
       p.status !== "inviting" ||
-      now() >= p.deadline ||
       v.chat !== p.organizer ||
       !nearPerson(s.people[p.organizer], v.people[visitorId])
     )
       return "Confirm in person before the invitation expires.";
-    if (reply === "later" && p.revision === 1 && p.alternative) {
-      const slot = schedule(s, p.pair, p.route, p.alternative);
-      if (!slot) return "The later time is unavailable.";
-      Object.assign(p, slot, { revision: 2, alternative: null });
-      record(
-        p.organizer,
-        "counter",
-        "Visitor requested the later offered time.",
-        { private: true, plan: p.id },
-      );
+    if (reply === "later" && p.revision === 1) {
+      const slot = visits.check(p.organizer, v, p.route, p.at + 60);
+      if (slot.error) return slot.error + ".";
+      Object.assign(p, slot, { revision: 2 });
+      record(p.organizer, "counter", "Visitor asked for an hour later.", {
+        private: true,
+        plan: p.id,
+      });
       return;
     }
     if (reply !== "accept") return "Choose whether to confirm.";
-    p.consent = true;
-    p.status = "confirmed";
-    p.members = [p.organizer];
-    record(
-      p.organizer,
-      "plan",
-      "Visitor confirmed the meeting at " + clock(p.at) + ".",
-      { private: true, plan: p.id },
-    );
+    const slot = visits.check(p.organizer, v, p.route, p.at);
+    if (slot.error) return slot.error + ".";
+    visits.settle(p);
     return;
   }
   function visible(v) {
     if (!v.inside) return;
     const me = v.people[visitorId],
-      p = appointmentFor(v);
+      p = visits.promised(v),
+      // News from someone they were to meet, for a couple of hours.
+      sent = trips.find(
+        (q) =>
+          q.visitor === visits.guest(v) &&
+          q.word &&
+          now() - q.word.at < 120 &&
+          v.chat !== q.organizer,
+      );
     const waiting = trips
       .filter((q) => q.status === "meeting" && !q.shelter)
       .flatMap((q) =>
@@ -761,6 +723,7 @@ export function community(options) {
       )
       .map((c) => c.pair);
     return {
+      word: sent && { i: sent.organizer, text: sent.word.text },
       speaking,
       waiting,
       notices: board(me)
@@ -781,7 +744,10 @@ export function community(options) {
             i: p.organizer,
             at: p.at,
             where: p.where,
-            alternative: p.alternative,
+            alternative:
+              p.status === "inviting" && p.revision === 1
+                ? p.at + 60
+                : undefined,
             status: p.status,
           }
         : undefined,
@@ -789,6 +755,7 @@ export function community(options) {
   }
   return {
     pending,
+    visits,
     later,
     invite,
     appointment,

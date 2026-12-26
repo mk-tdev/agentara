@@ -219,7 +219,13 @@ test("visitor invitation is private, requires explicit confirmation, and never m
   assert.equal(p.status, "confirmed");
   assert.deepEqual(s.people[visitorId], before);
   move(s, visitorId, "park");
-  s.time = p.at + 16;
+  // They wait forty minutes before giving up on you.
+  for (const late of [1, 16, 39]) {
+    s.time = p.at + late;
+    c.step();
+    assert.equal(p.status, "meeting");
+  }
+  s.time = p.at + 42;
   c.step();
   assert.equal(p.status, "missed");
 });

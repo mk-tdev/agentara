@@ -13,7 +13,7 @@ import {
 } from "../src/map.js";
 import { everyone, absent } from "../src/crowd.js";
 import { deepAt } from "../src/water.js";
-import { roadAt, slope } from "../src/terrain.js";
+import { roadAt, slope, height } from "../src/terrain.js";
 import {
   rooms,
   pathIn,
@@ -151,6 +151,37 @@ export function transfer(s, p, key) {
 // A horse refuses what it cannot manage, but is never trapped where it stands.
 export const rideable = (s, me, next) =>
   !s.riding || !!me.room || bridle(next) || !bridle(me.pos);
+// The browser walks the visitor with this same code and reports where they
+// are. Over a slow line a report covers a lot of ground, so it comes with the
+// footsteps in between, and those are followed as far as they hold up.
+export function retrace(s, p, via, pos) {
+  const point = (q) =>
+      Array.isArray(q) && q.length === 2 && q.every(Number.isFinite),
+    route = [
+      ...(Array.isArray(via) ? via.slice(0, 200) : []).filter(point),
+      pos,
+    ];
+  let at = p.pos,
+    from = 0;
+  while (from < route.length) {
+    let k = route.length - 1;
+    while (
+      k >= from &&
+      !(
+        distance(at, route[k]) < 3.5 &&
+        walkable(p.room, route[k]) &&
+        rideable(s, { room: p.room, pos: at }, route[k])
+      )
+    )
+      k--;
+    if (k < from) break;
+    at = route[k];
+    from = k + 1;
+  }
+  if (at === p.pos) return false;
+  p.pos = [at[0], at[1]];
+  return true;
+}
 function allowedStep(s, p, next) {
   // Sweep small substeps on both keyboard and automatic routes, even at 4x.
   const key = p.room;
@@ -176,6 +207,17 @@ function allowedStep(s, p, next) {
   }
   return true;
 }
+// On your own two feet outdoors: a walk that looks like one, and a run.
+export const onFoot = { walk: 2.4, run: 6.4 };
+// A trail or a bank can be scrambled up. The face of a cliff cannot, though
+// you can always get back down off one.
+const cliff = 1.9;
+const sheer = (p, next) =>
+  !p.room &&
+  slope(...next) > cliff &&
+  slope(...p.pos) <= cliff &&
+  roadAt(...next).d > 0.5 &&
+  height(...next) > height(...p.pos);
 export function steer(s, p, keys, dt, run = false) {
   const [dx, dz] = keys;
   if (!dx && !dz) return;
@@ -194,7 +236,9 @@ export function steer(s, p, keys, dt, run = false) {
             ? 4
             : ice.on && onRink(...p.pos)
               ? 4.6
-              : 3.2;
+              : run
+                ? onFoot.run / 2
+                : onFoot.walk;
   // Off the paths, a steep bank is a scramble rather than a wall.
   const climb = p.room
     ? 1
@@ -204,10 +248,11 @@ export function steer(s, p, keys, dt, run = false) {
   for (let j = 0; j < n; j++) {
     const [x, z] = p.pos;
     const next = [x + (dx * travel) / n, z + (dz * travel) / n];
-    if (allowedStep(s, p, next)) p.pos = next;
+    const ok = (to) => allowedStep(s, p, to) && !sheer(p, to);
+    if (ok(next)) p.pos = next;
     else if (dx && dz) {
-      if (allowedStep(s, p, [x, next[1]])) p.pos = [x, next[1]];
-      else if (allowedStep(s, p, [next[0], z])) p.pos = [next[0], z];
+      if (ok([x, next[1]])) p.pos = [x, next[1]];
+      else if (ok([next[0], z])) p.pos = [next[0], z];
     }
   }
 }

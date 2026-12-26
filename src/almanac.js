@@ -13,7 +13,7 @@ function chance(day, n) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 export const dayOf = (t) => Math.floor(t / 1440);
-const week = [
+export const week = [
   "Sunday",
   "Monday",
   "Tuesday",

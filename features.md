@@ -97,6 +97,7 @@ Status: **in progress**. See [how to run it](docs/phase-2/local.md).
 ### Built so far
 
 - All 50 residents have their own persona, memory, goals and daily choices, and talk when they meet
+- Residents keep their word to visitors: they change their plans, go where they said, wait for you, or tell you up front why they can’t
 - Two residents can agree on a place and time in their own words, then really go
 - Friendships start from the biographies and grow or cool with every conversation, with a private impression of each person
 - Every spoken line passes a safety check, between residents as well as with visitors

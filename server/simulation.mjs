@@ -19,6 +19,8 @@ import {
   advance,
   transfer,
   rideable,
+  retrace,
+  onFoot,
 } from "./movement.mjs";
 import { admit, travelers } from "./tourists.mjs";
 import { leisure } from "./leisure.mjs";
@@ -610,45 +612,47 @@ export function simulation(s, store, social) {
       ) {
         const p = s.people[i];
         const here = location(p),
-          destination = [
-            "sea",
-            "linden",
-            "park",
-            "beach",
-            "pier",
-            "stage",
-            "bridge",
-            "garden",
-            "overlook",
-            "churchyard",
-            "plaza",
-          ]
-            .filter((k) => distance(here, spots[k]) > 12)
-            .sort(
-              (a, b) => distance(here, spots[a]) - distance(here, spots[b]),
-            )[0];
-        const [x, z] = spots[destination];
+          agreed = social?.headed?.(i, s),
+          goal =
+            agreed ??
+            [
+              "sea",
+              "linden",
+              "park",
+              "beach",
+              "pier",
+              "stage",
+              "bridge",
+              "garden",
+              "overlook",
+              "churchyard",
+              "plaza",
+            ]
+              .filter((k) => distance(here, spots[k]) > 12)
+              .sort(
+                (a, b) => distance(here, spots[a]) - distance(here, spots[b]),
+              )[0];
+        const [x, z] = spots[goal];
         stop();
         s.companion = i;
         if (!social) s.speed = 1;
+        if (rooms[goal]) destination(town, i, goal);
+        else journey(p, null, [x, z]);
+        p.target = goal;
         p.status = "Walking with " + you(s);
-        p.target = destination;
-        journey(p, null, [x, z]);
         journey(
           visitor,
-          null,
-          [
-            [x - 0.94, z + 0.25],
-            [x + 0.94, z],
-            [x, z - 1],
-            [x, z + 1],
-          ].find((v) => free(v)) || [x, z],
+          rooms[goal] ? goal : null,
+          rooms[goal]
+            ? [0, rooms[goal].d / 2 - 1.6]
+            : [
+                [x - 0.94, z + 0.25],
+                [x + 0.94, z],
+                [x, z - 1],
+                [x, z + 1],
+              ].find((v) => free(v)) || [x, z],
         );
-        log(
-          s,
-          i,
-          "Joined " + you(s) + " for a walk to " + spots[destination][2],
-        );
+        log(s, i, "Joined " + you(s) + " for a walk to " + spots[goal][2]);
         befriend(s, i);
       }
       // Walk down to a rowboat together, then push off.
@@ -715,8 +719,6 @@ export function simulation(s, store, social) {
         if (walkable(key, pos)) journey(visitor, key, pos);
         return balked();
       }
-      // The browser walks the visitor with the same collision code and reports
-      // where they are. Accept only a plausible, unobstructed step.
       if (
         action === "move" &&
         Array.isArray(pos) &&
@@ -726,12 +728,7 @@ export function simulation(s, store, social) {
         (room || null) === (visitor.room || null)
       ) {
         if (visitor.trip || follow != null || s.companion != null) stop();
-        if (
-          distance(visitor.pos, pos) < 3.5 &&
-          walkable(visitor.room, pos) &&
-          rideable(s, visitor, pos)
-        ) {
-          visitor.pos = pos;
+        if (retrace(s, visitor, data.via, pos)) {
           // Walking off is how you get up.
           if (visitor.at || visitor.pose) stop();
           if (Number.isFinite(angle)) visitor.angle = angle;
@@ -777,7 +774,7 @@ export function simulation(s, store, social) {
             s,
             visitor,
             dt *
-              (visitor.room ? 2.4 : s.riding ? 4 : 3.2) *
+              (visitor.room ? 2.4 : s.riding ? 4 : onFoot.walk) *
               (follow == null ? Math.max(1, speed) : 1),
           );
         else {

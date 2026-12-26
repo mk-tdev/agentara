@@ -392,7 +392,7 @@ export async function makePerson(i, as) {
         pace = rate;
       if (speed > 0.15) {
         const child = tall < 1.45 ? 0.78 : 1;
-        if (speed / child > 2.7) {
+        if (speed / child > 3) {
           clip = "run";
           pace = Math.min(1.9, speed / (3.6 * child));
         } else {

@@ -549,11 +549,6 @@ const server = http.createServer(async (req, res) => {
             { error: "Ask the resident if they would like to walk first." },
             403,
           );
-        if (
-          social &&
-          ["invite", "talk", "leave", "close", "restart"].includes(action)
-        )
-          social.clearOffer(v);
         if (action === "appointment" && social) {
           const error = social.appointment(v, data);
           if (error) return send({ error }, 400);
@@ -753,10 +748,10 @@ const server = http.createServer(async (req, res) => {
       path === "/favicon.ico"
         ? "agentara-icon.png"
         : path === "/"
-        ? "index.html"
-        : path === "/mission" && social
-          ? "mission.html"
-          : path.slice(1);
+          ? "index.html"
+          : path === "/mission" && social
+            ? "mission.html"
+            : path.slice(1);
     if (!social && file.startsWith("mission.")) return send({}, 404);
     if (path === "/" && !tokenOf(req))
       res.setHeader("Set-Cookie", issue(secure).cookie);

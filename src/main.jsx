@@ -155,6 +155,7 @@ import {
   onIsle,
 } from "./map.js";
 import "@fontsource-variable/overpass/index.css";
+import { makeOutbox } from "./outbox.js";
 import "./style.css";
 
 const world = { selected: null, labels: false, posts: true, avatars: [] };
@@ -176,22 +177,16 @@ async function post(path, body) {
   if (data.error) throw Error(data.error);
   return data;
 }
-const action = (action, data = {}) =>
-  post("action", { action, ...data }).catch((e) => notify(e.message));
-// Position reports never queue up. If one is in flight, only the newest waits.
-let inFlight = false,
-  waiting = null;
-world.send = async (name, data) => {
-  if (inFlight) return (waiting = [name, data]);
-  inFlight = true;
-  await post("action", { action: name, ...data }).catch(() => {});
-  inFlight = false;
-  if (waiting) {
-    const next = waiting;
-    waiting = null;
-    world.send(...next);
-  }
-};
+const action = (name, data) =>
+  outbox.send(name, data).catch((e) => notify(e.message));
+// Everything you do goes out in the order you did it, so a door is knocked on
+// where you stand and not where you stood.
+const outbox = makeOutbox((name, data) =>
+  post("action", { action: name, ...data }),
+);
+world.trail = outbox.trail;
+world.unsettled = outbox.unsettled;
+world.send = (name, data) => outbox.send(name, data).catch(() => {});
 // Which page this is. The valley rests while nobody is looking at any of them.
 const tab = crypto.randomUUID();
 
@@ -274,7 +269,7 @@ function Appointment({ p, chat }) {
   return (
     <section className="appointment">
       <strong>
-        {open ? "Invitation" : "Meeting"} · {first(p.i)}
+        {open ? "Invitation" : "Plan"} · {first(p.i)}
       </strong>
       <span>
         Day {Math.floor(p.at / 1440) + 1} · {clock(p.at)} · {place(p.where)}
@@ -293,7 +288,13 @@ function Appointment({ p, chat }) {
           )}
         </>
       ) : (
-        <small>Arrive in person within 15 valley minutes.</small>
+        <small>
+          {p.status === "together"
+            ? "You are here together."
+            : p.status === "meeting"
+              ? first(p.i) + " is on the way or already waiting."
+              : first(p.i) + " will be there, and wait 40 minutes."}
+        </small>
       )}
       <button className="link" onClick={() => respond("withdraw")}>
         {open ? "Decline" : "Withdraw"}
@@ -303,11 +304,22 @@ function Appointment({ p, chat }) {
 }
 function Neighborhood({ info }) {
   if (!info) return null;
-  const { appointment, waiting, speaking, notices } = info;
-  if (!appointment && !waiting.length && !speaking.length && !notices.length)
+  const { appointment, word, waiting, speaking, notices } = info;
+  if (
+    !appointment &&
+    !word &&
+    !waiting.length &&
+    !speaking.length &&
+    !notices.length
+  )
     return null;
   return (
     <aside className="nearby-life">
+      {word && (
+        <p role="status">
+          <b>{first(word.i)} sent word</b> “{word.text}”
+        </p>
+      )}
       {appointment && <Appointment p={appointment} />}
       {!!notices.length && (
         <details>
@@ -544,13 +556,18 @@ function Chat({ i, close, ai, settings, adrift }) {
               onClick={() => action("invite", { i, offer })}
               disabled={waiting || adrift}
             >
-              Start walk with {first(i)}
+              {world.state.neighborhood?.appointment
+                ? "Go to " +
+                  place(world.state.neighborhood.appointment.where) +
+                  " with "
+                : "Set off with "}
+              {first(i)}
             </button>
           ) : (
             <small>
               Ask about life in the valley
               {!folk[i].minor && !folk[i].tourist
-                ? " or invite " + first(i) + " for a walk"
+                ? ", go somewhere together or arrange to meet"
                 : ""}
               .
             </small>
@@ -1046,7 +1063,11 @@ const moves = new Set([
   "arrowdown",
   "arrowleft",
   "arrowright",
+  "=",
+  "-",
 ]);
+// Plus and minus are the same keys with and without Shift.
+const plain = { "+": "=", _: "-" };
 function App() {
   const [, render] = useState(0),
     [trail, go] = useState(() =>
@@ -1168,9 +1189,10 @@ function App() {
     document.addEventListener("visibilitychange", turned);
     for (const n of ["pointermove", "pointerdown", "keydown", "wheel"])
       addEventListener(n, seen, { passive: true });
-    const typing = (e) => e.target.matches?.("input,textarea");
+    const typing = (e) => e.target.matches?.("input,textarea,select");
     function key(e) {
-      const k = e.key.toLowerCase();
+      const typed = e.key.toLowerCase(),
+        k = plain[typed] ?? typed;
       if (world.quiet) {
         // Whatever you press only brings you back.
         if (e.type === "keydown") {
@@ -2507,10 +2529,10 @@ function App() {
                 <table>
                   <tbody>
                     {[
-                      ["Move", "W A S D or arrows"],
-                      ["Look around", "Drag"],
+                      ["Move", "W A S D"],
+                      ["Turn the view, look up, down", "Arrows, or drag"],
                       ["Slide the view", "Right-drag"],
-                      ["Closer, farther", "Scroll or pinch"],
+                      ["Closer, farther", "+ and −, scroll or pinch"],
                       ["Up, down (from above)", "E, Q"],
                       ["Faster", "Hold Shift"],
                       ["Long walks", "Run time at 4×"],

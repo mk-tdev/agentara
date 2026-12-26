@@ -16,15 +16,15 @@ Use Node 24. Run `npm ci` on a fresh checkout, then `npm run dev`, and open http
 
 ## Getting around
 
-|                 | From above                             | On foot                                |
-| --------------- | -------------------------------------- | -------------------------------------- |
-| Move            | W A S D or arrows, right-drag to slide | W A S D or arrows, or click the ground |
-| Look            | Drag, in any direction                 | Drag                                   |
-| Closer, farther | Scroll or pinch                        | Scroll, V for first person             |
-| Up, down        | E, Q                                   |                                        |
-| Faster          | Hold Shift                             | Hold Shift                             |
-| Go somewhere    | Double-click, the map, or a signpost   | The map, or Walk here on a place card  |
-| Doors, talking  | Look inside on a place card            | F for doors, E to talk                 |
+|                 | From above                           | On foot                               |
+| --------------- | ------------------------------------ | ------------------------------------- |
+| Move            | W A S D, right-drag to slide         | W A S D, or click the ground          |
+| Look            | Arrows, or drag in any direction     | Arrows, or drag                       |
+| Closer, farther | + and −, scroll or pinch             | + and −, scroll, V for first person   |
+| Up, down        | E, Q                                 |                                       |
+| Faster          | Hold Shift                           | Hold Shift                            |
+| Go somewhere    | Double-click, the map, or a signpost | The map, or Walk here on a place card |
+| Doors, talking  | Look inside on a place card          | F for doors, E to talk                |
 
 Escape steps back. Click a resident to meet them. **People** and **Places** list everyone and everywhere, and **News** shows what has been happening. Time can be paused or run at 2× and 4×.
 

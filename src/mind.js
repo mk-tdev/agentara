@@ -297,6 +297,15 @@ export function thoughts(i, mind, data) {
           first(plan.pair.find((k) => k !== i)),
         weight: 0.65,
       });
+  for (const plan of data.community?.trips ?? [])
+    if (plan.visitor != null && plan.organizer === i && plan.ended == null)
+      add("wants", "trip" + plan.id, {
+        kind: "plan",
+        plan,
+        at: plan.at,
+        label: plan.status === "together" ? "With a visitor" : "Meet a visitor",
+        weight: 0.75,
+      });
 
   const keep = { memories: 20, private: 8, wants: 8 };
   return Object.keys(lobes).flatMap((k) => {

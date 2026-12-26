@@ -15,6 +15,7 @@ import {
   travel,
 } from "./commitments.mjs";
 import { experience, preference } from "./bonds.mjs";
+import { promises } from "./promises.mjs";
 
 export const stops = [
   "plaza",
@@ -105,13 +106,16 @@ export function outings({
   const trips = state.trips;
   const open = (p) => p.ended == null;
   const accepted = (p, i) => p.answers[i] === "yes";
-  const active = (i) => trips.find((p) => open(p) && accepted(p, i));
+  // The next thing in their calendar, whichever was agreed first.
+  const active = (i) => {
+    let next;
+    for (const p of trips)
+      if (open(p) && accepted(p, i) && !(next?.at <= p.at)) next = p;
+    return next;
+  };
   const ready = (p, i) =>
     !paired(i) &&
     !trips.some((q) => q !== p && open(q) && accepted(q, i) && overlaps(p, q));
-  const guest = (v) => v.guest?.id ?? 0;
-  const viewer = (p) =>
-    visiting().find((v) => guest(v) === p.visitor && v.inside);
   function log(p, kind, text, by) {
     p.history.push({ minute: now(), kind, by, revision: p.revision, text });
     for (const i of p.pair)
@@ -135,12 +139,22 @@ export function outings({
     p.ended = now();
     log(p, "outcome", why);
   }
-  function propose(i, party, optional, route, at, visitor) {
-    if (
-      !Array.isArray(party) ||
-      !Array.isArray(optional) ||
-      (!party.length && visitor == null)
-    )
+  const visits = promises({
+    s,
+    m,
+    now,
+    record,
+    occupied,
+    paired,
+    visiting,
+    enabled,
+    trips,
+    open,
+    log,
+    end,
+  });
+  function propose(i, party, optional, route, at) {
+    if (!Array.isArray(party) || !Array.isArray(optional) || !party.length)
       return;
     const pair = [i, ...party, ...optional];
     if (
@@ -174,7 +188,6 @@ export function outings({
       ...slot,
       id: ++m.sequence,
       pair,
-      visitor,
       optional,
       route: [...route],
       where: route[0],
@@ -201,11 +214,7 @@ export function outings({
     return p;
   }
   function confirm(p) {
-    if (
-      p.pair.some((i) => !p.optional.includes(i) && !accepted(p, i)) ||
-      (p.visitor != null && !p.consent)
-    )
-      return;
+    if (p.pair.some((i) => !p.optional.includes(i) && !accepted(p, i))) return;
     if (now() < p.deadline && p.optional.some((i) => !p.answers[i])) return;
     const attending = p.pair.filter((i) => accepted(p, i));
     if (attending.some((i) => !ready(p, i)))
@@ -267,7 +276,6 @@ export function outings({
         where: path[0],
         revision: p.revision + 1,
         answers: { [i]: "yes" },
-        consent: false,
         sent: now(),
         deadline: Math.min(slot.start - 1, now() + 20),
       });
@@ -322,6 +330,7 @@ export function outings({
     log(p, "plan", reason ?? "All agreed stops reached. Heading home.");
   }
   function update(p) {
+    if (p.visitor != null) return visits.accompany(p);
     const t = now();
     if (p.status === "inviting") {
       for (const i of p.pair) {
@@ -389,8 +398,6 @@ export function outings({
       for (const i of p.members) prepareTravel(s, p, i, t, occupied, record);
     const goal = p.route[p.index];
     if (wetOut(t, s.sky) && !rooms[goal] && !p.shelter) {
-      if (p.visitor != null)
-        return end(p, "cancelled", "Rain cancelled the outdoor meeting.");
       if (p.members.some((i) => s.people[i].room === "cable")) return;
       if (
         p.members.every((i) => location(s.people[i])[1] > -70) &&
@@ -409,14 +416,6 @@ export function outings({
       );
     const stop = p.shelter ?? goal;
     if (!p.members.every((i) => here(s.people[i], stop))) return;
-    if (p.visitor != null) {
-      const visitor = viewer(p)?.people[visitorId];
-      if (
-        !here(visitor, stop) ||
-        !nearPerson(visitor, s.people[p.organizer], 5)
-      )
-        return;
-    }
     if (t < p.at || t < (p.resume ?? 0)) return;
     if (p.index === 0 && !p.shelter) {
       p.metAt = t;
@@ -448,6 +447,7 @@ export function outings({
   }
   function wait(i) {
     const p = active(i);
+    if (p?.visitor != null) return visits.wait(p);
     if (!p || p.status !== "walking" || p.shelter) return false;
     const a = s.people[i],
       dest = spots[target(i)];
@@ -546,7 +546,8 @@ export function outings({
     target,
     wait,
     ride,
-    guest,
+    visits,
+    guest: visits.guest,
     open,
     end,
   };

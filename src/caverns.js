@@ -294,11 +294,9 @@ export const hatchNear = (me) =>
 export const den = { x: 50, y: 86.5, z: -225.2, w: 1.5, h: 2.75 },
   well = { x: hatch[0], z: hatch[1] - 1.6, r: 0.95 };
 // Walking into the dark is how you go in.
-export const entering = ([x, z], angle) =>
-  z < den.z - 0.15 &&
-  z > den.z - 3 &&
-  Math.abs(x - den.x) < 1.4 &&
-  Math.cos(angle) < -0.4;
+export const inMouth = ([x, z]) =>
+  z < den.z && z > den.z - 3 && Math.abs(x - den.x) < den.w + 0.15;
+export const entering = (pos, angle) => inMouth(pos) && Math.cos(angle) < -0.2;
 const n = (v) => v.toFixed(3);
 export const cutGLSL = `
 if(vW.z<${n(den.z)}&&vW.z>${n(den.z - 5)}&&vW.y>${n(den.y - 0.3)}){
