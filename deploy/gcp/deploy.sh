@@ -112,7 +112,8 @@ for asset in main.js mission.js agentara-icon.png; do
 done
 [[ $(curl -fsS --max-time 10 -o /dev/null -w '%{http_code}' "$origin/_ready") == 204 ]]
 for path in / /mission '/?rest'; do
-  curl -fsS --max-time 10 "$origin$path" | grep -Fq '/agentara-icon.png'
+  curl -fsS --max-time 10 "$origin$path" > "$work/public-page.html"
+  grep -Fq '/agentara-icon.png' "$work/public-page.html"
 done
 [[ $(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data '{"action":"overview"}' "$origin/control") == 401 ]]
 complete=true
