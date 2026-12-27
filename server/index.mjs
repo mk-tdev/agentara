@@ -246,7 +246,10 @@ async function reset(data) {
     guests = gather();
     frame = 0;
     await social.save();
-    for (const { res } of clients) res.write("event: rebirth\ndata: {}\n\n");
+    // These pages belong to visitors of the old valley. Kept open, they would
+    // go on answering for whoever comes back with the same cookie.
+    for (const { res } of clients) res.end("event: rebirth\ndata: {}\n\n");
+    clients.clear();
     return { generation: social.generation };
   } catch {
     failed = true;
