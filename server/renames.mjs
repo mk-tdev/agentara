@@ -57,10 +57,15 @@ export async function settleNames(db) {
     // An unfamiliar roster is for society() to refuse.
     if (JSON.stringify(names) !== JSON.stringify(profiles.map((p) => p.id)))
       return 0;
+    const changed = profiles.filter((p, i) => called[i] !== p.name).length;
+    if (!changed) return 0;
+    // An earlier version may have reopened the valley after a change of name
+    // and written the first names again.
     const pairs = profiles.flatMap((p, i) =>
-      called[i] === p.name ? [] : [[called[i], p.name]],
+      [...new Set([p.id, called[i]])]
+        .filter((was) => was !== p.name)
+        .map((was) => [was, p.name]),
     );
-    if (!pairs.length) return 0;
     const { text, deep, known } = renamer(pairs);
     const mention = known.map(literal).join("|");
 
@@ -142,6 +147,6 @@ export async function settleNames(db) {
       }),
       JSON.stringify(deep(row.overview)),
     ]);
-    return pairs.length;
+    return changed;
   });
 }

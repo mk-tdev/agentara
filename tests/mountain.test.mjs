@@ -72,12 +72,12 @@ test("walking to the summit collects the stamps along the way", () => {
   ]);
 });
 test("hikers leave enough daylight to get home, and small children stay low", () => {
-  const theo = profiles.find((p) => p.name === "Theo Martin"),
+  const guide = profiles.find((p) => p.name === "Sathish"),
     leo = profiles.find((p) => p.name === "Leo Silva"),
     from = spots.plaza;
-  assert.ok(feasible(theo, from, "summit", 480));
-  assert.ok(!feasible(theo, from, "summit", 960));
-  assert.ok(!feasible(theo, from, "summit", 200));
+  assert.ok(feasible(guide, from, "summit", 480));
+  assert.ok(!feasible(guide, from, "summit", 960));
+  assert.ok(!feasible(guide, from, "summit", 200));
   assert.ok(!feasible(leo, from, "summit", 480));
   assert.ok(minutes(from, spots.summit) > 2 * minutes(from, spots.falls));
 });

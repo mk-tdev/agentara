@@ -50,7 +50,7 @@ const cast = `
 18|Beatriz Costa|35|woman|Chef_Female_01|Chef|lunch|660|Exacting|Earn a star with lake fish|grocer pier garden|Cooking the trout special|Fierce in the kitchen, tender outside it|Turned down a hotel chain to cook what was caught that morning.
 18|Ruben Costa|36|man|Male_Adult_07|Fisher|pier|330|Unhurried|Prove the big pike exists|jetty dock lunch|Hauling in nets|Slow, dry, watches the water|Saw Gustav once. Nobody but Finn believes him.
 19|Henrik Lund|66|man|Gardener_Male_01|Gardener|garden|450|Content|Grow a pumpkin over 100 kilos|park linden orchard|Weeding the beds|Talks about plants as if they were neighbors|Retired twice. Tends the park because it would miss him.
-20|Theo Martin|24|man|Male_Adult_06|Mountain guide|lookout|540|Adventurous|Keep the hut open all winter|coffee gym cinema summit hut|Checking trail markers|Enthusiastic, understates danger|Pulls espresso shifts in winter and lives on the mountain all summer.
+20|Sathish|33|man|Host_Male_02|Mountain guide|lookout|540|Adventurous|Keep the hut open all winter|coffee gym cinema summit hut|Checking trail markers|Enthusiastic, understates danger|Pulls espresso shifts in winter and lives on the mountain all summer.
 21|Freya Thornton|29|woman|Female_Adult_15|Reporter|hall|540|Inquisitive|Break a story bigger than the goose|plaza coffee lunch church eagle|Interviewing residents|Follow-up questions, always|Writes, prints and delivers the weekly Lake Letter by herself.
 22|Ruth Adler|52|woman|Business_Female_04|Pastor|church|540|Kind|Fix the roof before snow|churchyard clinic park|Preparing Sunday|Unshockable, wonderful listener|A former lawyer. Says the hours are worse and the clients are better.
 `;
@@ -75,7 +75,7 @@ Grace Okafor+Ruth Adler: walk the lakefront after hard days
 Henrik Lund+Yasmin Haddad: plan the medicinal garden
 Claire Moreau+Hana Park: trade books they refuse to sell
 Marco Rossi+Walter Huber: play cards, never settle up
-Theo Martin+Petra Novak: she taught him the mountain
+Sathish+Petra Novak: she taught him the mountain
 Muthu+Emil Huber: the only one Emil has told about leaving
 Kwame Mensah+Hilde Weber: she dances whenever he rehearses
 Tom Reyes+Mateo Silva: first coffee of every shift
@@ -84,7 +84,7 @@ Mia Keller+Layla Haddad: best friends, writing a book about birds
 Emeka Okafor+Leo Silva: building the swimming robot
 `;
 // Saved worlds know people by the name they had when they arrived.
-const arrived = { Muthu: "Arjun Singh" };
+const arrived = { Muthu: "Arjun Singh", Sathish: "Theo Martin" };
 const spotAlias = { swim: "beach" };
 const rows = cast
   .trim()
@@ -151,8 +151,8 @@ export const profiles = rows.map(
             ? 0.95
             : age > 74
               ? 0.96
-              : // The valley's host stands 168 cm.
-                avatar === "Host_Male_01"
+              : // Muthu stands 168 cm and Sathish 167.
+                avatar.startsWith("Host_")
                 ? 0.92
                 : 1,
     };

@@ -5,6 +5,14 @@ import assert from "node:assert/strict";
 import pg from "pg";
 import { createHash } from "node:crypto";
 const { PHASE2_OWNER_TOKEN: token, PHASE2_DATABASE_URL: dbUrl } = process.env;
+// A release may give residents new names, and the valley's history follows.
+// Old and new names count as the same here. Every other word must match.
+const renamed =
+  /(?<![\p{L}\p{N}])(?:Arjun Singh|Arjun|Singh|Muthu|Theo Martin|Theo|Martin|Sathish)(?![\p{L}\p{N}])/gu;
+const unnamed = (row) =>
+  JSON.stringify(row, (_, v) =>
+    typeof v === "string" ? v.replace(renamed, "·") : v,
+  );
 function request(action, cookie = "") {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -49,7 +57,8 @@ if (process.env.VERIFY_SOCIETY === "1") {
 }
 if (process.env.VERIFY_OBSERVATION === "1") {
   assert.equal((await request({ action: "observe" })).status, 401);
-  if (process.env.VERIFY_RECONNECT !== "1") assert.equal(data.telemetry.streams, 0);
+  if (process.env.VERIFY_RECONNECT !== "1")
+    assert.equal(data.telemetry.streams, 0);
   for (const action of ["observe", "compare", "export", "routing"]) {
     const check = await request({ action, actor: 16 }, login.cookie);
     assert.equal(check.status, 200);
@@ -147,15 +156,19 @@ try {
     "pilot_spend",
     "pilot_routes",
     "pilot_credentials",
-    "pilot_prompts",
-    "pilot_events",
-    "chats",
   ]) {
     const { rows } = await db.query(
       "SELECT to_jsonb(t)::text AS row FROM " + table + " t ORDER BY 1",
     );
     hash.update(table);
     for (const r of rows) hash.update(r.row);
+  }
+  for (const table of ["pilot_prompts", "pilot_events", "chats"]) {
+    const { rows } = await db.query(
+      "SELECT to_jsonb(t) AS row FROM " + table + " t",
+    );
+    hash.update(table);
+    for (const r of rows.map((r) => unnamed(r.row)).sort()) hash.update(r);
   }
   hash.update(JSON.stringify(data.plans.map((p) => [p.id, p.status, p.at])));
   if (process.env.VERIFY_DEPLOY === "1") {

@@ -50,7 +50,7 @@
 | H-17 · Heather House | [Tom Reyes](#r-042-tom-reyes) · C / [Elena Reyes](#r-043-elena-reyes) · D / [Nina Reyes](#r-044-nina-reyes) · D |
 | H-18 · Millstone House | [Beatriz Costa](#r-045-beatriz-costa) · D / [Ruben Costa](#r-046-ruben-costa) · C |
 | H-19 · Harbour House | [Henrik Lund](#r-047-henrik-lund) · C |
-| H-20 · Lantern House | [Theo Martin](#r-048-theo-martin) · D |
+| H-20 · Lantern House | [Sathish](#r-048-sathish) · D |
 | H-21 · Cedar House | [Freya Thornton](#r-049-freya-thornton) · D |
 | H-22 · Huber Farmhouse | [Ruth Adler](#r-050-ruth-adler) · D |
 
@@ -83,7 +83,7 @@ Open the five-person pilot. Verify one mixed-provider conversation, a conflict, 
 **45 · Park ranger · Thistle House** · Ranger Cabin 07:30–14:50 · `petra-novak`
 
 - **Goal and voice.** Bring back the lynx. Vigilant. Plain-spoken, notices sounds first.
-- **Authored ties.** Mei Tanaka — meet at dawn before anyone is up. Theo Martin — she taught him the mountain.
+- **Authored ties.** Mei Tanaka — meet at dawn before anyone is up. Sathish — she taught him the mountain.
 - **Decision cue.** Separates ranger duty, firsthand evidence and personal advice.
 - **Test opportunity.** Respond to Kenji's route question or invite Mei out at dawn.
 - **Check the record.** Record the observed checkpoint and time. Advice is distinct from accepting an invitation.
@@ -540,9 +540,9 @@ Activate the remaining 25 after the workload and privacy gates pass. Include a f
 - **Test opportunity.** Ask Ruben about the catch and Rosa about a tasting.
 - **Check the record.** A verbal report cannot create fresh fish, a sale or an award.
 
-### R-048 Theo Martin
+### R-048 Sathish
 
-**24 · Mountain guide · Lantern House** · Valley Lookout 09:00–16:20 · `theo-martin`
+**33 · Mountain guide · Lantern House** · Valley Lookout 09:00–16:20 · `sathish`
 
 - **Goal and voice.** Keep the hut open all winter. Adventurous. Enthusiastic, understates danger.
 - **Authored ties.** Petra Novak — she taught him the mountain.

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { settleNames, renamer } from "../server/renames.mjs";
@@ -81,7 +82,37 @@ test("a saved valley opens after a resident takes a new name", async (t) => {
     [emil, "pair-" + vet, digest(note)],
   );
 
-  assert.equal(await settleNames(db), 1);
+  // Releasing a new name must not look like losing history.
+  const script = await readFile("deploy/gcp/verify.mjs", "utf8"),
+    [, source] = script.match(/const renamed =\s*\/(.+)\/gu;/),
+    renamed = new RegExp(source, "gu");
+  for (const p of profiles.filter((p) => p.id !== p.name))
+    for (const word of [p.id, ...p.id.split(" "), p.name])
+      assert.equal(word.replace(renamed, ""), "", word);
+  const history = async () => {
+    const all = [];
+    for (const table of ["pilot_events", "chats", "pilot_prompts"]) {
+      const { rows } = await db.query(
+        `SELECT to_jsonb(t) AS row FROM ${table} t`,
+      );
+      all.push(
+        rows
+          .map((r) =>
+            JSON.stringify(r.row, (_, v) =>
+              typeof v === "string" ? v.replace(renamed, "·") : v,
+            ),
+          )
+          .sort(),
+      );
+    }
+    return all;
+  };
+  const before = await history();
+  assert.equal(
+    await settleNames(db),
+    profiles.filter((p) => p.id !== p.name).length,
+  );
+  assert.deepEqual(await history(), before);
   assert.equal(await settleNames(db), 0, "only once");
   for (const [table, column] of [
     ["town", "data"],
@@ -103,6 +134,22 @@ test("a saved valley opens after a resident takes a new name", async (t) => {
     "the previous version still opens it",
   );
   assert.equal(saved.called[vet], "Muthu");
+  // An older version reopened the valley and wrote the first name again. The
+  // next change of name sweeps it up.
+  await db.query(
+    "INSERT INTO chats(resident,message,reply,at_minute) VALUES($1,'Seen Arjun?','No',610)",
+    [emil],
+  );
+  const guide = profiles.findIndex((p) => p.id === "Theo Martin");
+  await db.query(
+    "UPDATE pilot_state SET minds=jsonb_set(minds,$1,'\"Theo Martin\"')",
+    [["called", String(guide)]],
+  );
+  assert.equal(await settleNames(db), 1);
+  const { rows: swept } = await db.query(
+    "SELECT message FROM chats WHERE at_minute=610",
+  );
+  assert.equal(swept[0].message, "Seen Muthu?");
   assert.equal(saved.people[emil].memory[0].text, "Told Muthu about leaving");
   assert.equal(saved.people[emil].links[vet], 7);
 
