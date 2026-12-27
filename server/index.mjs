@@ -19,6 +19,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { directory, mainIdle, guestIdle, inactivity } from "./sessions.mjs";
 import { tariff } from "./models.mjs";
 import { seedWorld } from "./entropy.mjs";
+import { settleNames } from "./renames.mjs";
 import { fresh } from "./simulation.mjs";
 import { setTimeout as wait } from "node:timers/promises";
 const guestWorld = !!workerData?.bridge;
@@ -58,6 +59,7 @@ const store = await openStore(
   },
   db,
 );
+if (phase2 && !guestWorld) await settleNames(db);
 const previous = await store.load();
 let s =
   phase2 && !previous

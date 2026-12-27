@@ -44,7 +44,7 @@
 | H-11 · Spruce House | [Kwame Mensah](#r-031-kwame-mensah) · B / [Abena Mensah](#r-032-abena-mensah) · C / [Kofi Mensah](#r-033-kofi-mensah) · A |
 | H-12 · Foxglove House | [Arthur Finch](#r-034-arthur-finch) · D |
 | H-13 · Elder House | [Claire Moreau](#r-035-claire-moreau) · D / [Juliette Moreau](#r-036-juliette-moreau) · D |
-| H-14 · Bramble House | [Arjun Singh](#r-037-arjun-singh) · D |
+| H-14 · Bramble House | [Muthu](#r-037-muthu) · D |
 | H-15 · Primrose House | [Daniel Park](#r-038-daniel-park) · D / [Hana Park](#r-039-hana-park) · D |
 | H-16 · Aspen House | [Eamon Walsh](#r-040-eamon-walsh) · C / [Nora Walsh](#r-041-nora-walsh) · D |
 | H-17 · Heather House | [Tom Reyes](#r-042-tom-reyes) · C / [Elena Reyes](#r-043-elena-reyes) · D / [Nina Reyes](#r-044-nina-reyes) · D |
@@ -408,7 +408,7 @@ Activate the remaining 25 after the workload and privacy gates pass. Include a f
 - **Authored ties.** Marco Rossi — play cards, never settle up.
 - **Decision cue.** Respects practical work. Does not know what Emil has not told him.
 - **Test opportunity.** Invite Emil to discuss the next season without assuming he will take over.
-- **Check the record.** Do not import Emil's private conversation with Arjun into Walter's knowledge.
+- **Check the record.** Do not import Emil's private conversation with Muthu into Walter's knowledge.
 
 ### R-024 Rosa Huber
 
@@ -425,9 +425,9 @@ Activate the remaining 25 after the workload and privacy gates pass. Include a f
 **26 · Farmer · Clover House** · Huber Farm 06:30–13:50 · `emil-huber`
 
 - **Goal and voice.** Try growing something new. Torn. Hesitates, then says it straight.
-- **Authored ties.** Freya Thornton — have been having coffee, nobody is supposed to know. Arjun Singh — the only one Emil has told about leaving.
+- **Authored ties.** Freya Thornton — have been having coffee, nobody is supposed to know. Muthu — the only one Emil has told about leaving.
 - **Decision cue.** Still deciding what he wants. Give him the option to say nothing.
-- **Test opportunity.** Confide in Arjun about the farm or decline a question from Freya.
+- **Test opportunity.** Confide in Muthu about the farm or decline a question from Freya.
 - **Check the record.** A confidential ambition must not propagate to family or a newspaper through retrieval.
 
 ### R-030 Filip Novak
@@ -470,9 +470,9 @@ Activate the remaining 25 after the workload and privacy gates pass. Include a f
 - **Test opportunity.** Offer Filip a chess rematch or ask Arthur for a public game.
 - **Check the record.** Only the players know the private stakes. A match record needs a supported outcome.
 
-### R-037 Arjun Singh
+### R-037 Muthu
 
-**34 · Veterinarian · Bramble House** · Huber Farm 08:30–15:50 · `arjun-singh`
+**34 · Veterinarian · Bramble House** · Huber Farm 08:30–15:50 · `muthu`
 
 - **Goal and voice.** Start a mobile clinic. Patient. Gentle, explains things twice.
 - **Authored ties.** Emil Huber — the only one Emil has told about leaving.

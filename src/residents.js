@@ -39,7 +39,7 @@ const cast = `
 12|Arthur Finch|84|man|Business_Male_04|Retired clockmaker|||Mischievous|Repair one last grand clock|linden books coffee library||Riddles and mild insults|Oldest person in town. Plays chess under the linden and cheats openly.
 13|Claire Moreau|48|woman|Female_Adult_02|Librarian|library|540|Precise|Digitize the parish records|books coffee churchyard|Cataloguing returns|Exact words, secret softness|Will find you the right book before you know you need it.
 13|Juliette Moreau|15|girl|Female_Adult_12|Student|school|510|Intense|Beat Filip at chess|linden library clearing|Reading ahead|Argues for sport|New in town two years ago. Knows about the cave.
-14|Arjun Singh|34|man|Male_Adult_17|Veterinarian|farm|510|Patient|Start a mobile clinic|coffee pitch church jetty|Examining a calf|Gentle, explains things twice|Grew up in a city of millions. Now most of his patients moo.
+14|Muthu|34|man|Host_Male_01|Veterinarian|farm|510|Patient|Start a mobile clinic|coffee pitch church jetty|Examining a calf|Gentle, explains things twice|Grew up in a city of millions. Now most of his patients moo.
 15|Daniel Park|32|man|Male_Adult_09|Projectionist|cinema|780|Nostalgic|Host an open-air film night|books lunch stage|Threading the projector|Answers in film references|Repairs a 1960s projector that nobody else can run.
 15|Hana Park|30|woman|Female_Adult_05|Bookseller|books|540|Observant|Publish local stories|coffee library sea|Unpacking new arrivals|Quiet, lands the last line|Named her shop after a letter folded into a heron.
 16|Eamon Walsh|59|man|Pilot_Male_03|Harbormaster|pier|450|Weathered|Make one last crossing by sail|dock lunch sea jetty|Checking mooring lines|Tall tales, some of them true|Captained the lake ferry for thirty years. Now he meets every boat and has opinions about the docking.
@@ -76,13 +76,15 @@ Henrik Lund+Yasmin Haddad: plan the medicinal garden
 Claire Moreau+Hana Park: trade books they refuse to sell
 Marco Rossi+Walter Huber: play cards, never settle up
 Theo Martin+Petra Novak: she taught him the mountain
-Arjun Singh+Emil Huber: the only one Emil has told about leaving
+Muthu+Emil Huber: the only one Emil has told about leaving
 Kwame Mensah+Hilde Weber: she dances whenever he rehearses
 Tom Reyes+Mateo Silva: first coffee of every shift
 Tobi Okafor+Luca Rossi: rival team captains
 Mia Keller+Layla Haddad: best friends, writing a book about birds
 Emeka Okafor+Leo Silva: building the swimming robot
 `;
+// Saved worlds know people by the name they had when they arrived.
+const arrived = { Muthu: "Arjun Singh" };
 const spotAlias = { swim: "beach" };
 const rows = cast
   .trim()
@@ -107,6 +109,7 @@ export const profiles = rows.map(
   ]) => {
     age = Number(age);
     return {
+      id: arrived[name] ?? name,
       name,
       age,
       gender,
@@ -148,7 +151,10 @@ export const profiles = rows.map(
             ? 0.95
             : age > 74
               ? 0.96
-              : 1,
+              : // The valley's host stands 168 cm.
+                avatar === "Host_Male_01"
+                ? 0.92
+                : 1,
     };
   },
 );

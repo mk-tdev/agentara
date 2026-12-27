@@ -60,7 +60,8 @@ import {
 import { ground, disposition, experience, preference } from "./bonds.mjs";
 import { familiar } from "./guests.mjs";
 
-const names = profiles.map((p) => p.name);
+const names = profiles.map((p) => p.name),
+  identities = profiles.map((p) => p.id);
 export function discussionFacts(i, t) {
   const p = profiles[i];
   function schedule(when) {
@@ -134,7 +135,8 @@ const venue = (i, j, day) => {
   );
 };
 const roster = () => ({
-  names,
+  names: identities,
+  called: names,
   people: profiles.map(() => ({ links: {}, memory: [], next: 0 })),
   plans: [],
   next: 0,
@@ -153,7 +155,7 @@ export async function society(
   post = fetch,
 ) {
   const m = (await initialize(db)) ?? roster();
-  if (JSON.stringify(m.names) !== JSON.stringify(names))
+  if (JSON.stringify(m.names) !== JSON.stringify(identities))
     throw Error(
       "Roster changed. Migrate identities before opening this world.",
     );

@@ -4,6 +4,8 @@
 
 Converted from https://github.com/microsoft/Microsoft-Rocketbox by `tools/build-assets.mjs`.
 
+`Host_Male_01` is reshaped and repainted from `Male_Adult_01` and `Male_Adult_04`.
+
 MIT License
 
 Copyright (c) 2020 Microsoft
