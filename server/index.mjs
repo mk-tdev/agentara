@@ -233,6 +233,7 @@ function tell(list, lines, all = false) {
         "event: lines\ndata: " + JSON.stringify({ lines, all }) + "\n\n",
       );
 }
+const grace = 12000;
 const motion = () => push(guests.steps());
 async function reset(data) {
   const next = await resetWorld(db, store, social, data);
@@ -725,6 +726,8 @@ const server = http.createServer(async (req, res) => {
         "X-Accel-Buffering": "no",
       });
       if (!g) return res.end("event: full\ndata: {}\nretry: 20000\n\n");
+      res.write("retry: 800\n\n");
+      clearTimeout(g.leaving);
       const client = {
         res,
         g,
@@ -742,10 +745,19 @@ const server = http.createServer(async (req, res) => {
         if (--g.pages || from !== guests || resetting || closing || failed)
           return;
         g.left = Date.now();
-        g.player.command({ action: "leave" });
         from.keep(g).catch(failClosed);
         save();
-        broadcast();
+        // Lines drop for a moment all the time. Whoever is back soon enough
+        // finds themselves where they were.
+        g.leaving = setTimeout(() => {
+          if (g.pages || from !== guests || resetting || closing || failed)
+            return;
+          g.player.command({ action: "leave" });
+          from.keep(g).catch(failClosed);
+          save();
+          broadcast();
+        }, grace);
+        g.leaving.unref();
       });
       return;
     }

@@ -31,6 +31,7 @@ import {
   pool,
   cable,
   bikeRack,
+  hawkers,
   stables,
   flats,
   telescope,
@@ -47,7 +48,7 @@ import {
 } from "./town.js";
 import { profiles, visitorId } from "./residents.js";
 import { tourists, parties, folk } from "./tourists.js";
-import { trees, boulders, fences, woods } from "./nature.js";
+import { trees, shrubs, parked, boulders, fences, woods } from "./nature.js";
 import { farPier } from "./crossing.js";
 import { height, slope, streamAt, streamLevel, roadAt } from "./terrain.js";
 export { profiles, visitorId, tourists, parties, folk };
@@ -92,6 +93,10 @@ function rect(x, z, w, d, a = 0, body = 0.34) {
   );
 }
 for (const b of [...blocks, ...cabins]) rect(b.x, b.z, b.w, b.d, b.a);
+// Porches are railed off, and as deep as their floor.
+for (const b of blocks)
+  if (b.kind === "home")
+    rect(...local([b.x, b.z, b.a], 0, b.d / 2 + 0.55), b.w, 1.15, b.a, 0.3);
 rect(stables.x, stables.z, stables.w, stables.d, stables.a);
 for (const [x, z, a] of [...trestles, ...stands]) rect(x, z, 2.4, 1, a, 0.2);
 for (const s of [-1, 1])
@@ -112,6 +117,11 @@ rect(longTable.x, longTable.z, longTable.w, 2, 0, 0.1);
 rect(...isle.bench.slice(0, 2), 1.7, 0.55, isle.bench[2], 0.2);
 for (const [kind, x, z, s] of trees)
   disc(x, z, (kind === "oak" ? 0.42 : 0.26) * s + 0.3);
+for (const [, x, z, s] of shrubs) disc(x, z, 0.5 * s);
+for (const [kind, x, z, a] of parked)
+  if (kind === "bike") rect(x, z, 0.5, 1.7, a, 0.2);
+  else rect(x, z, 1.75, 4.2, a, 0.25);
+for (const [x, z, a] of hawkers) rect(x, z, 2.9, 1.3, a, 0.2);
 for (const [x, z, s] of boulders) if (s > 0.45) disc(x, z, s * 0.8 + 0.25);
 for (const [kind, x, z, a] of cattle)
   if (kind.startsWith("Cow")) rect(x, z, 0.8, 2.3, a, 0.15);

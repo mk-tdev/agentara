@@ -307,6 +307,7 @@ export function visits({ s, sim, store, open, visible, capacity = 24 }) {
         ...personal(v),
         neighborhood: visible?.(v),
         inside: !!v.inside,
+        heard: g.player.heard,
         chat: v.chat ?? null,
         events: newsFor(s, v, open),
         wallets: open ? { [visitorId]: v.wallets[visitorId] } : v.wallets,
@@ -424,6 +425,7 @@ export function visits({ s, sim, store, open, visible, capacity = 24 }) {
         "passenger",
       ])
         own[k] = v[k] ?? null;
+      own.heard = g.player.heard;
       own.trip = me.trip;
       own.path = me.path;
       return (

@@ -7,13 +7,13 @@ import { moonAt, moonPhase } from "./night.js";
 const keys = [
   [0, 0x101b2e, 0x5a76a8, 0x1d2230, 0.55],
   [300, 0x131f33, 0x5a76a8, 0x1d2230, 0.55],
-  [375, 0x9a8c98, 0x93a4c8, 0x4a4038, 0.7],
-  [430, 0xd9c3ae, 0xc3d2ea, 0x6a5b48, 0.85],
-  [560, 0xb9cddd, 0xcfe2f6, 0x77705a, 0.95],
-  [960, 0xb6ccdf, 0xcfe2f6, 0x77705a, 0.95],
-  [1080, 0xdcbf9f, 0xc9cfe2, 0x7a6248, 0.85],
-  [1150, 0xb98a7c, 0x9b9cc4, 0x5a463c, 0.7],
-  [1215, 0x34405c, 0x6b80b0, 0x272a36, 0.58],
+  [375, 0xb39a96, 0x93a4c8, 0x4a4038, 0.7],
+  [430, 0xe9d2b6, 0xc9d2e2, 0x7a6648, 0.95],
+  [560, 0xd9dfe2, 0xcfdcea, 0x8a7a58, 1.1],
+  [900, 0xdadcda, 0xd2dae6, 0x8f7a54, 1.1],
+  [1080, 0xe3c7a8, 0xcfcbd8, 0x8a6a46, 0.95],
+  [1150, 0xc58a70, 0x9b9cc4, 0x5a463c, 0.75],
+  [1215, 0x3c4058, 0x6b80b0, 0x272a36, 0.58],
   [1290, 0x101b2e, 0x5a76a8, 0x1d2230, 0.55],
   [1440, 0x101b2e, 0x5a76a8, 0x1d2230, 0.55],
 ];
@@ -35,6 +35,7 @@ export function makeSky(scene, renderer) {
       bow: { value: 0 },
       strike: { value: new T.Vector3(0, 0, 1) },
       drift: { value: 0 },
+      heap: { value: 0.5 },
     };
   sky.material.onBeforeCompile = (s) => {
     s.uniforms.dusk = dusk;
@@ -42,10 +43,11 @@ export function makeSky(scene, renderer) {
     s.fragmentShader = s.fragmentShader
       .replace(
         "void main()",
-        `uniform float dusk,gloom,haze,flash,bow,drift;uniform vec3 murk,strike;
+        `uniform float dusk,gloom,haze,flash,bow,drift,heap;uniform vec3 murk,strike;
 float lh(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float ln(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(lh(i),lh(i+vec2(1,0)),f.x),mix(lh(i+vec2(0,1)),lh(i+vec2(1,1)),f.x),f.y);}
+float heaped(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*ln(p);p=mat2(1.62,1.18,-1.18,1.62)*p+3.7;a*=.5;}return s;}
 void main()`,
       )
       .replace(
@@ -57,7 +59,8 @@ void main()`,
  float cn=ln(cu*.8+drift)*.5+ln(cu*1.9-drift*.7)*.3+ln(cu*4.3+drift*1.4)*.2;
  vec3 low=murk*mix(1.,.8+.55*cn,smoothstep(.12,.55,direction.y));
  gl_FragColor.rgb=mix(gl_FragColor.rgb,low,gloom*.97);
- gl_FragColor.rgb=mix(gl_FragColor.rgb,murk,haze*exp(-max(direction.y,0.)*13.));
+ // Sea air: the far end of everything fades into the same warm light.
+ gl_FragColor.rgb=mix(gl_FragColor.rgb,murk,max(haze*exp(-max(direction.y,0.)*13.),.88*exp(-max(direction.y,0.)*9.)));
  gl_FragColor.rgb+=flash*vec3(.5,.54,.72)*(.18+.9*cn*exp(-3.*distance(normalize(direction.xz),strike.xz)));
  // Forty-two degrees from the point opposite the sun, red outermost.
  float ring=degrees(acos(clamp(dot(direction,-vSunDirection),-1.,1.)));
@@ -67,7 +70,19 @@ void main()`,
       )
       .replace(
         "gl_FragColor = vec4( texColor, 1.0 );",
-        "float hz=pow(1.-clamp(direction.y,0.,1.),3.);gl_FragColor=vec4(texColor+dusk*mix(vec3(.006,.012,.034),vec3(.03,.046,.085),hz),1.);",
+        `// Big fair-weather clouds, bright toward the sun and blue-grey beneath.
+if(direction.y>.005){
+ vec2 cp=direction.xz/(direction.y+.2)*1.15+drift*.12;
+ vec3 sd=normalize(vSunDirection);
+ float c1=heaped(cp),c2=heaped(cp+normalize(sd.xz+.001)*.22);
+ float cover=smoothstep(.56-.24*heap,.70-.18*heap,c1)*smoothstep(.0,.1,direction.y);
+ float near=pow(max(dot(direction,sd),0.),6.);
+ vec3 puff=mix(vec3(.36,.41,.50),vec3(1.02,.94,.82),clamp((c1-c2)*3.4+.5,0.,1.))*(1.+near*.7);
+ float low=smoothstep(.3,.02,sd.y);
+ puff*=mix(vec3(1.),vec3(1.05,.72,.52),low);
+ texColor=mix(texColor,puff*(1.-dusk*.97),cover*.9);
+}
+float hz=pow(1.-clamp(direction.y,0.,1.),3.);gl_FragColor=vec4(texColor+dusk*mix(vec3(.006,.012,.034),vec3(.03,.046,.085),hz),1.);`,
       );
   };
   sky.layers.enable(1);
@@ -123,7 +138,7 @@ void main()`,
       dir
         .set(
           -Math.cos(a) * -1,
-          high * 0.92 + (day < 0 || day > 1 ? -0.05 : 0),
+          high * 0.6 + (day < 0 || day > 1 ? -0.05 : 0),
           0.62,
         )
         .normalize();
@@ -161,7 +176,7 @@ void main()`,
         Math.max(gloom * 0.92, w.mist * 0.55),
       );
       scene.fog.density = packFog(
-        0.0009 + 0.0008 * gloom + w.rain * (0.0009 + 0.0045 * w.snowing),
+        0.0014 + 0.0007 * gloom + w.rain * (0.0009 + 0.0045 * w.snowing),
         Math.min(1, w.mist + w.wet * 0.16),
       );
       Object.assign(lid.gloom, { value: gloom });
@@ -170,17 +185,19 @@ void main()`,
       lid.flash.value = air.flash * (0.35 + 0.65 * state.night);
       lid.bow.value = air.bow;
       lid.drift.value = clock * 0.012;
-      u.cloudCoverage.value = 0.3 + 0.5 * w.cloud;
+      // The clouds are our own now, and thicken with the weather.
+      u.cloudCoverage.value = 0;
+      lid.heap.value = 0.35 + 0.65 * w.cloud;
       fill.intensity =
         (p[4] + (q[4] - p[4]) * t) *
-          (0.4 + 0.7 * state.night) *
+          (0.62 + 0.48 * state.night) *
           (1 + 1.5 * gloom * (1 - state.night)) *
           (1 + 1.5 * glow) +
         air.flash * 1.1;
       // After dark the same light becomes the moon.
       if (up > 0.02) {
         light.copy(dir);
-        blend(sun.color, 0xff9a55, 0xfff1de, smooth(0.02, 0.42, up));
+        blend(sun.color, 0xff9450, 0xffe6bf, smooth(0.02, 0.5, up));
         sun.intensity = 4.6 * smooth(0.02, 0.22, up);
       } else {
         // Moonlight comes from the moon, and there is more of it when it is full.

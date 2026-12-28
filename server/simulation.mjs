@@ -458,6 +458,9 @@ export function simulation(s, store, social) {
     }
     function command(data) {
       const { action, i, pos, speed, outside, angle, room } = data;
+      // The latest step heard of, whether or not it could be taken.
+      if (action === "move" && Number.isSafeInteger(data.n))
+        player.heard = Math.max(player.heard, data.n);
       if (action === "finishVisit") {
         if (
           !s.inside ||
@@ -813,6 +816,7 @@ export function simulation(s, store, social) {
       }
     }
     const player = {
+      heard: 0,
       s,
       me: visitor,
       command,

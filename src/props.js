@@ -22,6 +22,7 @@ import {
 } from "./town.js";
 import { height, streamLevel, plazaLevel } from "./terrain.js";
 import { fences, random } from "./nature.js";
+import { onPole } from "./streets.js";
 import { model, texture, paint } from "./assets.js";
 const PI = Math.PI;
 const iron = 0x25292b;
@@ -50,7 +51,9 @@ export function makeProps(scene, materials, waves) {
       kit.box("metal", 0.05, 0.55, 0.05, s, 0.7, -0.3, iron, -0.18);
     }
   }
-  for (const [x, z] of lamps) {
+  for (const [x, z, name] of lamps) {
+    // Streets have power poles instead, in streets.js.
+    if (onPole(name)) continue;
     ground(x, z);
     kit.pole("metal", 0.1, 0.5, 0, 0.25, 0, iron, 0, 0, 0.07);
     kit.pole("metal", 0.05, 3, 0, 1.9, 0, iron, 0, 0, 0.04);
@@ -754,37 +757,6 @@ export function makeProps(scene, materials, waves) {
   );
   drops.frustumCulled = false;
   scene.add(drops);
-  // Chimney smoke.
-  const puff = paint(64, 64, (g) => {
-      const q = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      q.addColorStop(0, "rgba(255,255,255,.55)");
-      q.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = q;
-      g.fillRect(0, 0, 64, 64);
-    }),
-    smoke = [];
-  blocks.forEach((b, i) => {
-    if (b.kind !== "home" || i % 3) return;
-    const [x, z] = local([b.x, b.z, b.a], b.w * 0.24, -b.d * 0.18);
-    for (let k = 0; k < 7; k++) {
-      const s = new T.Sprite(
-        new T.SpriteMaterial({
-          map: puff,
-          transparent: true,
-          depthWrite: false,
-          color: 0xdadde0,
-        }),
-      );
-      s.userData = {
-        x,
-        y: b.y + (b.floors > 1 ? 10 : 7.4),
-        z,
-        k: k / 7 + i * 0.13,
-      };
-      smoke.push(s);
-      scene.add(s);
-    }
-  });
   // Livestock and lake birds.
   const herd = [];
   // Biscuit moves about, and lives in dog.js.
@@ -916,17 +888,6 @@ export function makeProps(scene, materials, waves) {
         drops.setMatrixAt(i, m);
       }
       drops.instanceMatrix.needsUpdate = true;
-      for (const s of smoke) {
-        const u = s.userData,
-          p = (t * 0.055 + u.k) % 1;
-        s.position.set(
-          u.x + p * 2.6 + Math.sin(t * 0.3 + u.k * 9) * p,
-          u.y + p * 6,
-          u.z + p * 1.1,
-        );
-        s.scale.setScalar(0.5 + p * 2.7);
-        s.material.opacity = 0.3 * Math.sin(p * PI) * (1 - night * 0.6);
-      }
       for (const h of herd) {
         if (h.float) {
           const o = h.o.position,
@@ -970,7 +931,7 @@ export function makeProps(scene, materials, waves) {
           .sort((a, b) => a[0] - b[0]);
         glows.forEach((g, i) => {
           const [x, z] = list[i][1];
-          g.position.set(x, height(x, z) + 3.5, z);
+          g.position.set(x, height(x, z) + 4.2, z);
         });
       }
       for (const g of glows) g.intensity = night * 16;

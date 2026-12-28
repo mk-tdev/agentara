@@ -40,6 +40,7 @@ import {
   field,
   cable,
   bikeRack,
+  hawkers,
   stables,
 } from "./town.js";
 import {
@@ -272,6 +273,10 @@ const sites = [
   [field.x, field.z, 11],
   [bikeRack[0], bikeRack[1], 2],
   [stables.x + 1.5, stables.z, 7],
+  // Church Street keeps its view of the water.
+  [1, 41, 5],
+  [1, 48, 5],
+  ...hawkers.map(([x, z]) => [x + Math.sign(x) * 1.2, z, 3.4]),
   [...cable.from, 7],
   [...cable.to, 6],
   // The cabins need a lane through the lower woods.
@@ -310,6 +315,119 @@ for (const [u, v, s] of [
   [2.4, 7.2, 0.8],
 ])
   boulders.push([isle.x + u, isle.z + v, s, v]);
+// Palms and flowers came to the streets last of all, so nothing else moved.
+export const shrubs = [];
+const late = random(61),
+  // Palms lean, and shrubs spread, so both keep clear of doors and views.
+  fits = (x, z, m, gap) =>
+    open(x, z, m) &&
+    room(x, z, gap) &&
+    sites.every(([u, v, r]) => Math.hypot(u - x, v - z) > r + m) &&
+    shrubs.every((s) => Math.hypot(s[1] - x, s[2] - z) > 1.5 + m) &&
+    boulders.every((s) => Math.hypot(s[0] - x, s[1] - z) > s[2] + m);
+// Cars, vans and motorbikes pulled up on the verge: [kind, x, z, turn, paint].
+export const parked = [];
+const paints = [0xb9b2a0, 0xf2f1ea, 0x8e2b2f, 0x2f6fa8, 0x3c7a5a, 0xd8a436];
+for (const [key, kind, start, side] of [
+  ["main", "van", 28, 1],
+  ["millWest", "car", 24, -1],
+  ["millEast", "car", 26, 1],
+  ["millWest", "bike", 34, 1],
+  ["upperWest", "car", 24, -1],
+  ["upperWest", "bike", 46, 1],
+  ["upperWest", "van", 80, 1],
+  ["upperEast", "car", 36, 1],
+  ["upperEast", "bike", 58, -1],
+  ["upperEast", "car", 76, -1],
+  ["millWest", "car", 72, 1],
+  ["millEast", "van", 62, -1],
+  ["millEast", "bike", 40, -1],
+  ["millWest", "bike", 100, -1],
+  ["millEast", "car", 108, 1],
+]) {
+  const { line, width } = roads[key];
+  for (let i = start; i < Math.min(start + 24, line.length - 4); i++) {
+    const [p, q] = [line[i], line[i + 2]],
+      l = Math.hypot(q[0] - p[0], q[1] - p[1]),
+      [ux, uz] = [(q[0] - p[0]) / l, (q[1] - p[1]) / l],
+      off = width / 2 + (kind === "bike" ? 1.5 : 1.95),
+      at = (u) => [
+        p[0] + uz * side * off + ux * u,
+        p[1] - ux * side * off + uz * u,
+      ],
+      half = kind === "bike" ? 0.5 : 2;
+    if (
+      [-half, 0, half].every((u) =>
+        fits(...at(u), kind === "bike" ? 0.7 : 1.1, 3),
+      ) &&
+      parked.every((c) => Math.hypot(c[1] - p[0], c[2] - p[1]) > 9)
+    ) {
+      parked.push([
+        kind,
+        ...at(0),
+        Math.atan2(ux, uz) + (kind === "bike" ? 1.1 : side > 0 ? 0 : Math.PI),
+        paints[parked.length % paints.length],
+      ]);
+      break;
+    }
+  }
+}
+for (const [kind, x, z] of parked)
+  sites.push([x, z, kind === "bike" ? 1.4 : 2.9]);
+for (const [key, step] of [
+  ["promenade", 6],
+  ["main", 5],
+  ["millWest", 6],
+  ["millEast", 6],
+  ["upperWest", 7],
+  ["upperEast", 7],
+  ["park", 9],
+]) {
+  const { line, width } = roads[key];
+  for (let i = 3; i < line.length - 3; i += step)
+    for (const side of [-1, 1]) {
+      const [p, q] = [line[i], line[i + 2]],
+        l = Math.hypot(q[0] - p[0], q[1] - p[1]),
+        off = width / 2 + 1.75 + late() * 2.6,
+        x = p[0] + ((q[1] - p[1]) / l) * side * off + late() - 0.5,
+        z = p[1] - ((q[0] - p[0]) / l) * side * off + late() - 0.5,
+        pick = late(),
+        size = late(),
+        turn = late() * 6.28;
+      if (pick < 0.34) {
+        if (fits(x, z, 0.7, 5)) plant("palm", x, z, 0.72 + size * 0.5, turn);
+      } else if (fits(x, z, 0.75, 2.2))
+        shrubs.push([
+          pick < 0.84 ? "bougainvillea" : "banana",
+          x,
+          z,
+          0.75 + size * 0.45,
+          turn,
+          Math.floor((0.35 + 0.65 * late()) * (i % 3 ? 4 : 6)),
+        ]);
+    }
+}
+// A flowering corner for every garden.
+for (const b of blocks)
+  if (b.garden)
+    for (const s of [-1, 1]) {
+      const [x, z] = local(
+          [b.x, b.z, b.a],
+          s * (b.w / 2 + 1.7 + late()),
+          b.d / 2 - 1 + late() * 2,
+        ),
+        kind = late() < 0.6 ? "bougainvillea" : "banana",
+        size = 0.7 + late() * 0.4;
+      if (fits(x, z, 0.6, 2))
+        shrubs.push([kind, x, z, size, late() * 6, Math.floor(late() * 6)]);
+    }
+// And a loose row of palms behind the beach.
+for (let x = -124; x < 114; x += 5.5) {
+  const u = x + late() * 3,
+    z = shore(u) - 11.6 - late() * 4;
+  if (fits(u, z, 0.6, 4.4))
+    plant("palm", u, z, 0.8 + late() * 0.45, late() * 6.28);
+}
 // Garden fences: [x, z, length, angle]. The gate lines up with the front door.
 export const fences = [];
 for (const b of blocks)

@@ -90,7 +90,7 @@ export const roads = {
     [118, 26],
     [114, shore(114) - 7.5],
   ]),
-  upperWest: way("Larch Lane", "gravel", 3.8, [
+  upperWest: way("Larch Lane", "paved", 3.8, [
     [7, -42],
     [-14, -45],
     [-38, -41],
@@ -99,7 +99,7 @@ export const roads = {
     [-94, -20],
     [-88, -6],
   ]),
-  upperEast: way("Larch Lane", "gravel", 3.8, [
+  upperEast: way("Larch Lane", "paved", 3.8, [
     [7, -42],
     [30, -43],
     [56, -39],
@@ -493,6 +493,15 @@ export const platforms = [cable.from, cable.to].map(([x, z]) => ({
   lift: 0,
   fade: 3,
 }));
+// Food stalls on both sides of Church Street, where it comes down to the water.
+export const hawkers = [
+  [5.9, 32.8, -Math.PI / 2, 0xc9302c],
+  [5.9, 36.4, -Math.PI / 2, 0x2f7fb8],
+  [5.9, 40, -Math.PI / 2, 0xe0a526],
+  [-5.3, 32.8, Math.PI / 2, 0xe0641e],
+  [-5.3, 36.4, Math.PI / 2, 0x2f8a55],
+  [-5.3, 40, Math.PI / 2, 0xc9302c],
+];
 export const bikeRack = [-26, shore(-26) - 10.6, 1.2];
 // An old bell on the bottom of the lake.
 export const sunkenBell = [-100, shore(-100) + 27];
@@ -577,6 +586,10 @@ for (const [name, gap, side] of [
     lamps.push([
       p[0] + ((q[1] - p[1]) / l) * side * (width / 2 + 0.55),
       p[1] - ((q[0] - p[0]) / l) * side * (width / 2 + 0.55),
+      // Which street it lights, and which way the street is.
+      name,
+      (-(q[1] - p[1]) / l) * side,
+      ((q[0] - p[0]) / l) * side,
     ]);
   }
 }

@@ -1,6 +1,6 @@
 # Agentara
 
-A small alpine town of fifty people, between a mountain and a lake. Residents range from 5 to over 80 years old. They live in 23 households, and each has a job or school, habits, a goal, and people who matter to them. You can watch from above or walk the streets yourself.
+A small tropical town of fifty people, between green mountains and the water. Residents range from 5 to over 80 years old. They live in 23 households, and each has a job or school, habits, a goal, and people who matter to them. You can watch from above or walk the streets yourself.
 
 [Phase 2E commitment and social intelligence](docs/phase-2/commitments.md) covers travel, attendance, revised plans and two independent 28-day OpenAI trials. Open **Mission Control → Workshop → Plans** to see who actually met. The [operator guide](docs/phase-2/local.md#owner-controls) explains provider checks, scoped spending limits, revision history and memory review.
 

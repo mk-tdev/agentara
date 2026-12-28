@@ -109,3 +109,37 @@ test("the rock over the cave cannot be walked up", () => {
     assert.ok(height(...me.pos) - from < 6, `${x}: ${me.pos}`);
   }
 });
+
+test("old news does not pull you back to where you were", async () => {
+  let time = 0;
+  const heard = [];
+  const box = makeOutbox(
+    async (_, data) => void heard.push(data.n),
+    () => time,
+    () => 1000,
+  );
+  assert.equal(box.stale(0), false);
+  await box.send("move", { room: null, pos: [0, 0] });
+  await box.send("move", { room: null, pos: [1, 0] });
+  assert.ok(heard[1] > heard[0]);
+  // Both arrived, but what the server says next was written before the second.
+  time = 3000;
+  assert.equal(box.unsettled(), false);
+  assert.equal(box.stale(heard[0]), true);
+  assert.equal(box.stale(heard[1]), false);
+  // Silence for long enough, and the server's word stands.
+  time = 20000;
+  assert.equal(box.stale(heard[0]), false);
+});
+
+test("a report that was lost is known to be lost until one gets through", async () => {
+  let up = false;
+  const box = makeOutbox(async () => {
+    if (!up) throw Error("offline");
+  });
+  await box.send("move", { room: null, pos: [0, 0] }).catch(() => {});
+  assert.equal(box.lost(), true);
+  up = true;
+  await box.send("move", { room: null, pos: [0, 0] });
+  assert.equal(box.lost(), false);
+});

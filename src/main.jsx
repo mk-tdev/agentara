@@ -187,6 +187,8 @@ const outbox = makeOutbox((name, data) =>
 );
 world.trail = outbox.trail;
 world.unsettled = outbox.unsettled;
+world.stale = outbox.stale;
+world.lost = outbox.lost;
 world.send = (name, data) => outbox.send(name, data).catch(() => {});
 // Which page this is. The valley rests while nobody is looking at any of them.
 const tab = crypto.randomUUID();

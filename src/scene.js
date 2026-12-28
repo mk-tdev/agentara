@@ -67,6 +67,8 @@ import { steer } from "../server/movement.mjs";
 import { settled, anisotropy } from "./assets.js";
 import { makeWeather, air } from "./weather.js";
 import { makeSky } from "./sky.js";
+import { makeMirror, pace, restHidden } from "./mirror.js";
+import { makeStreets } from "./streets.js";
 import { makeNight } from "./night.js";
 import { makeSwimmer } from "./swim.js";
 import { makeDog } from "./dog.js";
@@ -127,8 +129,12 @@ export async function start(world, progress) {
   const touch = matchMedia("(pointer: coarse)").matches;
   let ratio = Math.min(devicePixelRatio, touch ? 1.5 : 2);
   renderer.setPixelRatio(ratio);
+  // Asking after every new shader halts the page until it is ready. Add ?check
+  // to the address to see their complaints.
+  renderer.debug.checkShaderErrors = /[?&]check/.test(location.search);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
   anisotropy.value = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -148,6 +154,8 @@ export async function start(world, progress) {
   const materials = makeMaterials(),
     town = makeBuildings(scene, materials),
     props = makeProps(scene, materials, land.waves),
+    streets = makeStreets(scene, materials),
+    mirrored = makeMirror(renderer, scene, land.unmirrored, land.standin),
     falls = makeFalls(scene),
     ropes = makeRopes(scene, materials),
     kitBag = makeGear(),
@@ -433,7 +441,11 @@ export async function start(world, progress) {
         data.step.forEach(([x, z, angle, moving, room, pose, at], i) => {
           const p = old.people[i];
           if (!p) return;
-          if (i === visitorId && ours() && (room || null) === (p.room || null))
+          if (
+            i === visitorId &&
+            (room || null) === (p.room || null) &&
+            ours(data.heard)
+          )
             return;
           if (i === visitorId) world.trail?.clear();
           p.pos = [x, z];
@@ -476,8 +488,8 @@ export async function start(world, progress) {
         const p = old?.people[visitorId];
         if (
           p &&
-          ours() &&
-          (data.people[visitorId].room || null) === (p.room || null)
+          (data.people[visitorId].room || null) === (p.room || null) &&
+          ours(data.heard)
         )
           Object.assign(data.people[visitorId], { pos: p.pos, angle: p.angle });
         world.state = data;
@@ -635,7 +647,13 @@ export async function start(world, progress) {
     return true;
   }
   // Until the server has heard where you walked, you know better than it does.
-  const ours = () => performance.now() - driving < 500 || !!world.unsettled?.();
+  const ours = (heard) => {
+    if (performance.now() - driving < 500 || world.unsettled?.()) return true;
+    if (!world.stale?.(heard)) return false;
+    // The last report never got there. Say it again.
+    if (world.lost?.()) report(me());
+    return true;
+  };
   // The arrows turn your head, plus and minus step closer and back.
   const turning = { yaw: 0, pitch: 0, near: 0 };
   function glance(dt) {
@@ -647,6 +665,34 @@ export async function start(world, progress) {
       world.rotate(turning.yaw * 2.1 * dt, turning.pitch * 1.1 * dt);
     if (Math.abs(turning.near) > 0.01)
       world.zoom(Math.exp(turning.near * 1.5 * dt));
+  }
+  // Whoever is well out of the picture is not drawn. A little beyond its edge
+  // they still are, for the sake of their shadows.
+  const settle = restHidden(scene),
+    pyramid = new T.Frustum(),
+    sight = new T.Matrix4(),
+    ball = new T.Sphere(new T.Vector3(), 5),
+    unseen = [];
+  function hush() {
+    pyramid.setFromProjectionMatrix(
+      sight.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    for (const q of people) {
+      const { root } = q;
+      if (!root.visible) continue;
+      ball.center.copy(root.position);
+      q.offscreen = !pyramid.intersectsSphere(ball);
+      if (!q.offscreen) continue;
+      root.visible = false;
+      unseen.push(root);
+    }
+  }
+  function unhush() {
+    for (const root of unseen) root.visible = true;
+    unseen.length = 0;
   }
   const clip = { go: 0, quick: false, at: 0 };
   let threshold = 0;
@@ -1921,7 +1967,7 @@ export async function start(world, progress) {
         detail:
           s.speed === 0 && i !== visitorId
             ? 1e9
-            : d < 28
+            : d < 28 && !(q.offscreen && i !== visitorId)
               ? 0
               : d < 80
                 ? 0.055
@@ -2936,7 +2982,17 @@ export async function start(world, progress) {
       o.el.hidden = false;
       place(o.el, x, y);
     }
+    const fresh = pace();
+    renderer.shadowMap.needsUpdate = fresh || !!roomScene;
+    // Only wet ground gives a picture back.
+    mirrored.update(
+      camera,
+      !roomScene && !diving && close && air.wetK.value > 0.06,
+    );
+    settle();
+    if (!roomScene) hush();
     renderer.render(active, camera);
+    unhush();
     // Trade sharpness for smoothness on slower machines.
     if (dt < 0.1) {
       clockwork.slow = clockwork.slow * 0.97 + dt * 0.03;
@@ -2944,6 +3000,8 @@ export async function start(world, progress) {
         clockwork.frames = 0;
         if (clockwork.slow > 0.024 && ratio > 1)
           ratio = Math.max(1, ratio - 0.25);
+        else if (clockwork.slow > 0.034 && ratio > 0.8)
+          ratio = Math.max(0.8, ratio - 0.1);
         else return;
         renderer.setPixelRatio(ratio);
         resize();
