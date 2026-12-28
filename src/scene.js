@@ -68,6 +68,7 @@ import { settled, anisotropy } from "./assets.js";
 import { makeWeather, air } from "./weather.js";
 import { makeSky } from "./sky.js";
 import { makeMirror, pace, restHidden } from "./mirror.js";
+import { behold, glimpse, metronome } from "./sight.js";
 import { makeStreets } from "./streets.js";
 import { makeNight } from "./night.js";
 import { makeSwimmer } from "./swim.js";
@@ -669,22 +670,13 @@ export async function start(world, progress) {
   // Whoever is well out of the picture is not drawn. A little beyond its edge
   // they still are, for the sake of their shadows.
   const settle = restHidden(scene),
-    pyramid = new T.Frustum(),
-    sight = new T.Matrix4(),
-    ball = new T.Sphere(new T.Vector3(), 5),
     unseen = [];
   function hush() {
-    pyramid.setFromProjectionMatrix(
-      sight.multiplyMatrices(
-        camera.projectionMatrix,
-        camera.matrixWorldInverse,
-      ),
-    );
+    behold(camera);
     for (const q of people) {
       const { root } = q;
       if (!root.visible) continue;
-      ball.center.copy(root.position);
-      q.offscreen = !pyramid.intersectsSphere(ball);
+      q.offscreen = glimpse(root.position) === Infinity;
       if (!q.offscreen) continue;
       root.visible = false;
       unseen.push(root);
@@ -1468,6 +1460,7 @@ export async function start(world, progress) {
     const p = me();
     return !p.room && !p.at && distance(p.pos, eyepiece) < 2.2;
   };
+  const beat = metronome();
   const clockwork = { last: performance.now(), slow: 0, frames: 0, t: 0 };
   let looked = -1,
     heard = -1;
@@ -1538,9 +1531,11 @@ export async function start(world, progress) {
     lately = { inside: false, room: null, seated: false, leg: null };
   function frame(now) {
     requestAnimationFrame(frame);
-    if (document.hidden) return;
+    if (document.hidden || !beat.due(now)) return;
+    const began = performance.now();
     step(Math.min(0.1, (now - clockwork.last) / 1000), now);
     clockwork.last = now;
+    beat.took(performance.now() - began);
   }
   function step(dt, now) {
     const s = world.state;
@@ -2982,15 +2977,16 @@ export async function start(world, progress) {
       o.el.hidden = false;
       place(o.el, x, y);
     }
-    const fresh = pace();
-    renderer.shadowMap.needsUpdate = fresh || !!roomScene;
+    pace();
+    // Every frame, or your own shadow stutters along behind you.
+    renderer.shadowMap.needsUpdate = true;
     // Only wet ground gives a picture back.
     mirrored.update(
       camera,
       !roomScene && !diving && close && air.wetK.value > 0.06,
     );
     settle();
-    if (!roomScene) hush();
+    hush();
     renderer.render(active, camera);
     unhush();
     // Trade sharpness for smoothness on slower machines.
@@ -3000,7 +2996,7 @@ export async function start(world, progress) {
         clockwork.frames = 0;
         if (clockwork.slow > 0.024 && ratio > 1)
           ratio = Math.max(1, ratio - 0.25);
-        else if (clockwork.slow > 0.034 && ratio > 0.8)
+        else if (clockwork.slow > 0.036 && ratio > 0.8)
           ratio = Math.max(0.8, ratio - 0.1);
         else return;
         renderer.setPixelRatio(ratio);
@@ -3031,6 +3027,7 @@ export async function start(world, progress) {
     extras,
     people,
     clockwork,
+    beat,
     roomView,
     quiet,
   };

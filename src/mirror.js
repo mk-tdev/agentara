@@ -8,10 +8,9 @@ export const mirror = {
   much: { value: 0 },
 };
 // Drawing the town again for every reflection is the dearest thing on the page.
-// Shadows are renewed on one frame and reflections on the next, so that every
-// frame has about the same to do. Uneven frames feel slower than slow ones.
+// Every second frame is often enough.
 let turn = 0;
-export const pace = () => ++turn % 2 === 0;
+export const pace = () => void turn++;
 // The lake draws its picture only while some of it can be seen: the graphics
 // card says whether any of the water made it past the houses in front.
 export function onlyInSight(water) {

@@ -113,6 +113,11 @@ export async function makePerson(i, as) {
     }
     if (n.isMesh) meshes.push(n);
   });
+  // Nothing ever hangs from a finger, a toe or an eyebrow. Hidden, they still
+  // move the skin, and are passed over when looking for things to draw.
+  for (const k in bones)
+    if (/Finger|Toe/.test(k) || bones[k].parent === bones.Head)
+      bones[k].visible = false;
   // Recolored variants override some textures and share the rest.
   const variant = info.avatar !== base(info.avatar);
   const kind = info.avatar.endsWith("_aged")

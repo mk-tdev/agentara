@@ -1,6 +1,7 @@
 // Four-legged animals that walk. The models come without any motion, so every
 // step is worked out here: paws are planted on the ground and legs bend to suit.
 import * as T from "three";
+import { glimpse, patience } from "./sight.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { model, texture } from "./assets.js";
 import { reach, swing } from "./people.js";
@@ -75,7 +76,8 @@ export async function makeBeast(name, prefix, scale = 1) {
     o.updateWorldMatrix(false, true);
   }
   const now = { sit: 0, lie: 0, swim: 0, nod: 0, look: 0, phase: 0, wag: 0 };
-  let steps = 0;
+  let steps = 0,
+    owed = Infinity;
   return {
     root,
     bones,
@@ -103,7 +105,17 @@ export async function makeBeast(name, prefix, scale = 1) {
         droop = 0,
       },
     ) {
-      const ease = (k, v, r = 5) => (now[k] = damp(now[k], v, r, dt));
+      const going = Math.max(speed, now.swim * 1.1),
+        pace = 1.25 + going * (0.62 / Math.max(0.45, tall * 1.7));
+      const before = Math.floor(now.phase * 2);
+      if (going > 0.05) now.phase += dt * pace;
+      if (speed > 0.05 && Math.floor(now.phase * 2) !== before) steps++;
+      // Every joint takes working out, so only for somebody to see.
+      owed += dt;
+      if (owed < Infinity && owed <= patience(glimpse(root.position))) return;
+      const passed = Math.min(owed, 1);
+      owed = 0;
+      const ease = (k, v, r = 5) => (now[k] = damp(now[k], v, r, passed));
       ease("sit", sit);
       ease("lie", lie, 3.2);
       ease("swim", swim);
@@ -111,13 +123,8 @@ export async function makeBeast(name, prefix, scale = 1) {
       ease("look", T.MathUtils.clamp(look, -1.1, 1.1), 4);
       ease("wag", wag, 4);
       for (const [n, r] of rest) n.quaternion.copy(r);
-      const going = Math.max(speed, now.swim * 1.1),
-        pace = 1.25 + going * (0.62 / Math.max(0.45, tall * 1.7)),
-        duty = going > 2.4 ? 0.42 : 0.58,
+      const duty = going > 2.4 ? 0.42 : 0.58,
         stride = Math.min(tall * 1.5, (going * duty) / pace);
-      const before = Math.floor(now.phase * 2);
-      if (going > 0.05) now.phase += dt * pace;
-      if (speed > 0.05 && Math.floor(now.phase * 2) !== before) steps++;
       const move = Math.min(1, going * 3),
         up_ = Math.sin(now.phase * 4 * PI) * 0.03 * move * tall * 1.6;
       // Sitting tips the back down over the hind paws; lying lowers all of it.

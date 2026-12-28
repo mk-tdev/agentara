@@ -1,5 +1,6 @@
 // Kayaks and rowboats: how they look, how they handle, and how you hold on.
 import { crewed } from "./crowd.js";
+import { glimpse } from "./sight.js";
 import * as T from "three";
 import { Kit } from "./kit.js";
 import { fleet, afloat, hull, clearance } from "./water.js";
@@ -666,7 +667,10 @@ export function makeCraft(scene, materials, stir) {
           c.swing = damp(c.swing ?? out, out, 1.9, dt);
           c.belly = damp(c.belly || 0, full * away * (0.5 + wind.k), 3, dt);
           c.rig.boom.rotation.y = -c.swing;
-          c.rig.cloth.shape(c.belly, (1 - full) * (0.25 + wind.k * 0.7), t);
+          // Canvas far off, or behind you, need not ripple.
+          c.sewn = (c.sewn ?? i) + 1;
+          if (glimpse(c.root.position, 9) < 70 || c.sewn % 24 === 0)
+            c.rig.cloth.shape(c.belly, (1 - full) * (0.25 + wind.k * 0.7), t);
           c.rig.tiller.rotation.y = on ? -way.helm * 0.5 : 0.1;
           c.rig.flag.rotation.y =
             rel + Math.sin(t * 9 + i) * 0.12 + Math.sin(t * 4.3) * 0.1;
